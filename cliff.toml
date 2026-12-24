@@ -1,6 +1,5 @@
 # Konfiguration für git-cliff.
-# Der Workflow .github/workflows/changelog.yml erzeugt daraus bei jedem Push auf
-# main die Datei CHANGELOG.md vollständig neu. Kein Eintrag wird manuell gepflegt.
+# Der Workflow .github/workflows/version.yml erstellt CHANGELOG.md für den Versions-PR.
 
 [changelog]
 header = """
@@ -28,6 +27,7 @@ conventional_commits = true
 filter_unconventional = false
 split_commits = false
 commit_parsers = [
+  { message = "^chore: Version [0-9]+[.][0-9]+[.][0-9]+ und Änderungsprotokoll aktualisieren", skip = true },
   { message = "(?i)^feat", group = "Neue Funktionen" },
   { message = "(?i)^fix", group = "Fehlerbehebungen" },
   { message = "(?i)^perf", group = "Leistung" },

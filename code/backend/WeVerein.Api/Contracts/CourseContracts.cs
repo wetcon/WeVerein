@@ -31,6 +31,7 @@ public sealed class CourseRequest
     public string? Description { get; init; }
     public string? Category { get; init; }
     public Guid? LocationId { get; init; }
+    public string? LocationName { get; init; }
     public decimal? MemberPrice { get; init; }
     public decimal? ExternalPrice { get; init; }
     public string? Currency { get; init; }

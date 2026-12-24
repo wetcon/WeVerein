@@ -134,6 +134,7 @@ builder.Services.AddScoped<AdministrationService>();
 builder.Services.AddScoped<RecycleBinService>();
 builder.Services.AddScoped<DataQualityService>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, ActiveAdministratorHandler>();
 builder.Services.AddAuthorization(options =>
 {
@@ -153,6 +154,10 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("meetings.read")));
     options.AddPolicy("MeetingsWrite", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("meetings.write")));
+    options.AddPolicy("LocationsRead", policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new AnyPermissionRequirement("meetings.read", "courses.read", "administration.read")));
+    options.AddPolicy("LocationsWrite", policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new AnyPermissionRequirement("meetings.write", "administration.write")));
     options.AddPolicy("ContactsRead", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("contacts.read")));
     options.AddPolicy("ContactsWrite", policy =>

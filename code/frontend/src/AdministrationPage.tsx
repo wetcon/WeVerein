@@ -117,6 +117,24 @@ type Member = {
 
 type MemberList = { items: Member[] }
 
+type LocationItem = {
+  locationId: string
+  name: string
+  address: string | null
+  capacity: number | null
+  isBookable: boolean
+  isActive: boolean
+}
+
+type LocationDraft = {
+  locationId: string
+  name: string
+  address: string
+  capacity: string
+  isBookable: boolean
+  isActive: boolean
+}
+
 type OrganizationDraft = {
   name: string
   abbreviation: string
@@ -350,6 +368,11 @@ function AdministrationPage({
   const [smtpSettings, setSmtpSettings] = useState<SmtpSettings | null>(null)
   const [smtpLoadError, setSmtpLoadError] = useState('')
   const [smtpDraft, setSmtpDraft] = useState<SmtpDraft>({ host: '', port: '587', from: '', publicBaseUrl: '', username: '', password: '', clearPassword: false })
+  const [locations, setLocations] = useState<LocationItem[]>([])
+  const [locationDraft, setLocationDraft] = useState<LocationDraft>({
+    locationId: '', name: '', address: '', capacity: '', isBookable: true, isActive: true,
+  })
+  const [locationSaving, setLocationSaving] = useState(false)
   const [smtpSaving, setSmtpSaving] = useState(false)
   const [inviteDraft, setInviteDraft] = useState({ email: '', firstName: '', lastName: '' })
   const [inviteRoleIds, setInviteRoleIds] = useState<string[]>([])
@@ -404,7 +427,7 @@ function AdministrationPage({
 
   const reloadData = useCallback(async () => {
     try {
-      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp] =
+      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
         await Promise.all([
           requestJson<Organization>('/api/organization'),
           requestJson<Administrator[]>('/api/administrators'),
@@ -414,6 +437,7 @@ function AdministrationPage({
           requestJson<CustomField[]>('/api/custom-fields'),
           canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
           loadSmtpSettings(setSmtpLoadError),
+          requestJson<LocationItem[]>('/api/locations'),
         ])
       setOrganization(nextOrganization)
       setOrganizationDraft(organizationDraftFrom(nextOrganization))
@@ -426,6 +450,7 @@ function AdministrationPage({
       setGroups(nextGroups)
       setContributionGroups(nextContributionGroups)
       setCustomFields(nextFields)
+      setLocations(nextLocations)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Administrationsdaten konnten nicht geladen werden.')
     } finally {
@@ -449,7 +474,7 @@ function AdministrationPage({
         return
       }
       try {
-        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp] =
+        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
           await Promise.all([
             requestJson<Organization>('/api/organization'),
             requestJson<Administrator[]>('/api/administrators'),
@@ -459,6 +484,7 @@ function AdministrationPage({
             requestJson<CustomField[]>('/api/custom-fields'),
             canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
             loadSmtpSettings(setSmtpLoadError),
+            requestJson<LocationItem[]>('/api/locations'),
           ])
         if (!active) return
         setOrganization(nextOrganization)
@@ -472,6 +498,7 @@ function AdministrationPage({
         setGroups(nextGroups)
         setContributionGroups(nextContributionGroups)
         setCustomFields(nextFields)
+        setLocations(nextLocations)
       } catch (requestError) {
         if (active) {
           setError(requestError instanceof Error ? requestError.message : 'Administrationsdaten konnten nicht geladen werden.')
@@ -526,6 +553,46 @@ function AdministrationPage({
   function updateOrganizationField(key: keyof OrganizationDraft, value: string, errorKey?: keyof SepaFieldErrors) {
     setOrganizationDraft((current) => ({ ...current, [key]: value }))
     if (errorKey) setSepaErrors((current) => ({ ...current, [errorKey]: undefined }))
+  }
+
+  /** Übernimmt einen Ort in das zentrale Bearbeitungsformular oder leert es für einen neuen Ort. */
+  function startLocationEdit(location?: LocationItem) {
+    setError(''); setNotice('')
+    setLocationDraft(location ? {
+      locationId: location.locationId, name: location.name, address: location.address ?? '',
+      capacity: location.capacity?.toString() ?? '', isBookable: location.isBookable, isActive: location.isActive,
+    } : { locationId: '', name: '', address: '', capacity: '', isBookable: true, isActive: true })
+  }
+
+  /** Legt einen zentralen Ort an oder speichert Änderungen an einem bestehenden Ort. */
+  async function saveLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setLocationSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const saved = await requestJson<LocationItem>(
+        locationDraft.locationId ? `/api/locations/${encodeURIComponent(locationDraft.locationId)}` : '/api/locations',
+        {
+          ...jsonBody({
+            name: locationDraft.name,
+            address: locationDraft.address.trim(),
+            capacity: locationDraft.capacity ? Number(locationDraft.capacity) : null,
+            isBookable: locationDraft.isBookable,
+            isActive: locationDraft.isActive,
+          }),
+          method: locationDraft.locationId ? 'PATCH' : 'POST',
+        },
+      )
+      setLocations((current) => [...current.filter((item) => item.locationId !== saved.locationId), saved]
+        .sort((a, b) => a.name.localeCompare(b.name, 'de')))
+      setNotice(locationDraft.locationId ? 'Der Ort wurde gespeichert.' : 'Der Ort wurde angelegt.')
+      setLocationDraft({ locationId: '', name: '', address: '', capacity: '', isBookable: true, isActive: true })
+    } catch (requestError) {
+      showError(requestError, 'Der Ort konnte nicht gespeichert werden.')
+    } finally {
+      setLocationSaving(false)
+    }
   }
 
   /** Prüft die SEPA-Felder und speichert Vereinsdaten samt Gläubigerangaben. */
@@ -1199,6 +1266,33 @@ function AdministrationPage({
                   </div>
                 </form>}
               </section>
+            </section>
+            <section className="dt-card" aria-labelledby="locations-heading">
+              <h2 id="locations-heading">Orte</h2>
+              <p className="dt-muted">Zentrale Orte der Organisation für Termine, Sitzungen und Kurse. Die angebotenen Orte können in den Eingabefeldern überschrieben werden.</p>
+              {canWrite && <form className="dt-form admin-form" onSubmit={saveLocation}>
+                <label className="dt-field"><span className="dt-field__label">Name des Ortes</span><input className="dt-input" required maxLength={200} value={locationDraft.name} onChange={(event) => setLocationDraft({ ...locationDraft, name: event.target.value })} /></label>
+                <label className="dt-field"><span className="dt-field__label">Adresse</span><input className="dt-input" maxLength={500} value={locationDraft.address} onChange={(event) => setLocationDraft({ ...locationDraft, address: event.target.value })} /></label>
+                <label className="dt-field"><span className="dt-field__label">Kapazität</span><input className="dt-input" type="number" min={1} value={locationDraft.capacity} onChange={(event) => setLocationDraft({ ...locationDraft, capacity: event.target.value })} /></label>
+                <label className="dt-check"><input type="checkbox" checked={locationDraft.isActive} onChange={(event) => setLocationDraft({ ...locationDraft, isActive: event.target.checked })} />Aktiv</label>
+                <label className="dt-check"><input type="checkbox" checked={locationDraft.isBookable} onChange={(event) => setLocationDraft({ ...locationDraft, isBookable: event.target.checked })} />Buchbar</label>
+                <div className="admin-form-actions">
+                  <button className="dt-btn dt-btn--primary" type="submit" disabled={locationSaving}>{locationSaving ? 'Ort wird gespeichert' : 'Ort speichern'}</button>
+                  {locationDraft.locationId && <button className="dt-btn dt-btn--secondary" type="button" disabled={locationSaving} onClick={() => startLocationEdit()}>Abbrechen</button>}
+                </div>
+              </form>}
+              <div className="dt-table-scroll"><table className="dt-table">
+                <thead><tr><th>Name</th><th>Adresse</th><th>Kapazität</th><th>Status</th><th>Buchbar</th>{canWrite && <th>Aktionen</th>}</tr></thead>
+                <tbody>{locations.map((location) => <tr key={location.locationId}>
+                  <td className="dt-cell-strong">{location.name}</td>
+                  <td>{location.address ?? '–'}</td>
+                  <td>{location.capacity ?? '–'}</td>
+                  <td><span className={`dt-badge ${location.isActive ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{location.isActive ? 'Aktiv' : 'Inaktiv'}</span></td>
+                  <td>{location.isBookable ? 'Ja' : 'Nein'}</td>
+                  {canWrite && <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => startLocationEdit(location)}>Bearbeiten</button></td>}
+                </tr>)}
+                {locations.length === 0 && <tr><td colSpan={canWrite ? 6 : 5}>Keine Orte angelegt.</td></tr>}</tbody>
+              </table></div>
             </section>
             <section className="dt-card" aria-labelledby="smtp-heading">
               <h2 id="smtp-heading">E-Mail-Versand (SMTP)</h2>

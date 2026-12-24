@@ -399,7 +399,7 @@ public sealed class CourseService(
             var active = await CountActiveSpotsAsync(organizationId, course.CourseId, cancellationToken);
             result.Add(new PublicCourseResponse(
                 course.CourseId, course.Title, course.Description, course.Category,
-                await LoadLocationNameAsync(organizationId, course.LocationId, cancellationToken),
+                await LoadLocationNameAsync(organizationId, course.LocationId, course.LocationText, cancellationToken),
                 course.MemberPrice, course.ExternalPrice, course.Currency, course.RegistrationDeadline,
                 course.MinParticipants, course.MaxParticipants, Math.Max(0, course.MaxParticipants - active),
                 course.RegistrationDeadline > now, sessions, ReadFormFields(course.FormFields)));
@@ -579,7 +579,7 @@ public sealed class CourseService(
             var active = await CountActiveSpotsAsync(account.OrganizationId, course.CourseId, cancellationToken);
             result.Add(new MemberAvailableCourseResponse(
                 course.CourseId, course.Title, course.Description, course.Category,
-                await LoadLocationNameAsync(account.OrganizationId, course.LocationId, cancellationToken),
+                await LoadLocationNameAsync(account.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
                 course.MemberPrice, course.ExternalPrice, course.Currency, course.RegistrationDeadline,
                 course.MinParticipants, course.MaxParticipants, Math.Max(0, course.MaxParticipants - active),
                 course.RegistrationDeadline > now, sessions, ReadFormFields(course.FormFields)));
@@ -861,11 +861,19 @@ public sealed class CourseService(
             if (category.Length > 100) throw new ArgumentException("Die Kategorie darf höchstens 100 Zeichen lang sein.");
             course.Category = category.Length == 0 ? null : category;
         }
-        if (request.LocationId is { } locationId)
+        if (request.LocationName is not null)
+        {
+            var (locationId, locationText) = await ResolveLocationAsync(
+                organizationId, request.LocationName, cancellationToken);
+            course.LocationId = locationId;
+            course.LocationText = locationText;
+        }
+        else if (request.LocationId is { } locationId)
         {
             if (!await db.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == locationId, cancellationToken))
                 throw new ArgumentException("Der gewählte Ort ist ungültig.");
             course.LocationId = locationId;
+            course.LocationText = null;
         }
         if (request.MemberPrice is { } memberPrice)
         {
@@ -1090,7 +1098,7 @@ public sealed class CourseService(
             (item.Status == "Waiting" || item.Status == "Offered"), cancellationToken);
         return new CourseResponse(
             course.CourseId, course.Title, course.Description, course.Category, course.LocationId,
-            await LoadLocationNameAsync(course.OrganizationId, course.LocationId, cancellationToken),
+            await LoadLocationNameAsync(course.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
             course.MemberPrice, course.ExternalPrice, course.Currency, course.MinParticipants, course.MaxParticipants,
             course.RegistrationDeadline, course.CancellationFee, course.RequiresParticipationProof, course.IsPublished,
             sessions, leaders.Select(item => item.Id).ToArray(),
@@ -1159,7 +1167,7 @@ public sealed class CourseService(
         return new MemberCourseEnrollmentResponse(
             enrollment.CourseEnrollmentId, enrollment.CourseId, course?.Title ?? "Unbekannter Kurs",
             course?.Category,
-            course is null ? null : await LoadLocationNameAsync(enrollment.OrganizationId, course.LocationId, cancellationToken),
+            course is null ? null : await LoadLocationNameAsync(enrollment.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
             enrollment.Status, enrollment.PriceAtEnrollment, enrollment.CancellationFee, amountDue, enrollment.Currency,
             enrollment.PaymentStatus, enrollment.PaidAt, enrollment.OfferExpiresAt, enrollment.CreatedAt,
             enrollment.ConfirmedAt, enrollment.CancelledAt, sessions, ParseAnswers(enrollment.Answers));
@@ -1359,12 +1367,34 @@ public sealed class CourseService(
             (item.Status == "Confirmed" || item.Status == "PendingConfirmation" || item.Status == "Offered"),
             cancellationToken);
 
-    /// <summary>Löst den Ortsnamen eines Kurses auf, sofern ein Ort hinterlegt ist.</summary>
+    /// <summary>Löst einen Ortsnamen gegen die zentrale Ortsliste auf oder speichert eine abweichende Eingabe.</summary>
+    private async Task<(Guid? LocationId, string? LocationText)> ResolveLocationAsync(
+        Guid organizationId, string locationName, CancellationToken cancellationToken)
+    {
+        var text = locationName.Trim();
+        if (text.Length > 200) throw new ArgumentException("Der Ortsname darf höchstens 200 Zeichen lang sein.");
+        if (text.Length == 0) return (null, null);
+        var normalized = text.ToLower();
+        var match = await db.Locations.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && item.Name.ToLower() == normalized)
+            .OrderBy(item => item.LocationId)
+            .Select(item => new { item.LocationId, item.Name }).FirstOrDefaultAsync(cancellationToken);
+        return match is null ? (null, text) : (match.LocationId, null);
+    }
+
+    /// <summary>Löst den Ortsnamen eines Kurses aus Verknüpfung oder abweichender Eingabe auf.</summary>
     private async Task<string?> LoadLocationNameAsync(
-        Guid organizationId, Guid? locationId, CancellationToken cancellationToken) =>
-        locationId is null ? null : await db.Locations.AsNoTracking().Where(item =>
-                item.OrganizationId == organizationId && item.LocationId == locationId.Value)
-            .Select(item => item.Name).SingleOrDefaultAsync(cancellationToken);
+        Guid organizationId, Guid? locationId, string? locationText, CancellationToken cancellationToken)
+    {
+        if (locationId is not null)
+        {
+            var name = await db.Locations.AsNoTracking().Where(item =>
+                    item.OrganizationId == organizationId && item.LocationId == locationId.Value)
+                .Select(item => item.Name).SingleOrDefaultAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(name)) return name;
+        }
+        return string.IsNullOrWhiteSpace(locationText) ? null : locationText;
+    }
 
     /// <summary>Liest die konfigurierte öffentliche Basisadresse oder verwendet die Anfrage-Adresse als Rückfall.</summary>
     private async Task<string> ResolvePublicBaseUrlAsync(

@@ -642,6 +642,7 @@ public sealed class WeVereinDbContext(
             entity.HasAlternateKey(item => new { item.OrganizationId, item.EventId });
             entity.Property(item => item.Title).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Description).HasMaxLength(5000);
+            entity.Property(item => item.LocationText).HasMaxLength(200);
             entity.Property(item => item.Visibility).HasMaxLength(20).HasDefaultValue("Internal").IsRequired();
             entity.Property(item => item.TargetGroupIds).HasColumnType(jsonColumnType).HasDefaultValueSql(emptyArrayDefault).IsRequired();
             entity.HasOne<Organization>().WithMany()
@@ -1357,6 +1358,7 @@ public sealed class WeVereinDbContext(
             entity.Property(item => item.Title).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Description).HasMaxLength(5000);
             entity.Property(item => item.Category).HasMaxLength(100);
+            entity.Property(item => item.LocationText).HasMaxLength(200);
             entity.Property(item => item.Currency).HasMaxLength(3).IsRequired();
             entity.Property(item => item.MemberPrice).HasPrecision(28, 8);
             entity.Property(item => item.ExternalPrice).HasPrecision(28, 8);

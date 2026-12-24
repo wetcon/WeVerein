@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
+import LocationInput from './LocationInput'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
@@ -42,7 +43,7 @@ type EventDraft = {
   description: string
   startsAtLocal: string
   endsAtLocal: string
-  locationId: string
+  locationName: string
   visibility: string
   targetGroupIds: string[]
   capacity: string
@@ -114,7 +115,7 @@ function participationLabel(value: string) {
 /** Erstellt einen leeren Terminentwurf. */
 function emptyDraft(): EventDraft {
   return {
-    title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationId: '',
+    title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationName: '',
     visibility: 'Internal', targetGroupIds: [], capacity: '',
   }
 }
@@ -139,11 +140,6 @@ export default function EventsPage({
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState<EventDraft | null>(null)
   const [saving, setSaving] = useState(false)
-  const [showLocationForm, setShowLocationForm] = useState(false)
-  const [locationName, setLocationName] = useState('')
-  const [locationAddress, setLocationAddress] = useState('')
-  const [locationCapacity, setLocationCapacity] = useState('')
-  const [savingLocation, setSavingLocation] = useState(false)
   const [participationEvent, setParticipationEvent] = useState<EventItem | null>(null)
   const [participationStatus, setParticipationStatus] = useState('')
   const [participations, setParticipations] = useState<ParticipationList | null>(null)
@@ -201,13 +197,13 @@ export default function EventsPage({
     if (!draft && !participationEvent && !invitationEvent) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (!saving && !savingLocation) setDraft(null)
+      if (!saving) setDraft(null)
       if (!loadingParticipations) setParticipationEvent(null)
       if (!invitationSending) setInvitationEvent(null)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [draft, participationEvent, invitationEvent, saving, savingLocation, loadingParticipations, invitationSending])
+  }, [draft, participationEvent, invitationEvent, saving, loadingParticipations, invitationSending])
 
   useEffect(() => {
     if (!participationEvent) { setParticipations(null); return }
@@ -223,36 +219,13 @@ export default function EventsPage({
 
   /** Öffnet einen neuen oder vorhandenen Termin zur Bearbeitung. */
   function editEvent(item?: EventItem) {
-    setError(''); setNotice(''); setShowLocationForm(false)
+    setError(''); setNotice('')
     setDraft(item ? {
       eventId: item.eventId, title: item.title, description: item.description ?? '',
       startsAtLocal: toLocalInput(item.startsAt), endsAtLocal: toLocalInput(item.endsAt),
-      locationId: item.locationId ?? '', visibility: item.visibility,
+      locationName: item.locationName ?? '', visibility: item.visibility,
       targetGroupIds: item.targetGroupIds, capacity: item.capacity?.toString() ?? '',
     } : emptyDraft())
-  }
-
-  /** Speichert einen Ort und wählt ihn anschließend im Terminentwurf aus. */
-  async function saveLocation() {
-    if (!draft) return
-    setSavingLocation(true); setError('')
-    try {
-      const created = await api<LocationItem>('/api/locations', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: locationName, address: locationAddress || null,
-          capacity: locationCapacity ? Number(locationCapacity) : null,
-        }),
-      })
-      setLocations((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name, 'de')))
-      setDraft({ ...draft, locationId: created.locationId })
-      setLocationName(''); setLocationAddress(''); setLocationCapacity(''); setShowLocationForm(false)
-      setNotice('Der Ort wurde angelegt.')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Der Ort konnte nicht angelegt werden.')
-    } finally {
-      setSavingLocation(false)
-    }
   }
 
   /** Speichert einen Termin nach serverseitiger Prüfung. */
@@ -266,7 +239,7 @@ export default function EventsPage({
         description: draft.description || null,
         startsAt: draft.startsAtLocal ? new Date(draft.startsAtLocal).toISOString() : null,
         endsAt: draft.endsAtLocal ? new Date(draft.endsAtLocal).toISOString() : null,
-        locationId: draft.locationId || null,
+        locationName: draft.locationName.trim(),
         visibility: draft.visibility,
         targetGroupIds: draft.visibility === 'Group' ? draft.targetGroupIds : [],
         capacity: draft.capacity ? Number(draft.capacity) : null,
@@ -387,11 +360,11 @@ export default function EventsPage({
         </section>
       </div>
     </main>
-    {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving && !savingLocation) setDraft(null) }}>
+    {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) setDraft(null) }}>
       <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="event-dialog-title">
         <div className="dt-modal__head">
           <div><p className="dt-kicker">Termin</p><h2 id="event-dialog-title">{draft.eventId ? 'Termin bearbeiten' : 'Termin anlegen'}<span className="dt-dot">.</span></h2></div>
-          <button className="dt-modal__close" type="button" aria-label="Dialog schließen" disabled={saving || savingLocation} onClick={() => setDraft(null)}>×</button>
+          <button className="dt-modal__close" type="button" aria-label="Dialog schließen" disabled={saving} onClick={() => setDraft(null)}>×</button>
         </div>
         <form onSubmit={saveEvent}>
           <div className="dt-modal__body">
@@ -416,20 +389,10 @@ export default function EventsPage({
                   })} />{group.name}
                 </label>)}
               </fieldset>}
-              <label className="dt-field"><span className="dt-field__label">Ort</span><select className="dt-select" value={draft.locationId} onChange={(event) => setDraft({ ...draft, locationId: event.target.value })}>
-                <option value="">Kein Ort</option>
-                {locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.name}</option>)}
-              </select></label>
-              {canWrite && !showLocationForm && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setShowLocationForm(true)}>Ort anlegen</button>}
-              {showLocationForm && <div className="event-location-form">
-                <label className="dt-field"><span className="dt-field__label">Neuer Ort</span><input className="dt-input" required maxLength={200} value={locationName} onChange={(event) => setLocationName(event.target.value)} /></label>
-                <label className="dt-field"><span className="dt-field__label">Adresse des Ortes</span><input className="dt-input" maxLength={500} value={locationAddress} onChange={(event) => setLocationAddress(event.target.value)} /></label>
-                <label className="dt-field"><span className="dt-field__label">Ortskapazität</span><input className="dt-input" type="number" min={1} value={locationCapacity} onChange={(event) => setLocationCapacity(event.target.value)} /></label>
-                <div className="profile-actions">
-                  <button className="dt-btn dt-btn--primary" type="button" disabled={savingLocation} onClick={() => void saveLocation()}>{savingLocation ? 'Ort wird gespeichert' : 'Ort speichern'}</button>
-                  <button className="dt-btn dt-btn--secondary" type="button" disabled={savingLocation} onClick={() => setShowLocationForm(false)}>Abbrechen</button>
-                </div>
-              </div>}
+              <label className="dt-field" htmlFor="event-location"><span className="dt-field__label">Ort</span>
+                <LocationInput id="event-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
+                <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
+              </label>
               <label className="dt-field"><span className="dt-field__label">Kapazität</span><input className="dt-input" type="number" min={1} value={draft.capacity} onChange={(event) => setDraft({ ...draft, capacity: event.target.value })} /></label>
             </div>
           </div>

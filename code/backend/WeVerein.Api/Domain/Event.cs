@@ -11,6 +11,7 @@ public sealed class Event
     public DateTimeOffset EndsAt { get; set; }
     public Guid? LocationId { get; set; }
     public Location? Location { get; set; }
+    public string? LocationText { get; set; }
     public string Visibility { get; set; } = "Internal";
     public string TargetGroupIds { get; set; } = "[]";
     public int? Capacity { get; set; }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
+import LocationInput from './LocationInput'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
@@ -26,14 +27,14 @@ type Meeting = {
   attachments: Attachment[]
 }
 type MeetingList = { items: Meeting[]; totalCount: number; page: number; pageSize: number; timeZone: string }
-type LocationItem = { locationId: string; name: string }
+type LocationItem = { locationId: string; name: string; isActive: boolean }
 type GroupOption = { groupId: string; name: string }
 type MeetingDraft = {
   title: string
   description: string
   startsAtLocal: string
   endsAtLocal: string
-  locationId: string
+  locationName: string
   visibility: string
   targetGroupIds: string[]
 }
@@ -94,7 +95,7 @@ function visibilityLabel(value: string) {
 
 /** Erstellt einen neuen Sitzungsentwurf. */
 function emptyDraft(): MeetingDraft {
-  return { title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationId: '', visibility: 'Internal', targetGroupIds: [] }
+  return { title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationName: '', visibility: 'Internal', targetGroupIds: [] }
 }
 
 /** Zeigt Sitzungen mit Tagesordnung, Protokoll, Beschlüssen, Anlagen und Veröffentlichung. */
@@ -179,7 +180,7 @@ export default function MeetingsPage({
           title: draft.title, description: draft.description || null,
           startsAt: draft.startsAtLocal ? new Date(draft.startsAtLocal).toISOString() : null,
           endsAt: draft.endsAtLocal ? new Date(draft.endsAtLocal).toISOString() : null,
-          locationId: draft.locationId || null, visibility: draft.visibility,
+          locationName: draft.locationName.trim(), visibility: draft.visibility,
           targetGroupIds: draft.visibility === 'Group' ? draft.targetGroupIds : [],
         }),
       })
@@ -403,10 +404,10 @@ export default function MeetingsPage({
                   })} />{group.name}
                 </label>)}
               </fieldset>}
-              <label className="dt-field"><span className="dt-field__label">Ort</span><select className="dt-select" value={draft.locationId} onChange={(event) => setDraft({ ...draft, locationId: event.target.value })}>
-                <option value="">Kein Ort</option>
-                {locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.name}</option>)}
-              </select></label>
+              <label className="dt-field" htmlFor="meeting-location"><span className="dt-field__label">Ort</span>
+                <LocationInput id="meeting-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
+                <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
+              </label>
             </div>
           </div>
           <div className="dt-modal__foot">

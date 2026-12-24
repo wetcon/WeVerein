@@ -19,6 +19,7 @@ function activeSectionFromLocation(): CoursesSection | null {
 export default function CoursesNavigation({ permissions }: Props) {
   const canRead = permissions.includes('courses.read')
   const canWrite = permissions.includes('courses.write')
+  const canFinanceRead = permissions.includes('finance.read')
   const [hasAccess, setHasAccess] = useState(canRead || canWrite)
   const [active, setActive] = useState<CoursesSection | null>(activeSectionFromLocation)
   const [expanded, setExpanded] = useState(active != null)
@@ -67,7 +68,7 @@ export default function CoursesNavigation({ permissions }: Props) {
     {expanded && <div id="courses-subnav" className="admin-subnav" aria-label="Kurse">
       {item('program', 'Kursprogramm', 'courses')}
       {canRead && item('participants', 'Teilnehmer', 'members')}
-      {canRead && item('runs', 'Kursläufe', 'contributions')}
+      {canRead && canFinanceRead && item('runs', 'Kursläufe', 'contributions')}
       {canRead && item('emailLogs', 'Email Logs', 'email')}
     </div>}
   </>

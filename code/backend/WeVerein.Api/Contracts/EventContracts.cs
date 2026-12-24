@@ -8,6 +8,7 @@ public sealed record EventRequest(
 {
     public string? Description { get; init; }
     public Guid? LocationId { get; init; }
+    public string? LocationName { get; init; }
     public string? Visibility { get; init; }
     public IReadOnlyList<Guid>? TargetGroupIds { get; init; }
     public int? Capacity { get; init; }

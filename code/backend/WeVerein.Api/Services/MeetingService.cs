@@ -55,9 +55,9 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         if (visibility is not ("Public" or "Internal" or "Group"))
             throw new ArgumentException("Visibility must be Public, Internal or Group.");
         if (request.Capacity is <= 0) throw new ArgumentException("Capacity must be positive.");
-        if (request.LocationId is { } locationId &&
-            !await dbContext.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == locationId, cancellationToken))
-            throw new ArgumentException("The selected location is not available in this organization.");
+        var (locationId, locationText) = request.LocationName is not null
+            ? await ResolveLocationAsync(organizationId, request.LocationName, cancellationToken)
+            : await ResolveLocationByIdAsync(organizationId, request.LocationId, cancellationToken);
         var targetGroupIds = visibility == "Group"
             ? (request.TargetGroupIds ?? []).Where(id => id != Guid.Empty).Distinct().ToArray()
             : [];
@@ -71,7 +71,7 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         var meetingEvent = new Event
         {
             EventId = Guid.NewGuid(), OrganizationId = organizationId, Title = title, Description = description,
-            StartsAt = startsAt, EndsAt = endsAt, LocationId = request.LocationId, Visibility = visibility,
+            StartsAt = startsAt, EndsAt = endsAt, LocationId = locationId, LocationText = locationText, Visibility = visibility,
             TargetGroupIds = JsonSerializer.Serialize(targetGroupIds), Capacity = request.Capacity, OrganizerId = actorId
         };
         var meeting = new Meeting
@@ -144,12 +144,23 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
             }
             meeting.Event.TargetGroupIds = JsonSerializer.Serialize(targetGroupIds);
         }
-        if (request.ClearLocation) meeting.Event.LocationId = null;
+        if (request.ClearLocation)
+        {
+            meeting.Event.LocationId = null;
+            meeting.Event.LocationText = null;
+        }
+        else if (request.LocationName is not null)
+        {
+            var (locationId, locationText) = await ResolveLocationAsync(organizationId, request.LocationName, cancellationToken);
+            meeting.Event.LocationId = locationId;
+            meeting.Event.LocationText = locationText;
+        }
         else if (request.LocationId is { } locationId)
         {
             if (!await dbContext.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == locationId, cancellationToken))
                 throw new ArgumentException("The selected location is not available in this organization.");
             meeting.Event.LocationId = locationId;
+            meeting.Event.LocationText = null;
         }
         if (request.ClearCapacity) meeting.Event.Capacity = null;
         else if (request.Capacity is { } capacity)
@@ -367,6 +378,31 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
             includeVideoMeetingUrl is null || includeVideoMeetingUrl(meeting))).ToArray();
     }
 
+    /// <summary>Löst einen Ortsnamen gegen die zentralen Orte der Organisation auf oder speichert ihn als abweichende Eingabe.</summary>
+    private async Task<(Guid? LocationId, string? LocationText)> ResolveLocationAsync(
+        Guid organizationId, string locationName, CancellationToken cancellationToken)
+    {
+        var text = locationName.Trim();
+        if (text.Length > 200) throw new ArgumentException("LocationName cannot exceed 200 characters.");
+        if (text.Length == 0) return (null, null);
+        var normalized = text.ToLower();
+        var match = await dbContext.Locations.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && item.Name.ToLower() == normalized)
+            .OrderBy(item => item.LocationId)
+            .Select(item => new { item.LocationId, item.Name }).FirstOrDefaultAsync(cancellationToken);
+        return match is null ? (null, text) : (match.LocationId, null);
+    }
+
+    /// <summary>Prüft eine übergebene Ortskennung und liefert sie für die Verknüpfung zurück.</summary>
+    private async Task<(Guid? LocationId, string? LocationText)> ResolveLocationByIdAsync(
+        Guid organizationId, Guid? locationId, CancellationToken cancellationToken)
+    {
+        if (locationId is null) return (null, null);
+        if (!await dbContext.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == locationId, cancellationToken))
+            throw new ArgumentException("The selected location is not available in this organization.");
+        return (locationId, null);
+    }
+
     /// <summary>Prüft Text und Ergebnis eines Beschlusses.</summary>
     private static (string Text, string Result) ValidateResolution(ResolutionRequest request)
     {
@@ -382,7 +418,8 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         Meeting meeting, IReadOnlyList<ResolutionResponse> resolutions, IReadOnlyList<MeetingAttachmentResponse> attachments,
         string? videoMeetingUrl = null, bool includeVideoMeetingUrl = true) =>
         new(meeting.MeetingId, meeting.EventId, meeting.Event.Title, meeting.Event.Description,
-            meeting.Event.StartsAt, meeting.Event.EndsAt, meeting.Event.LocationId, meeting.Event.Location?.Name,
+            meeting.Event.StartsAt, meeting.Event.EndsAt, meeting.Event.LocationId,
+            meeting.Event.Location?.Name ?? meeting.Event.LocationText,
             meeting.Event.Visibility, ReadGroupIds(meeting.Event.TargetGroupIds),
             DeserializeAgenda(meeting.Agenda), meeting.Minutes, meeting.Status, meeting.PublishedAt,
             resolutions, attachments, includeVideoMeetingUrl ? (videoMeetingUrl ?? meeting.VideoMeetingUrl) : null);

@@ -247,8 +247,9 @@ public sealed class CourseParticipantsController(ICourseService courses) : Contr
 [Route("api/course-payment-runs")]
 public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : ControllerBase
 {
-    /// <summary>Listet die Kursläufe der Organisation.</summary>
+    /// <summary>Listet die Kursläufe der Organisation für Konten mit Kurs- und Finanzleserecht.</summary>
     [Authorize(Policy = "CoursesRead")]
+    [Authorize(Policy = "FinanceRead")]
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CoursePaymentRunSummaryResponse>>> List(CancellationToken cancellationToken)
     {
@@ -257,8 +258,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         return Ok(await runs.ListAsync(organizationId, cancellationToken));
     }
 
-    /// <summary>Liefert einen Kurslauf mit Vorschau und Exportblockern.</summary>
+    /// <summary>Liefert einen Kurslauf mit Vorschau und Exportblockern für Konten mit Kurs- und Finanzleserecht.</summary>
     [Authorize(Policy = "CoursesRead")]
+    [Authorize(Policy = "FinanceRead")]
     [HttpGet("{runId:guid}")]
     public async Task<ActionResult<CoursePaymentRunResponse>> Get(Guid runId, CancellationToken cancellationToken)
     {
@@ -268,8 +270,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         return result is null ? NotFound() : Ok(result);
     }
 
-    /// <summary>Legt einen vorbereiteten Kurslauf an.</summary>
+    /// <summary>Legt einen vorbereiteten Kurslauf für Konten mit Kurs- und Finanzschreibrecht an.</summary>
     [Authorize(Policy = "CoursesWrite")]
+    [Authorize(Policy = "FinanceWrite")]
     [HttpPost]
     public async Task<ActionResult<CoursePaymentRunResponse>> Create(
         CreateCoursePaymentRunRequest request, CancellationToken cancellationToken)
@@ -287,8 +290,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         }
     }
 
-    /// <summary>Löscht einen vorbereiteten Kurslauf.</summary>
+    /// <summary>Löscht einen vorbereiteten Kurslauf für Konten mit Kurs- und Finanzschreibrecht.</summary>
     [Authorize(Policy = "CoursesWrite")]
+    [Authorize(Policy = "FinanceWrite")]
     [HttpDelete("{runId:guid}")]
     public async Task<IActionResult> Delete(Guid runId, CancellationToken cancellationToken)
     {
@@ -327,8 +331,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         }
     }
 
-    /// <summary>Bestätigt den erfolgreichen Einzug eines Kurslaufs.</summary>
+    /// <summary>Bestätigt den erfolgreichen Einzug eines Kurslaufs für Konten mit Kurs- und Finanzschreibrecht.</summary>
     [Authorize(Policy = "CoursesWrite")]
+    [Authorize(Policy = "FinanceWrite")]
     [HttpPost("{runId:guid}/confirm-collection")]
     public async Task<ActionResult<CoursePaymentRunResponse>> ConfirmCollection(
         Guid runId, ConfirmCoursePaymentCollectionRequest request, CancellationToken cancellationToken)
@@ -350,8 +355,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         }
     }
 
-    /// <summary>Erfasst eine Rückgabe für eine Kursgebühr des Kurslaufs.</summary>
+    /// <summary>Erfasst eine Rückgabe für eine Kursgebühr des Kurslaufs für Konten mit Kurs- und Finanzschreibrecht.</summary>
     [Authorize(Policy = "CoursesWrite")]
+    [Authorize(Policy = "FinanceWrite")]
     [HttpPost("{runId:guid}/enrollments/{enrollmentId:guid}/return")]
     public async Task<ActionResult<CoursePaymentRunResponse>> ReturnEnrollment(
         Guid runId, Guid enrollmentId, ReturnCoursePaymentRequest request, CancellationToken cancellationToken)

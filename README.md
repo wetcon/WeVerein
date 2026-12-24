@@ -2,6 +2,8 @@
 
 WeVerein ist eine Vereinsverwaltungsanwendung für Vereine und Organisationen. Sie soll zentrale Aufgaben der Mitgliederverwaltung und Vereinsadministration an einem Ort unterstützen. Die Software wurde im Verein entwickelt; die langjährige Erfahrung im Einsatz mit DFBnet fließt in die Entwicklung und den DFBnet-Import ein. Das Projekt befindet sich in aktiver Entwicklung; die vorhandenen Anforderungen beschreiben einen größeren Zielumfang als die derzeit umgesetzte Anwendung.
 
+Die Produktwebseite mit Funktionsübersicht, Screenshots und Hinweisen zur Ablösung von DFBnet Verein steht unter [weverein.de](https://weverein.de/).
+
 ## Aktueller Funktionsumfang
 
 Der aktuelle Stand konzentriert sich auf:

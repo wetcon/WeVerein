@@ -54,7 +54,7 @@ flowchart TD
 ```
 
 1. Den Pull Request für Version und Änderungsprotokoll nach bestandenen Prüfungen zusammenführen. Die gewünschte Version in `code/backend/WeVerein.Api/Properties/AssemblyInfo.cs` am freizugebenden Commit kontrollieren.
-2. Als Repository-Administrator den Tag `v<Version>` auf den geprüften Commit der Hauptlinie von `main` setzen und einzeln pushen. Vorher die Commit-ID prüfen: Die Regeln verhindern nachträgliche Änderungen und Löschungen von Versionstags. Der Tag startet `release.yml`. Der Workflow prüft die Hauptlinie und gleicht die Version mit dem Tag ab.
+2. Als Repository-Administrator den vollständigen Tag `v<Hauptversion>.<Nebenversion>.<Patchversion>` (zum Beispiel `v1.0.22`) auf den geprüften Commit der Hauptlinie von `main` setzen und einzeln pushen. Ein unvollständiger Tag wie `v1.0` startet den Release-Workflow nicht. Vorher die Commit-ID prüfen: Die Regeln verhindern nachträgliche Änderungen und Löschungen von Versionstags. Der Workflow prüft die Hauptlinie und gleicht die Version exakt mit dem Tag ab.
 3. Das Release enthält das Offline-Paket `WeVerein-Installer-<Version>-Offline.zip` samt Prüfsumme. Docker-Images werden derzeit nicht nach ghcr.io hochgeladen.
 
 `tests/installer/Test-Installer.ps1` prüft mit lokal vorhandenen Images Installation, Anmeldung, Sicherung, Aktualisierung, Rücknahme und Deinstallation, jeweils ohne und mit HTTPS:

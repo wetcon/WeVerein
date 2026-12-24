@@ -39,23 +39,29 @@ Namen der Images:
 Beide Images werden für `linux/amd64` gebaut.
 
 ## Release veröffentlichen
-Das Diagramm zeigt den Ablauf von `.github/workflows/release.yml`. Veröffentlicht wird erst, wenn alle Prüfungen bestanden sind. Das Release enthält ausschließlich das Offline-Paket mit den mitgelieferten Docker-Images.
+Das Diagramm zeigt den Ablauf von `.github/workflows/release.yml`. Der Workflow wird manuell auf der Hauptlinie von `main` gestartet und legt den Versionstag erst beim Anlegen des Releases an. Veröffentlicht wird erst, wenn alle Prüfungen bestanden sind. Das Release enthält ausschließlich das Offline-Paket mit den mitgelieferten Docker-Images.
 
 ```mermaid
 flowchart TD
-    Start(["Tag v‹Version› setzen"]) --> Version{"Commit auf main, Version gültig<br/>und noch nicht veröffentlicht?"}
+    Start(["Workflow auf main manuell starten"]) --> Version{"Auf main, Version gültig,<br/>Tag und Release noch nicht vorhanden?"}
     Version -- nein --> Abbruch(["Abbruch ohne Veröffentlichung"])
     Version -- ja --> Tests{"Tests aus ci.yml<br/>bestanden?"}
     Tests -- nein --> Abbruch
     Tests -- ja --> Build["Images bauen und<br/>Offline-Paket erstellen"]
     Build --> Pruefung{"Test-Installer.ps1<br/>bestanden?"}
     Pruefung -- nein --> Abbruch
-    Pruefung -- ja --> Release(["GitHub-Release mit Offline-Paket"])
+    Pruefung -- ja --> Release(["GitHub-Release mit Offline-Paket<br/>und Versionstag v‹Version›"])
 ```
 
-1. Den Pull Request für Version und Änderungsprotokoll nach bestandenen Prüfungen zusammenführen. Die gewünschte Version in `code/backend/WeVerein.Api/Properties/AssemblyInfo.cs` am freizugebenden Commit kontrollieren.
-2. Als Repository-Administrator den vollständigen Tag `v<Hauptversion>.<Nebenversion>.<Patchversion>` (zum Beispiel `v1.0.22`) auf den geprüften Commit der Hauptlinie von `main` setzen und einzeln pushen. Ein unvollständiger Tag wie `v1.0` startet den Release-Workflow nicht. Vorher die Commit-ID prüfen: Die Regeln verhindern nachträgliche Änderungen und Löschungen von Versionstags. Der Workflow prüft die Hauptlinie und gleicht die Version exakt mit dem Tag ab.
-3. Das Release enthält das Offline-Paket `WeVerein-Installer-<Version>-Offline.zip` samt Prüfsumme. Docker-Images werden derzeit nicht nach ghcr.io hochgeladen.
+1. Den Pull Request für Version und Änderungsprotokoll nach bestandenen Prüfungen zusammenführen. Die gewünschte Version in `code/backend/WeVerein.Api/Properties/AssemblyInfo.cs` am freizugebenden Commit der Hauptlinie von `main` kontrollieren.
+2. Den Workflow auf `main` manuell starten, in GitHub unter **Actions → Release → Run workflow** oder per CLI:
+
+   ```powershell
+   gh workflow run release.yml --repo wetcon/WeVerein --ref main
+   ```
+
+   Der Workflow prüft, dass er auf `main` läuft und der Commit zur Hauptlinie gehört, liest die Version aus `AssemblyInfo.cs` und bricht ab, wenn der Versionstag `v<Version>` oder das Release bereits existiert. Ein manuell gepushter Tag startet den Workflow nicht.
+3. Das Release enthält das Offline-Paket `WeVerein-Installer-<Version>-Offline.zip` samt Prüfsumme und legt den Versionstag `v<Hauptversion>.<Nebenversion>.<Patchversion>` (zum Beispiel `v1.0.24`) am geprüften Commit an. Docker-Images werden derzeit nicht nach ghcr.io hochgeladen.
 
 `tests/installer/Test-Installer.ps1` prüft mit lokal vorhandenen Images Installation, Anmeldung, Sicherung, Aktualisierung, Rücknahme und Deinstallation, jeweils ohne und mit HTTPS:
 

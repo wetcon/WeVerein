@@ -3,12 +3,10 @@ name: Release
 # Erstellt die Docker-Images und veröffentlicht das Installationspaket mit den
 # mitgelieferten Images aus dem Ordner installer/ als GitHub-Release.
 # Docker-Images werden derzeit nicht in eine Registry hochgeladen.
-# Nur geschützte Versionstags auf der Hauptlinie von main ausliefern.
+# Wird manuell auf der Hauptlinie von main gestartet und legt Tag und Release an.
 
 on:
-  push:
-    tags:
-      - "v[0-9]*.[0-9]*.[0-9]*"
+  workflow_dispatch:
 
 concurrency:
   group: release
@@ -27,26 +25,31 @@ jobs:
       - name: Repository auschecken
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Anwendungsversion lesen und mit dem Tag abgleichen
+      - name: Anwendungsversion lesen und Hauptlinie prüfen
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Der Release-Workflow muss von main gestartet werden."
+            exit 1
+          fi
           file="code/backend/WeVerein.Api/Properties/AssemblyInfo.cs"
           version=$(sed -nE 's/^.*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)".*$/\1/p' "$file")
           if [ -z "$version" ]; then
             echo "::error::Versionsnummer nicht in $file gefunden."
             exit 1
           fi
-          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Der Tag $GITHUB_REF_NAME passt nicht zur Anwendungsversion $version."
-            exit 1
-          fi
           if ! git rev-list --first-parent origin/main | grep -Fx "$(git rev-parse HEAD)" >/dev/null; then
             echo "::error::Der Release-Commit gehört nicht zur Hauptlinie von main."
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "::error::Der Tag v$version existiert bereits."
             exit 1
           fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -72,6 +75,8 @@ jobs:
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - name: Images bauen
         run: |
           set -euo pipefail
@@ -106,7 +111,7 @@ jobs:
           notes="Das Installationspaket enthält die Docker-Images."
           gh release create "v$VERSION" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
+            --target "$GITHUB_SHA" \
             --title "WeVerein $VERSION" \
             --notes "$notes" \
             --generate-notes

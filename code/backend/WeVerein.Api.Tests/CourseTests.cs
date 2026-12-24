@@ -1,0 +1,702 @@
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using WeVerein.Api.Contracts;
+using WeVerein.Api.Controllers;
+using WeVerein.Api.Data;
+using WeVerein.Api.Domain;
+using WeVerein.Api.Security;
+using WeVerein.Api.Services;
+
+namespace WeVerein.Api.Tests;
+
+/// <summary>Prüft Kursprogramm, öffentliche und interne Anmeldung, Warteliste, Nachweise, Kursleitung und Kursläufe.</summary>
+public sealed class CourseTests
+{
+    /// <summary>Prüft Kursanlage, Validierung, Veröffentlichung und den datensatzbezogenen Zugriff der Kursleitung.</summary>
+    [Fact]
+    public async Task CourseAdministrationValidatesAndRestrictsLeadersToAssignedCourses()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var leaderId = Guid.NewGuid();
+        var otherLeaderId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        SeedAdministrator(db, organizationId, leaderId, "Lea", "Leitung", "lea@example.invalid");
+        SeedAdministrator(db, organizationId, otherLeaderId, "Otto", "Andere", "otto@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+        var baseRequest = ValidCourseRequest(start, leaderId);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, leaderId, sessions: []), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, leaderId, minParticipants: 5, maxParticipants: 2), CancellationToken.None));
+        var foreignLocationId = Guid.NewGuid();
+        db.Locations.Add(new Location { LocationId = foreignLocationId, OrganizationId = Guid.NewGuid(), Name = "Fremd" });
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, leaderId, locationId: foreignLocationId), CancellationToken.None));
+
+        var course = await service.CreateCourseAsync(organizationId, actorId, baseRequest, CancellationToken.None);
+        Assert.False(course.IsPublished);
+        Assert.Equal(60m, course.MemberPrice);
+        Assert.Equal(80m, course.ExternalPrice);
+        Assert.Single(course.Sessions);
+        Assert.Contains(leaderId, course.LeaderAdministratorIds);
+        Assert.Single(course.FormFields);
+        Assert.Equal("T-Shirt", course.FormFields[0].Label);
+
+        var published = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId,
+            new CourseRequest { IsPublished = true }, CancellationToken.None);
+        Assert.True(published!.IsPublished);
+
+        var second = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start.AddDays(1), otherLeaderId, title: "Zweiter Kurs"), CancellationToken.None);
+        var leaderCourses = await service.ListCoursesAsync(organizationId, leaderId, CancellationToken.None);
+        Assert.Equal(course.CourseId, Assert.Single(leaderCourses).CourseId);
+        var otherCourses = await service.ListCoursesAsync(organizationId, otherLeaderId, CancellationToken.None);
+        Assert.Equal(second.CourseId, Assert.Single(otherCourses).CourseId);
+        var actorCourses = await service.ListCoursesAsync(organizationId, actorId, CancellationToken.None);
+        Assert.Equal(2, actorCourses.Count);
+        Assert.True(await service.HasCourseAccessAsync(organizationId, leaderId, CancellationToken.None));
+        Assert.False(await service.HasCourseAccessAsync(organizationId, Guid.NewGuid(), CancellationToken.None));
+
+        Assert.NotNull(await service.ListEnrollmentsAsync(organizationId, leaderId, course.CourseId, CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ListEnrollmentsAsync(organizationId, leaderId, second.CourseId, CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ExportEnrollmentsAsync(organizationId, leaderId, second.CourseId, CancellationToken.None));
+    }
+
+    /// <summary>Prüft Double-Opt-in mit einstündiger Reservierung, Warteliste, Nachrücken mit 24 Stunden und Katalogdaten ohne Namen.</summary>
+    [Fact]
+    public async Task PublicEnrollmentUsesDoubleOptInWaitlistPromotionAndExpiry()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, null, isPublished: true, maxParticipants: 1, category: "Gesundheit"), CancellationToken.None);
+
+        var catalog = await service.GetPublicCatalogAsync(organizationId, "Gesundheit", null, CancellationToken.None);
+        Assert.NotNull(catalog);
+        var publicCourse = Assert.Single(catalog!.Courses);
+        Assert.Equal(1, publicCourse.AvailableSpots);
+        Assert.Equal(60m, publicCourse.MemberPrice);
+        Assert.Equal(80m, publicCourse.ExternalPrice);
+        Assert.DoesNotContain("eins@example.invalid", System.Text.Json.JsonSerializer.Serialize(catalog));
+        Assert.Empty((await service.GetPublicCatalogAsync(organizationId, "Musik", null, CancellationToken.None))!.Courses);
+        Assert.Single((await service.GetPublicCatalogAsync(organizationId, null, course.CourseId, CancellationToken.None))!.Courses);
+
+        var request = ValidPublicRequest(course.CourseId, "eins@example.invalid");
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitPublicEnrollmentAsync(organizationId,
+            new PublicCourseEnrollmentRequest
+            {
+                CourseId = course.CourseId, FirstName = "Ada", LastName = "Lovelace", Email = "ada@example.invalid",
+                PayerMandateConsent = true
+            }, null, CancellationToken.None));
+        var first = await service.SubmitPublicEnrollmentAsync(organizationId, request, "https://verein.example",
+            CancellationToken.None);
+        Assert.NotNull(first);
+        Assert.Equal("PendingConfirmation", first!.Status);
+        Assert.Equal("Sent", first.ConfirmationEmailStatus);
+        Assert.NotNull(first.ReservationExpiresAt);
+        var expectedExpiry = DateTimeOffset.UtcNow.AddHours(1);
+        Assert.InRange(first.ReservationExpiresAt!.Value, expectedExpiry.AddMinutes(-2), expectedExpiry.AddMinutes(2));
+        Assert.DoesNotContain((await service.GetPublicCatalogAsync(organizationId, null, null, CancellationToken.None))!.Courses,
+            item => item.AvailableSpots > 0);
+        Assert.Single(await db.EmailLogs.Where(item => item.OrganizationId == organizationId && item.Module == "courses" &&
+            item.RelatedEntityType == "CourseEnrollment").ToListAsync());
+        Assert.Contains("kursbestaetigung=", sender.Messages[0].Body);
+        Assert.Contains(await db.Participants.Where(item => item.ParticipantId != Guid.Empty).ToListAsync(),
+            item => item.Email == "eins@example.invalid" && item.ContactDeletedAt == null);
+
+        var second = await service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "zwei@example.invalid"), "https://verein.example", CancellationToken.None);
+        Assert.Equal("Waitlisted", second!.Status);
+        Assert.Null(second.ReservationExpiresAt);
+        Assert.Equal(1, await db.CourseWaitlistEntries.CountAsync(item => item.Status == "Waiting"));
+
+        // Während eine unbestätigte Reservierung besteht, landet eine weitere Anmeldung nicht vor dem Nachrücker.
+        var promotedAt = DateTimeOffset.UtcNow.AddHours(1).AddMinutes(1);
+        await service.ProcessBackgroundAsync(promotedAt, CancellationToken.None);
+        var expired = await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == first.CourseEnrollmentId);
+        Assert.Equal("Cancelled", expired.Status);
+        Assert.Equal("Cancelled", expired.PaymentStatus);
+        var offered = await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == second.CourseEnrollmentId);
+        Assert.Equal("Offered", offered.Status);
+        Assert.NotNull(offered.OfferExpiresAt);
+        Assert.InRange(offered.OfferExpiresAt!.Value, promotedAt.AddHours(24).AddMinutes(-1), promotedAt.AddHours(24).AddMinutes(1));
+        Assert.Contains(sender.Messages, message => message.Subject.Contains("Nachrücken", StringComparison.Ordinal) &&
+            message.Body.Contains("kursbestaetigung=", StringComparison.Ordinal));
+
+        var offerMessage = sender.Messages.Last(message => message.Subject.Contains("Nachrücken", StringComparison.Ordinal));
+        var token = ExtractToken(offerMessage.Body);
+        var whileOffered = await service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "drei@example.invalid"), "https://verein.example", CancellationToken.None);
+        Assert.Equal("Waitlisted", whileOffered!.Status);
+
+        var confirmed = await service.ConfirmPublicEnrollmentAsync(token, CancellationToken.None);
+        Assert.NotNull(confirmed);
+        Assert.True(confirmed!.Confirmed);
+        Assert.Equal("Confirmed", confirmed.Status);
+        var confirmedEnrollment = await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == second.CourseEnrollmentId);
+        Assert.Equal("Confirmed", confirmedEnrollment.Status);
+        Assert.Equal(80m, confirmedEnrollment.PriceAtEnrollment);
+        Assert.Null(confirmedEnrollment.ConfirmationTokenHash);
+        Assert.Equal("Promoted", (await db.CourseWaitlistEntries.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == second.CourseEnrollmentId)).Status);
+        Assert.Null(await service.ConfirmPublicEnrollmentAsync("ungueltig", CancellationToken.None));
+
+        // Eine abgelaufene Bestätigung gibt den Platz frei und rückt den nächsten Wartenden nach.
+        var promotedThird = await service.CancelEnrollmentAsync(organizationId, actorId, course.CourseId,
+            second.CourseEnrollmentId, CancellationToken.None);
+        Assert.Equal("Cancelled", promotedThird!.Status);
+        var thirdOffered = await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == whileOffered.CourseEnrollmentId);
+        Assert.Equal("Offered", thirdOffered.Status);
+        var thirdToken = ExtractToken(sender.Messages.Last(message =>
+            message.Subject.Contains("Nachrücken", StringComparison.Ordinal)).Body);
+        var expiredOffer = await db.CourseEnrollments.SingleAsync(item => item.CourseEnrollmentId == whileOffered.CourseEnrollmentId);
+        expiredOffer.ConfirmationTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        var expiredConfirmation = await service.ConfirmPublicEnrollmentAsync(thirdToken, CancellationToken.None);
+        Assert.NotNull(expiredConfirmation);
+        Assert.False(expiredConfirmation!.Confirmed);
+        Assert.Equal("Expired", expiredConfirmation.Status);
+        Assert.True(EmailLogModules.TryGetPermission("courses", out var policy));
+        Assert.Equal("CoursesRead", policy);
+    }
+
+    /// <summary>Prüft Mitgliedspreis, hinterlegtes Mandat, externen Pflicht-SEPA, Kurslauf-Export, Einzug, Rückgabe und Zahlungshistorie.</summary>
+    [Fact]
+    public async Task MemberAndExternalCourseFeesFlowThroughBundledRunAndMemberPaymentHistory()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein",
+            """{"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"Testverein","sepaPreNotificationLeadDays":14}""");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write", "finance.read", "finance.write");
+        db.Members.Add(new Member
+        {
+            MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", FirstName = "Mina",
+            LastName = "Mitglied", PrimaryEmail = "mina@example.invalid", Status = "Active",
+            Address = new MemberAddress { Street = "Vereinsweg 1", PostalCode = "12345", City = "Musterstadt" }
+        });
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "mina@example.invalid", NormalizedEmail = "MINA@EXAMPLE.INVALID"
+        });
+        var account = new MemberBankAccount
+        {
+            MemberBankAccountId = Guid.NewGuid(), OrganizationId = organizationId, PayerMemberId = memberId,
+            Iban = "DE89370400440532013000", AccountHolder = "Mina Mitglied"
+        };
+        db.MemberBankAccounts.Add(account);
+        db.DirectDebitMandates.Add(new DirectDebitMandate
+        {
+            DirectDebitMandateId = Guid.NewGuid(), OrganizationId = organizationId, PayerMemberId = memberId,
+            MemberBankAccountId = account.MemberBankAccountId, MandateReference = "MANDATE-MINA-1",
+            GrantedAt = new DateOnly(2020, 1, 1), ValidFrom = new DateOnly(2020, 1, 1), Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var sender = new TestSender();
+        var courses = new CourseService(db, sender);
+        var start = DateTimeOffset.UtcNow.AddDays(5);
+        var course = await courses.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, null, isPublished: true, maxParticipants: 3), CancellationToken.None);
+        var memberEnrollment = await courses.EnrollMemberAsync(accountId, new MemberCourseEnrollmentRequest
+        {
+            CourseId = course.CourseId, Answers = new Dictionary<string, string?> { ["q1"] = "L" }
+        }, CancellationToken.None);
+        Assert.Equal("Confirmed", memberEnrollment.Status);
+        Assert.Equal(60m, memberEnrollment.PriceAtEnrollment);
+        Assert.Equal("Open", memberEnrollment.PaymentStatus);
+        Assert.Empty(await db.Participants.ToListAsync());
+
+        var external = await courses.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "extern@example.invalid"), "https://verein.example", CancellationToken.None);
+        var token = ExtractToken(sender.Messages.Select(message => message.Body)
+            .Last(body => body.Contains("kursbestaetigung=", StringComparison.Ordinal)));
+        var confirmed = await courses.ConfirmPublicEnrollmentAsync(token, CancellationToken.None);
+        Assert.True(confirmed!.Confirmed);
+        var externalEnrollment = await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == external!.CourseEnrollmentId);
+        Assert.Equal("Confirmed", externalEnrollment.Status);
+        Assert.Equal(80m, externalEnrollment.PriceAtEnrollment);
+        Assert.Equal("DE89370400440532013000", externalEnrollment.PayerIban);
+        Assert.StartsWith("CRS-", externalEnrollment.PayerMandateReference);
+
+        var runs = new CoursePaymentService(db);
+        var planned = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5));
+        var run = await runs.CreateAsync(organizationId, actorId,
+            new CreateCoursePaymentRunRequest { PlannedCollectionDate = planned }, CancellationToken.None);
+        Assert.Equal(2, run.Items.Count(item => item.Included));
+        Assert.Contains(run.Items, item => item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId &&
+            item.Amount == 60m && item.PayerName == "Mina Mitglied");
+        Assert.Contains(run.Items, item => item.CourseEnrollmentId == externalEnrollment.CourseEnrollmentId &&
+            item.Amount == 80m && item.MandateReference!.StartsWith("CRS-"));
+        var exported = await runs.ExportAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ExportCoursePaymentRunRequest { Confirmed = true }, CancellationToken.None);
+        Assert.Equal("Exported", exported!.Status);
+        Assert.NotNull(exported.PaymentFile);
+        var paymentFile = await db.PaymentFiles.AsNoTracking().SingleAsync(item => item.PaymentFileId == exported.PaymentFile!.PaymentFileId);
+        Assert.Equal("CourseDirectDebit", paymentFile.PaymentType);
+        Assert.Null(paymentFile.ContributionRunId);
+        var xml = System.Text.Encoding.UTF8.GetString(paymentFile.FileData);
+        Assert.Contains("urn:iso:std:iso:20022:tech:xsd:pain.008.001.02", xml);
+        Assert.Contains("MANDATE-MINA-1", xml);
+        Assert.Contains(externalEnrollment.PayerMandateReference!, xml);
+        Assert.Contains("60.00", xml);
+        Assert.Contains("80.00", xml);
+        Assert.Equal("Included", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId)).PaymentStatus);
+
+        var collected = await runs.ConfirmCollectionAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ConfirmCoursePaymentCollectionRequest { Confirmed = true }, CancellationToken.None);
+        Assert.Equal("Collected", collected!.Status);
+        Assert.All(collected.Items, item => Assert.True(item.Included));
+        Assert.Equal(2, await db.CoursePaymentEvents.CountAsync(item => item.Kind == "Charge"));
+        var history = await new MemberPortalService(db).GetPaymentHistoryAsync(accountId, CancellationToken.None);
+        Assert.Empty(history.Claims);
+        var courseCharge = Assert.Single(history.Payments);
+        Assert.Equal("Charge", courseCharge.Kind);
+        Assert.Equal("Kurs", courseCharge.GroupName);
+        Assert.Equal("Kurs Programm", courseCharge.ContributionGroupName);
+        Assert.Equal("Course", courseCharge.Source);
+        Assert.Equal(60m, courseCharge.Amount);
+
+        var returned = await runs.ReturnEnrollmentAsync(organizationId, actorId, run.CoursePaymentRunId,
+            memberEnrollment.CourseEnrollmentId, new ReturnCoursePaymentRequest { Reason = "Kontowechsel" }, CancellationToken.None);
+        Assert.Equal("Failed", returned!.Items.Single(item => item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId).PaymentStatus);
+        var historyAfterReturn = await new MemberPortalService(db).GetPaymentHistoryAsync(accountId, CancellationToken.None);
+        Assert.Equal(2, historyAfterReturn.Payments.Count);
+        Assert.Contains(historyAfterReturn.Payments, item => item.Kind == "Return" && item.Source == "Course" &&
+            item.Reason == "Kontowechsel" && item.ContributionGroupName == "Kurs Programm");
+
+        var storedMember = await db.Members.AsNoTracking().SingleAsync(item => item.MemberId == memberId);
+        Assert.Equal("Mina", storedMember.FirstName);
+        var exportedFile = await new ContributionRunService(db, new NoPreNotificationSender())
+            .GetPaymentFileAsync(organizationId, exported.PaymentFile!.PaymentFileId, CancellationToken.None);
+        Assert.NotNull(exportedFile);
+        Assert.Equal(paymentFile.FileName, exportedFile!.FileName);
+    }
+
+    /// <summary>Prüft, dass ein Mitglied für die Kursgebühr das Mandat und Konto seines zugeordneten Zahlers verwendet.</summary>
+    [Fact]
+    public async Task MemberCourseFeeUsesAssignedPayersMandateAndAccount()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein",
+            """{"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"Testverein","sepaPreNotificationLeadDays":14}""");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write", "finance.read", "finance.write");
+        var (participantMemberId, participantAccountId) = await SeedMemberWithAccountAsync(db, organizationId, "Amelie", "amelie@example.invalid");
+        var (payerMemberId, _) = await SeedMemberWithAccountAsync(db, organizationId, "Julius", "julius@example.invalid");
+        db.MemberBankAccounts.Add(new MemberBankAccount
+        {
+            MemberBankAccountId = Guid.NewGuid(), OrganizationId = organizationId, PayerMemberId = participantMemberId,
+            Iban = "DE89370400440532013000", AccountHolder = "Amelie Mitglied"
+        });
+        var payerAccount = new MemberBankAccount
+        {
+            MemberBankAccountId = Guid.NewGuid(), OrganizationId = organizationId, PayerMemberId = payerMemberId,
+            Iban = "DE89370400440532013000", AccountHolder = "Amelie Mitglied"
+        };
+        db.MemberBankAccounts.Add(payerAccount);
+        db.DirectDebitMandates.Add(new DirectDebitMandate
+        {
+            DirectDebitMandateId = Guid.NewGuid(), OrganizationId = organizationId, PayerMemberId = payerMemberId,
+            MemberBankAccountId = payerAccount.MemberBankAccountId, MandateReference = "11964",
+            GrantedAt = new DateOnly(2025, 2, 13), ValidFrom = new DateOnly(2026, 1, 1), Status = "Active"
+        });
+        db.ContributionPayerAssignments.Add(new ContributionPayerAssignment
+        {
+            OrganizationId = organizationId, MemberId = participantMemberId, PayerMemberId = payerMemberId
+        });
+        await db.SaveChangesAsync();
+        var courses = new CourseService(db, new TestSender());
+        var course = await courses.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(5), null, isPublished: true), CancellationToken.None);
+        var enrollment = await courses.EnrollMemberAsync(participantAccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        var stored = await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == enrollment.CourseEnrollmentId);
+        Assert.Equal(payerMemberId, stored.PayerMemberId);
+        Assert.Equal("Julius Mitglied", stored.PayerName);
+
+        var runs = new CoursePaymentService(db);
+        var run = await runs.CreateAsync(organizationId, actorId,
+            new CreateCoursePaymentRunRequest { PlannedCollectionDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)) },
+            CancellationToken.None);
+        var item = Assert.Single(run.Items, entry => entry.CourseEnrollmentId == enrollment.CourseEnrollmentId);
+        Assert.True(item.Included);
+        Assert.Null(item.SkipReason);
+        Assert.Equal("Julius Mitglied", item.PayerName);
+        Assert.Equal("11964", item.MandateReference);
+        var exported = await runs.ExportAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ExportCoursePaymentRunRequest { Confirmed = true }, CancellationToken.None);
+        Assert.NotNull(exported!.PaymentFile);
+        var paymentFile = await db.PaymentFiles.AsNoTracking().SingleAsync(file =>
+            file.PaymentFileId == exported.PaymentFile!.PaymentFileId);
+        var xml = System.Text.Encoding.UTF8.GetString(paymentFile.FileData);
+        Assert.Contains("11964", xml);
+        Assert.Contains("DE89370400440532013000", xml);
+        Assert.Contains("Amelie Mitglied", xml);
+    }
+
+    /// <summary>Prüft, dass ein zugeordneter externer Zahler für die Kursgebühr seines Mitglieds verwendet wird.</summary>
+    [Fact]
+    public async Task MemberCourseFeeUsesAssignedExternalPayersMandateAndAccount()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein",
+            """{"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"Testverein","sepaPreNotificationLeadDays":14}""");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write", "finance.read", "finance.write");
+        var (participantMemberId, participantAccountId) = await SeedMemberWithAccountAsync(db, organizationId, "Amelie", "amelie@example.invalid");
+        var externalPayerId = Guid.NewGuid();
+        db.ExternalPayers.Add(new ExternalPayer
+        {
+            ExternalPayerId = externalPayerId, OrganizationId = organizationId, Name = "Externer Zahler"
+        });
+        var payerAccount = new MemberBankAccount
+        {
+            MemberBankAccountId = Guid.NewGuid(), OrganizationId = organizationId, ExternalPayerId = externalPayerId,
+            Iban = "DE89370400440532013000", AccountHolder = "Externer Zahler"
+        };
+        db.MemberBankAccounts.Add(payerAccount);
+        db.DirectDebitMandates.Add(new DirectDebitMandate
+        {
+            DirectDebitMandateId = Guid.NewGuid(), OrganizationId = organizationId, ExternalPayerId = externalPayerId,
+            MemberBankAccountId = payerAccount.MemberBankAccountId, MandateReference = "EXT-11964",
+            GrantedAt = new DateOnly(2025, 2, 13), ValidFrom = new DateOnly(2026, 1, 1), Status = "Active"
+        });
+        db.ContributionPayerAssignments.Add(new ContributionPayerAssignment
+        {
+            OrganizationId = organizationId, MemberId = participantMemberId, ExternalPayerId = externalPayerId
+        });
+        await db.SaveChangesAsync();
+        var courses = new CourseService(db, new TestSender());
+        var course = await courses.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(5), null, isPublished: true), CancellationToken.None);
+        var enrollment = await courses.EnrollMemberAsync(participantAccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        var stored = await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == enrollment.CourseEnrollmentId);
+        Assert.Null(stored.PayerMemberId);
+        Assert.Equal("Externer Zahler", stored.PayerName);
+
+        var runs = new CoursePaymentService(db);
+        var run = await runs.CreateAsync(organizationId, actorId,
+            new CreateCoursePaymentRunRequest { PlannedCollectionDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)) },
+            CancellationToken.None);
+        var item = Assert.Single(run.Items, entry => entry.CourseEnrollmentId == enrollment.CourseEnrollmentId);
+        Assert.True(item.Included);
+        Assert.Equal("Externer Zahler", item.PayerName);
+        Assert.Equal("EXT-11964", item.MandateReference);
+    }
+
+    /// <summary>Prüft Nachrücken aus der Warteliste für Mitglieder, 24-Stunden-Bestätigung und Stornobetrag.</summary>
+    [Fact]
+    public async Task MemberWaitlistOfferMustBeConfirmedWithin24HoursAndCancellationUsesUniformFee()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var memberOne = await SeedMemberWithAccountAsync(db, organizationId, "Eins", "eins@example.invalid");
+        var memberTwo = await SeedMemberWithAccountAsync(db, organizationId, "Zwei", "zwei@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 1,
+                cancellationFee: 15m), CancellationToken.None);
+        var first = await service.EnrollMemberAsync(memberOne.AccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        var second = await service.EnrollMemberAsync(memberTwo.AccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        Assert.Equal("Confirmed", first.Status);
+        Assert.Equal("Waitlisted", second.Status);
+        var cancelled = await service.CancelMemberEnrollmentAsync(memberOne.AccountId, first.CourseEnrollmentId, CancellationToken.None);
+        Assert.Equal("Cancelled", cancelled!.Status);
+        Assert.Equal(15m, cancelled.CancellationFee);
+        Assert.Equal(15m, cancelled.AmountDue);
+        Assert.Equal("Open", cancelled.PaymentStatus);
+        var promoted = await service.GetMemberEnrollmentsAsync(memberTwo.AccountId, CancellationToken.None);
+        var offered = Assert.Single(promoted);
+        Assert.Equal("Offered", offered.Status);
+        Assert.NotNull(offered.OfferExpiresAt);
+        var confirmed = await service.ConfirmMemberOfferedPlaceAsync(memberTwo.AccountId, second.CourseEnrollmentId, CancellationToken.None);
+        Assert.Equal("Confirmed", confirmed!.Status);
+        Assert.Equal(60m, confirmed.PriceAtEnrollment);
+
+        var thirdCourse = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(11), null, isPublished: true, maxParticipants: 1,
+                cancellationFee: 0m, title: "Dritter"), CancellationToken.None);
+        var offer = await service.EnrollMemberAsync(memberOne.AccountId,
+            new MemberCourseEnrollmentRequest { CourseId = thirdCourse.CourseId }, CancellationToken.None);
+        var waiting = await service.EnrollMemberAsync(memberTwo.AccountId,
+            new MemberCourseEnrollmentRequest { CourseId = thirdCourse.CourseId }, CancellationToken.None);
+        await service.CancelMemberEnrollmentAsync(memberOne.AccountId, offer.CourseEnrollmentId, CancellationToken.None);
+        var promotedWaiting = (await service.GetMemberEnrollmentsAsync(memberTwo.AccountId, CancellationToken.None))
+            .Single(item => item.CourseId == thirdCourse.CourseId);
+        Assert.Equal("Offered", promotedWaiting.Status);
+        await service.ProcessBackgroundAsync(DateTimeOffset.UtcNow.AddHours(25), CancellationToken.None);
+        var afterExpiry = (await service.GetMemberEnrollmentsAsync(memberTwo.AccountId, CancellationToken.None))
+            .Single(item => item.CourseEnrollmentId == waiting.CourseEnrollmentId);
+        Assert.Equal("Cancelled", afterExpiry.Status);
+    }
+
+    /// <summary>Prüft die Kontaktlöschung nach Kursende, die Namensaufbewahrung bei Nachweispflicht und den Schutz laufender Kurse.</summary>
+    [Fact]
+    public async Task BackgroundServiceDeletesParticipantContactsAfterEndAndKeepsProofName()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var service = new CourseService(db, new TestSender());
+        var now = DateTimeOffset.UtcNow;
+        var proofCourse = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(now.AddDays(-3), null, isPublished: true, title: "Nachweiskurs"), CancellationToken.None);
+        await service.UpdateCourseAsync(organizationId, actorId, proofCourse.CourseId, new CourseRequest
+        {
+            Sessions = [new CourseSessionRequest { StartsAt = now.AddDays(-3), EndsAt = now.AddDays(-2) }]
+        }, CancellationToken.None);
+        var noProofCourse = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(now.AddDays(-3), null, isPublished: true, title: "Ohne Nachweis",
+                requiresProof: false), CancellationToken.None);
+        await service.UpdateCourseAsync(organizationId, actorId, noProofCourse.CourseId, new CourseRequest
+        {
+            Sessions = [new CourseSessionRequest { StartsAt = now.AddDays(-3), EndsAt = now.AddDays(-2) }]
+        }, CancellationToken.None);
+        var futureCourse = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(now.AddDays(10), null, isPublished: true, title: "Zukunft"), CancellationToken.None);
+        var proofParticipant = new Participant
+        {
+            ParticipantId = Guid.NewGuid(), OrganizationId = organizationId, FirstName = "Paula", LastName = "Nachweis",
+            Email = "paula@example.invalid", Phone = "+49 1", AddressStreet = "Weg 1", AddressPostalCode = "1", AddressCity = "Ort",
+            CreatedAt = now.AddDays(-10)
+        };
+        var noProofParticipant = new Participant
+        {
+            ParticipantId = Guid.NewGuid(), OrganizationId = organizationId, FirstName = "Nora", LastName = "Ohne",
+            Email = "nora@example.invalid", CreatedAt = now.AddDays(-10)
+        };
+        var futureParticipant = new Participant
+        {
+            ParticipantId = Guid.NewGuid(), OrganizationId = organizationId, FirstName = "Fritz", LastName = "Futur",
+            Email = "fritz@example.invalid", CreatedAt = now.AddDays(-1)
+        };
+        db.Participants.AddRange(proofParticipant, noProofParticipant, futureParticipant);
+        db.CourseEnrollments.AddRange(
+            Enrollment(organizationId, proofCourse.CourseId, proofParticipant.ParticipantId, "Confirmed"),
+            Enrollment(organizationId, noProofCourse.CourseId, noProofParticipant.ParticipantId, "Confirmed"),
+            Enrollment(organizationId, futureCourse.CourseId, futureParticipant.ParticipantId, "Confirmed"));
+        await db.SaveChangesAsync();
+
+        var changes = await service.ProcessBackgroundAsync(now, CancellationToken.None);
+        Assert.True(changes >= 2);
+        var proofStored = await db.Participants.AsNoTracking().SingleAsync(item => item.ParticipantId == proofParticipant.ParticipantId);
+        Assert.NotNull(proofStored.ContactDeletedAt);
+        Assert.Null(proofStored.Email);
+        Assert.Null(proofStored.Phone);
+        Assert.Null(proofStored.AddressStreet);
+        Assert.Equal("Paula", proofStored.FirstName);
+        Assert.Equal("Nachweis", proofStored.LastName);
+        var noProofStored = await db.Participants.AsNoTracking().SingleAsync(item => item.ParticipantId == noProofParticipant.ParticipantId);
+        Assert.NotNull(noProofStored.ContactDeletedAt);
+        Assert.Null(noProofStored.Email);
+        Assert.Null(noProofStored.FirstName);
+        var futureStored = await db.Participants.AsNoTracking().SingleAsync(item => item.ParticipantId == futureParticipant.ParticipantId);
+        Assert.Null(futureStored.ContactDeletedAt);
+        Assert.Equal("fritz@example.invalid", futureStored.Email);
+
+        var participants = await service.ListParticipantsAsync(organizationId, "Paula", CancellationToken.None);
+        var participant = Assert.Single(participants);
+        Assert.Contains(participant.Bookings, booking => booking.CourseTitle == "Nachweiskurs" && booking.Status == "Confirmed");
+        var export = await service.ExportEnrollmentsAsync(organizationId, actorId, proofCourse.CourseId, CancellationToken.None);
+        Assert.NotNull(export);
+        Assert.Contains("Paula Nachweis", System.Text.Encoding.UTF8.GetString(export!.Data));
+    }
+
+    /// <summary>Prüft, dass ein Rollenverwalter die neuen Kursrechte zur Einführung selbst über Rollen vergeben und sich zuweisen kann.</summary>
+    [Fact]
+    public async Task RoleManagerCanAssignCoursePermissionsToRoleAndSelf()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "administration.read", "administration.write", "roles.manage");
+        var service = AdministrationTests.CreateAdministrationService(db);
+        var role = await service.CreateRoleAsync(organizationId, actorId,
+            new RoleRequest("Kursverwaltung", ["courses.read", "courses.write"]), CancellationToken.None);
+        Assert.Equal(["courses.read", "courses.write"], role.Permissions.Order());
+        var updated = await service.UpdateAdministratorAsync(organizationId, actorId, actorId,
+            new AdministratorUpdateRequest { RoleIds = [role.RoleId] }, CancellationToken.None);
+        Assert.NotNull(updated);
+        var effective = await EffectivePermissions.GetAsync(db, organizationId, actorId, CancellationToken.None);
+        Assert.Contains("courses.read", effective);
+        Assert.Contains("courses.write", effective);
+    }
+
+    /// <summary>Erstellt eine isolierte In-Memory-Datenbank für die Kurstests.</summary>
+    private static WeVereinDbContext CreateDatabase() =>
+        new(new DbContextOptionsBuilder<WeVereinDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+
+    /// <summary>Legt eine Organisation mit optionalen Einstellungen an.</summary>
+    private static void SeedOrganization(WeVereinDbContext db, Guid organizationId, string name, string settings = "{}")
+    {
+        db.Organizations.Add(new Organization
+        {
+            OrganizationId = organizationId, Name = name, Settings = settings, CreatedAt = DateTimeOffset.UtcNow
+        });
+        db.SaveChanges();
+    }
+
+    /// <summary>Legt ein Administrationskonto an.</summary>
+    private static void SeedAdministrator(
+        WeVereinDbContext db, Guid organizationId, Guid administratorId, string firstName, string lastName, string email,
+        string status = "Active")
+    {
+        db.Users.Add(new Administrator
+        {
+            Id = administratorId, OrganizationId = organizationId, UserName = email, Email = email,
+            NormalizedEmail = email.ToUpperInvariant(), NormalizedUserName = email.ToUpperInvariant(),
+            FirstName = firstName, LastName = lastName, Status = status
+        });
+        db.SaveChanges();
+    }
+
+    /// <summary>Vergibt direkte Berechtigungen an ein Administrationskonto.</summary>
+    private static async Task GrantPermissionsAsync(
+        WeVereinDbContext db, Guid organizationId, Guid administratorId, params string[] permissions)
+    {
+        foreach (var permission in permissions)
+            db.UserClaims.Add(new IdentityUserClaim<Guid>
+            {
+                UserId = administratorId, ClaimType = "permission", ClaimValue = permission
+            });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Legt ein Mitglied mit Mitgliederzugang an.</summary>
+    private static async Task<(Guid MemberId, Guid AccountId)> SeedMemberWithAccountAsync(
+        WeVereinDbContext db, Guid organizationId, string name, string email)
+    {
+        var memberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        db.Members.Add(new Member
+        {
+            MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", FirstName = name,
+            LastName = "Mitglied", PrimaryEmail = email, Status = "Active"
+        });
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = email, NormalizedEmail = email.ToUpperInvariant()
+        });
+        await db.SaveChangesAsync();
+        return (memberId, accountId);
+    }
+
+    /// <summary>Erstellt eine gültige Kursanfrage.</summary>
+    private static CourseRequest ValidCourseRequest(
+        DateTimeOffset start, Guid? leaderId, string title = "Kurs Programm", bool isPublished = false,
+        int minParticipants = 1, int maxParticipants = 5, decimal cancellationFee = 10m, string? category = null,
+        IReadOnlyList<CourseSessionRequest>? sessions = null, Guid? locationId = null, bool requiresProof = true) =>
+        new()
+        {
+            Title = title,
+            Description = "Beschreibung",
+            Category = category ?? "Allgemein",
+            LocationId = locationId,
+            MemberPrice = 60m,
+            ExternalPrice = 80m,
+            Currency = "EUR",
+            MinParticipants = minParticipants,
+            MaxParticipants = maxParticipants,
+            RegistrationDeadline = start.AddDays(-1),
+            CancellationFee = cancellationFee,
+            RequiresParticipationProof = requiresProof,
+            IsPublished = isPublished,
+            Sessions = sessions ?? [new CourseSessionRequest { Title = "Tag 1", StartsAt = start, EndsAt = start.AddHours(2) }],
+            LeaderAdministratorIds = leaderId is null ? [] : [leaderId.Value],
+            FormFields = [new CourseFormFieldRequest { Key = "q1", Label = "T-Shirt", Type = "Text", Required = false }]
+        };
+
+    /// <summary>Erstellt eine vollständige externe Anmeldung mit Pflicht-SEPA-Verbindung.</summary>
+    private static PublicCourseEnrollmentRequest ValidPublicRequest(Guid courseId, string email) =>
+        new()
+        {
+            CourseId = courseId, FirstName = "Eva", LastName = "Extern", Email = email,
+            Phone = "+49 123", Street = "Straße 1", PostalCode = "12345", City = "Ort",
+            PayerIsParticipant = true, PayerIban = "DE89370400440532013000",
+            PayerAccountHolder = "Eva Extern", PayerMandateConsent = true,
+            Answers = new Dictionary<string, string?> { ["q1"] = "M" }
+        };
+
+    /// <summary>Erstellt eine Kursanmeldung für Datenbanktests.</summary>
+    private static CourseEnrollment Enrollment(Guid organizationId, Guid courseId, Guid participantId, string status) =>
+        new()
+        {
+            CourseEnrollmentId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = courseId,
+            ParticipantId = participantId, Status = status, PriceAtEnrollment = 80m, Currency = "EUR",
+            PaymentStatus = "Open", CreatedAt = DateTimeOffset.UtcNow.AddDays(-3)
+        };
+
+    /// <summary>Liest das Bestätigungstoken aus einem E-Mail-Text.</summary>
+    private static string ExtractToken(string body)
+    {
+        var match = Regex.Match(body, @"kursbestaetigung=([A-Za-z0-9_\-]+)");
+        Assert.True(match.Success, "Bestätigungslink fehlt in der E-Mail.");
+        return Uri.UnescapeDataString(match.Groups[1].Value);
+    }
+
+    /// <summary>Erfasst ausgehende Nachrichten im Arbeitsspeicher.</summary>
+    private sealed class TestSender : IEmailSender
+    {
+        /// <summary>Liste der erfassten Nachrichten.</summary>
+        public List<(string Recipient, string Subject, string Body)> Messages { get; } = [];
+
+        /// <summary>Speichert Empfänger, Betreff und Text.</summary>
+        public Task SendAsync(Guid organizationId, string recipientEmail, string subject, string body, CancellationToken cancellationToken)
+        {
+            Messages.Add((recipientEmail, subject, body));
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Simuliert einen nicht benötigten Vorabinformationsversand.</summary>
+    private sealed class NoPreNotificationSender : IContributionPreNotificationSender
+    {
+        /// <summary>Wirft einen Fehler, da Kurstests diesen Versand nicht verwenden.</summary>
+        public Task SendAsync(Guid organizationId, string recipientEmail, string subject, string body, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+}

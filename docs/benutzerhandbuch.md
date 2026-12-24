@@ -1,0 +1,56 @@
+# Benutzerhandbuch
+
+## Meta
+- **Stand:** 2026-12-24
+- **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
+
+## Worum geht es hier?
+WeVerein besteht aus zwei Bereichen. Die **Vereinsverwaltung** ist für Administrierende und Vereinsämter. Der **Mitgliederbereich** ist die persönliche App für Mitglieder. Beide Bereiche sind über den Kopf der Anmeldeseite erreichbar und trennen ihre Sitzungen voneinander.
+
+## Anmeldung
+1. Öffnen Sie die Adresse der Anwendung im Browser.
+2. Geben Sie E-Mail-Adresse und Passwort ein und wählen Sie bei Bedarf **Angemeldet bleiben**.
+3. Über **Zum Mitgliederbereich** wechseln Sie in die Mitglieder-App. Mitglieder melden sich dort mit ihrem persönlichen Zugang an.
+4. Vergessen Sie das Passwort, senden Sie sich über **Passwort vergessen?** einen einmaligen Link an die hinterlegte E-Mail-Adresse.
+
+## Vereinsverwaltung
+Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. Welche Einträge sichtbar sind, hängt von den Rechten des Kontos ab.
+
+- **Dashboard:** Kennzahlen, aktuelle Änderungen, Handlungsbedarf wie offene Anträge sowie persönlich auswählbare Widgets.
+- **Mitglieder:** Mitglieder suchen, filtern, anlegen, bearbeiten, austreten lassen oder endgültig löschen. Im Profil stehen Stammdaten, Mitgliedschaften, Ehrungen, Finanzen und Zugang. Die Zahlungshistorie zeigt Beiträge, SEPA-Ereignisse und – mit Finanz- und Kurs-Leserecht – ausgeführte Kurs-Einzüge.
+- **BLSV-Bestandserhebung:** In der Mitgliederliste erstellt diese Aktion die Excel-Datei für verein360. Hinterlegen Sie vorher unter **Administration**, **Gruppen** je Sparte das Kürzel aus verein360. Der Dialog nennt Mitglieder, bei denen noch Angaben oder eine Gruppe mit Kürzel fehlen.
+- **Online-Aufnahme:** Aufnahmeformular konfigurieren und veröffentlichen, Link und iframe-Einbettungscode kopieren, Aufnahmeanträge prüfen und als Mitglied übernehmen.
+- **Adressen und Kommunikation:** Kontakte pflegen, E-Mail-Vorlagen, Serien-E-Mails, automatisierte Geburtstags- und Jubiläumsnachrichten sowie Email Logs.
+- **Termine, Sitzungen und Aufgaben:** Termine mit Zu- und Absage, Einladungen mit Kalenderanhang, Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Anlagen, Aufgaben mit Zuständigkeit und Kommentaren, Videomeeting-Verweise und Email Logs.
+- **Kurse:** Kursprogramm mit Terminen, Preisen, Zusatzfragen, Kursleitung und Einbettungscode, Teilnehmerdatenbank, gebündelte Kursläufe mit SEPA-Datei sowie Email Logs.
+- **Mitglieder App:** Dateiverwaltung mit Gruppenfreigaben, Chat-Moderation und Abstimmungen.
+- **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
+- **Buchhaltung und Finanzen:** Beitragslauf für SEPA-Lastschriften vorbereiten, exportieren, Einzug bestätigen und Rückgaben erfassen.
+- **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität.
+
+## Mitglieder-App
+Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.
+
+- **Termine:** Terminübersicht mit Zu- und Absage sowie der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
+- **Beiträge:** Zahlungen und Forderungen, Beitragsgruppen, Zahlerübersicht sowie Bankverbindung und SEPA-Mandat.
+- **Austausch:** Chat, Forum, Abstimmungen und Dateien.
+- **Profil:** Kontaktdaten, Anträge, Mitgliederliste, Benachrichtigungen, Installation als App, Bereichswechsel und Abmeldung.
+
+## Kurse
+Kurse werden in der Vereinsverwaltung unter **Kurse → Kursprogramm** angelegt und veröffentlicht. Mitglieder buchen zum Mitgliederpreis in der App. Externe buchen über die öffentliche Kursansicht auf der Vereinswebseite zum Externenpreis. Die öffentliche Ansicht zeigt keine Teilnehmernamen und keine Warteliste.
+
+## Häufige Fragen
+### Warum sehe ich einen Menüpunkt nicht?
+Menüpunkte und Aktionen hängen von den Rechten Ihrer Rolle ab. Wenden Sie sich an eine Person mit Rollenverwaltungsrecht, wenn Sie Zugriff benötigen.
+
+### Warum kann ich eine Rolle nicht bearbeiten?
+Rollen mit Rechten, die Ihr Konto selbst nicht besitzt, sowie Systemrollen sind geschützt. Die neuen Kursrechte können mit Rollenverwaltungsrecht einmalig selbst zugewiesen werden.
+
+### Warum erscheint eine Kursanmeldung erst nach der E-Mail-Bestätigung?
+Externe Anmeldungen nutzen ein Double-Opt-in. Der Platz wird eine Stunde reserviert, bis der Link in der E-Mail bestätigt ist.
+
+### Warum sehe ich meine Kursgebühr nicht unter „Meine Beiträge“?
+Offene Kursgebühren stehen unter **Meine Kurse**. Ausgeführte Kursabbuchungen und Stornierungen erscheinen in der Zahlungshistorie unter **Beiträge**.
+
+### Wo finde ich beim Umstieg vom DFBnet Hilfe?
+Die Verwaltung bietet den DFBNet-Import mit Vorschau und Zuordnung. Hinweise zu Support und Beauftragung stehen auf der [WeVerein-Webseite](https://weverein.de/).

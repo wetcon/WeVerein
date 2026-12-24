@@ -1,0 +1,45 @@
+# Konfiguration für git-cliff.
+# Der Workflow .github/workflows/changelog.yml erzeugt daraus bei jedem Push auf
+# main die Datei CHANGELOG.md vollständig neu. Kein Eintrag wird manuell gepflegt.
+
+[changelog]
+header = """
+# Änderungsprotokoll
+
+Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
+Diese Datei wird durch `git-cliff` aus den Commits auf `main` erzeugt und darf
+nicht von Hand bearbeitet werden.
+
+"""
+body = """
+{% if version %}## {{ version }} – {{ timestamp | date(format="%d.%m.%Y") }}{% else %}## Unveröffentlicht{% endif %}
+{% for group in ["Neue Funktionen", "Fehlerbehebungen", "Leistung", "Umbauten", "Dokumentation", "Tests", "Wartung", "Sonstiges"] %}{% set entries = commits | filter(attribute="group", value=group) %}{% if entries | length > 0 %}
+### {{ group }}
+
+{% for commit in entries %}- {{ commit.message | split(pat="\n") | first | trim }}
+{% endfor %}{% endif %}{% endfor %}
+
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+commit_parsers = [
+  { message = "(?i)^feat", group = "Neue Funktionen" },
+  { message = "(?i)^fix", group = "Fehlerbehebungen" },
+  { message = "(?i)^perf", group = "Leistung" },
+  { message = "(?i)^refactor", group = "Umbauten" },
+  { message = "(?i)^docs\\(changelog\\)", skip = true },
+  { message = "(?i)^docs", group = "Dokumentation" },
+  { message = "(?i)^test", group = "Tests" },
+  { message = "(?i)^(ci|build|chore)", group = "Wartung" },
+  { message = "(?i)^merge", skip = true },
+  { message = ".*", group = "Sonstiges" },
+]
+protect_breaking_commits = false
+filter_commits = false
+tag_pattern = "v[0-9]*"
+sort_commits = "newest"

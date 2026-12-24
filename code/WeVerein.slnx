@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/backend/">
+    <Project Path="backend/WeVerein.Api.Tests/WeVerein.Api.Tests.csproj" />
+    <Project Path="backend/WeVerein.Api/WeVerein.Api.csproj" />
+  </Folder>
+</Solution>

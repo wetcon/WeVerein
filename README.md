@@ -1,0 +1,226 @@
+# WeVerein
+
+WeVerein ist eine Vereinsverwaltungsanwendung für Vereine und Organisationen. Sie soll zentrale Aufgaben der Mitgliederverwaltung und Vereinsadministration an einem Ort unterstützen. Die Software wurde im Verein entwickelt; die langjährige Erfahrung im Einsatz mit DFBnet fließt in die Entwicklung und den DFBnet-Import ein. Das Projekt befindet sich in aktiver Entwicklung; die vorhandenen Anforderungen beschreiben einen größeren Zielumfang als die derzeit umgesetzte Anwendung.
+
+## Aktueller Funktionsumfang
+
+Der aktuelle Stand konzentriert sich auf:
+
+- Anmeldung und sitzungsbasierte, berechtigungsabhängige Zugriffe; Anzeige der in `code/backend/WeVerein.Api/Properties/AssemblyInfo.cs` gepflegten Anwendungsversion in Anmeldung und Seitenleiste (Haupt- und Nebenversion manuell, Patchversion automatisch bei jedem Push auf `main`); „Passwort vergessen?“ in Vereinsverwaltung und Mitgliederbereich mit neutraler Anforderung, 60 Minuten gültigem Einmal-Link per E-Mail und Beendigung bestehender Sitzungen nach erfolgreichem Zurücksetzen
+- Dashboard als Startseite mit berechtigten Kennzahlen, Mitgliederentwicklung, Gruppenzuordnungen, aktuellen Änderungen, Handlungsbedarf und persönlich anpassbaren Widgets; die Widgets für überfällige Aufgaben und anstehende Termine zeigen direkt navigierbare Listen und Aktionen zur Aufgaben- beziehungsweise Terminliste
+- Aufgabenverwaltung mit Titel, Beschreibung, Fälligkeit, mehreren zuständigen Administrationskonten, optionaler Gruppenbeschränkung mit Zugriffschutz, Statusfilter sowie Zuständigkeits- und Fälligkeitsfilter, Statuswechsel und chronologischen Kommentaren inklusive Änderungsprotokollierung
+- Dateiverwaltung mit verschachtelten Ordnern nach dem Vorbild von OneDrive: Mehrfach-Upload per Auswahl oder Drag-and-drop bis standardmäßig 25 MiB je Datei (`FileStorage__MaxFileSizeBytes` konfigurierbar), Suche über alle Ebenen, Umbenennen, Verschieben, Löschen und Sammeldownload als ZIP. Lesezugriff für Mitglieder wird je Ordner oder Datei an eine oder mehrere Gruppen vergeben und an den Inhalt vererbt. Optional sind ein Ablaufdatum und ein öffentlicher Link je Datei
+- Mitgliederprofile als eigene, direkt verlinkbare Seite (Öffnen im aktuellen Tab oder per Strg-Klick/Mittelklick in neuem Tab) und Mitgliederliste mit bestätigter endgültiger Einzel- oder Mehrfachlöschung einschließlich Gruppenbeziehungen, Mitgliedschaften, Statusänderungen und Austritten; Mitglieder können als „Keine Bankverbindung“ markiert und in der Mitgliederliste danach gefiltert werden. Die Zahlungshistorie des Mitgliederprofils enthält mit `finance.read` und `courses.read` zusätzlich ausgeführte Kurs-Einzüge als Bereich „Kurs“ mit Kurstitel.
+- Pflichtgruppe „Hauptverein“, die die Vereinsmitgliedschaft abbildet: Sie entsteht mit dem Eintrittsdatum, und ein Austritt beendet sie zusammen mit allen weiteren Gruppen des Mitglieds
+- Überarbeitete Verwaltungsoberfläche mit dunkler, einheitlich aufgebauter und verbreiterbarer Seitenleiste, responsivem Menü und einheitlichen Design-Tokens; die Seitenleiste gliedert sich in Mitglieder (inklusive Online-Aufnahme), Adressen und Kommunikation, Termine, Sitzungen und Aufgaben, Kurse, Mitglieder App (Dateiverwaltung, Chat, Abstimmungen), Gruppen/Abteilungen, Buchhaltung und Finanzen sowie Administration
+- Vereinsweit fortlaufende Mitgliedsnummern bei Neuanlage und einmalige Nummerierung bestehender Mitglieder; die Nummer ist im Profil und als optionale Listenspalte sichtbar
+- Mehrere frei beschreibbare Ehrungen pro Mitgliederprofil
+- Vereinsadministration mit Konten, Einladungen, Rollen, Gruppen und individuellen Feldern
+- Hauptbereich „Gruppen/Abteilungen“ mit Übersicht aller Gruppen, aktueller Mitgliederzahl, Mitgliederlisten und Mitgliedszuordnungen
+- Vereinslogo-Verwaltung mit getrenntem WeVerein-App-Icon im Markenbereich; Vereinsname und Logo erscheinen auch auf den Anmeldeseiten von Verwaltung und Mitgliederbereich
+- Adressbuch mit Kontakten und Verknüpfungen zu Mitgliedern
+- CSV-Export ausgewählter Mitglieder und freigegebener Profilfelder sowie vollständiger XML-Export ausgewählter Mitglieder samt direkt zugeordneter Zahler, Kontakte, Beiträge, Gruppen und Finanzdaten (Formatversion 1, ohne feste Auswahlgrenze)
+- BLSV-Bestandserhebung als vollständige Excel-Datei aller aktuellen Personenmitglieder mit einer Zeile je Sparte; Spartenkennzeichen je Gruppe mit Vorschlag aus der BLSV-Zuordnungsliste, Geschlecht als optionale Mitgliedsangabe. Der Export bleibt gesperrt, solange Pflichtangaben fehlen oder ein Mitglied keiner Gruppe mit Spartenkennzeichen angehört
+- DFBNet-Datenimport mit Vorschau und Prüfung auf Zahlungsketten zwischen Importzeilen, bestätigter Übernahme, Importentwürfen, Abteilungs- und Beitragszuordnungen sowie ausgewählten Bank- und Mandatsdaten ohne Zahlungsart
+- Beitragsgruppen mit Geltungsbereich Hauptverein oder Gruppe (Löschung nur ohne Mitgliedszuordnungen und ohne Gruppenzuordnung), Zuordnung mehrerer Gruppenbeiträge je Gruppe in „Gruppe bearbeiten“ ohne automatische Beitragszuordnung bestehender Mitglieder, je Gruppenbeitrag einstellbar ob obligatorisch (automatische Zuweisung bei Gruppenzuordnung) oder selektiv (nur ausdrückliche Auswahl), verpflichtender Auswahl von Gruppe oder Abteilung bei der Mitgliedszuordnung von Gruppenbeiträgen sowie Auswahl und Änderung der Beitragsgruppe für Hauptverein und Abteilungen am Mitglied; Gruppen mit zugewiesenen Beiträgen können nicht gelöscht werden; Zahlerverwaltung einschließlich externer Zahler; Mitglieder mit der Rolle als Zahler für andere sind in Liste und Profil sichtbar und gegen Löschung geschützt
+- Beitragsläufe für SEPA-Lastschriften mit Auswahl einer Abteilung mit Gruppenbeitrag oder des Hauptvereins, Berücksichtigung nur der Mitglieder mit einem der Abteilung zugeordneten Beitrag sowie aller zugeordneten Beiträge je Mitglied, Ausschluss von Mitgliedern mit der Markierung „Keine Bankverbindung“ samt abhängiger Zahllasten, Jahresforderungen, Vorschau übersprungener Beiträge samt Grund, Altersstaffelung, wählbarer Zusammenfassung je Zahlendem oder je Mitglied und Beitragsgruppe, optionaler Vorabinformation per E-Mail an Mitglieder mit hinterlegter E-Mail-Adresse und Versandprotokoll, SEPA-XML-Export nach ISO 20022 `pain.008.001.02` auch ohne Vorabinformation, Download, manueller Einzugsbestätigung und Rückgabe mit erneuter Freigabe
+- Persönlicher Mitgliederzugang mit E-Mail-Verifikation, eigenen freigegebenen Profilfeldern und Benachrichtigungseinstellungen, Selbstbedienungsanträgen mit administrativer Entscheidung, direkten Zahlerbeziehungen, eigenen Beitragsgruppen, Bankverbindung und Online-SEPA-Mandat (inklusive Erteilungsnachweis), optional freigegebener Mitgliederliste sowie sichtbaren Terminen mit Teilnahmeantworten und veröffentlichten Sitzungsunterlagen; Mitgliederprofil mit Zahlungshistorie zu ausgeführten SEPA-Abbuchungen und Stornierungen im Bereich „Zahlungen/Forderungen“
+- Termineinladungen per E-Mail mit iCalendar-Anhang, Deep-Link in den Mitgliederbereich (`#termin=<eventId>`), Empfänger- und Überspringervorschau, bestätigtem Versand, Wiederholung nur fehlgeschlagener Empfänger und Email-Logs-Ansicht für das Modul `events`
+- Termine mit Ort, Kapazität und Sichtbarkeit (`Public`, `Internal`, `Group`), Sichtbarkeitsfilterung für Mitglieder, Teilnehmerübersicht mit Statusfilter und Änderungsprotokollierung
+- Sitzungen & Protokolle mit Tagesordnung, Status und Veröffentlichung, Protokoll, Beschlüssen und Sitzungsanlagen; veröffentlichte Unterlagen sind für Mitglieder nur innerhalb der freigegebenen Zielgruppe abrufbar
+- Geschützte Anzeige historischer Quelldaten sowie versionsgeprüfte Nachbearbeitung vorhandener Bank- und Mandatsdaten im Mitgliederprofil; Bankverbindungen verwenden ausschließlich die IBAN als Kontokennung und speichern keine Zahlungsart
+- Adressen und Kommunikation mit E-Mail-Vorlagen samt Platzhalterprüfung und Vorschau, Serien-E-Mails mit Personensuche über alle Mitglieder und Kontakte mit E-Mail-Adresse, Empfängerfiltern, Vorschau, geplantem oder bestätigtem Versand und Wiederholung fehlgeschlagener Empfänger sowie automatisierten Geburtstags- und Jubiläumsnachrichten; E-Mail-Einwilligung und Automatisierungseinstellung sind am Mitglied und Kontakt pflegbar
+- Online-Aufnahme mit konfigurierbaren veröffentlichten Aufnahmeformularen (inklusive schreibgeschütztem Freitext, optionalem Freitextfeld und Mehrfachauswahl der je Gruppe freigegebenen Abteilungen samt Beitragsbestätigung), serverseitig validierter öffentlicher Einreichung, Bestätigungsmail im Modul `integrations` und Bearbeitung von Aufnahmeanträgen inklusive Entscheidung und Übernahme als Mitglied mit `Hauptverein`-Mitgliedschaft, gewähltem Hauptvereinsbeitrag und den angegebenen Abteilungen samt Beiträgen; die Aufnahmebestätigung enthält ausschließlich Name, Vorname, Mitgliedsnummer, Beitrag und Abteilungen sowie bei erteiltem SEPA-Mandat die Mandatsreferenz; bei SEPA-Zustimmung werden Bankverbindung und aktives SEPA-Mandat mit Erteilungsnachweis in die Mitgliedsdaten übernommen
+- Online-Aufnahme mit direktem Formularlink und Testlink samt iframe-Einbettungscode pro veröffentlichtem Formular auf der normalen Dienstadresse; es werden keine separate Website-API, Integrationen oder API-Zugänge benötigt
+- Email-Logs-Übersicht und -Detailansicht für Kommunikation, Mitgliedereinladungen, Termine und Aufnahmebestätigungen mit Modulberechtigungen, Filterung, Status, Fehlermeldung, maskiertem Nachrichtentext und Verknüpfung zum Vorgang
+- SMTP-Einstellungen je Organisation in der Administrationsoberfläche; das Passwort wird mit Data Protection verschlüsselt gespeichert, nie zurückgegeben und nie protokolliert (Fallback auf `Smtp__*`-Umgebungsvariablen bleibt erhalten)
+- Lokale Datensicherung als interne Betriebsfunktion ohne Vereinszugang und ohne eigene API oder Oberfläche: Konfiguration ausschließlich im `appsettings`-Abschnitt `Backup` mit absolutem Zielordner auf einem anderen Datenträger, konfigurierbarem Sicherungszyklus und Freiraumschwelle, unverschlüsselten SQLite-Online-Sicherungen mit SHA-256-Prüfsumme sowie Fehler- und Freiraumwarnungen per E-Mail und Betriebsprotokoll; keine automatische Löschung von Sicherungen. Eine Wiederherstellung ist nicht Bestandteil der Anwendung und erfolgt durch den Administrator außerhalb der Anwendung.
+- Zusammenarbeit und mobile Nutzung: Abstimmungen mit Einzel-/Mehrfachauswahl, Zeitfenster, Gruppen-/Mitgliedersichtbarkeit und Ergebnisregeln sowie bestätigtem Löschen samt Stimmen durch Administrierende; externe Videomeeting-Verweise für laufende Sitzungen; Direkt- und Gruppenchats mit Gruppenbindung, Meldungen und Moderation; Mitgliederforum mit öffentlichen und gruppenbezogenen Themen; Zahlungen/Forderungen einschließlich SEPA-Abbuchungen und Stornierungen im Mitgliederbereich; installierbare Web-App (PWA) mit Manifest, Service Worker für statische Ressourcen, Offline-Hinweis und Installationshinweisen
+- Mitglieder-App mit kompaktem Kopf und Startseite: nächster freigegebener Termin mit direkter Zusage oder Absage, Vorschau „Meine Kurse“ und „Verfügbare Kurse“ (bei veröffentlichten Kursen), offene Abstimmung, ungelesene Chats und eigene Beiträge. Stimmabgaben, Mitgliedsanträge und Kursanmeldungen öffnen sich als Blatt über der aktuellen Ansicht; die Zurück-Geste führt zur vorherigen Ansicht. Die Navigation gliedert den Mitgliederbereich in Start, Termine (dort Untertab „Kurse“), Beiträge, Austausch und Profil und bleibt auf schmalen Bildschirmen am unteren Rand erreichbar.
+- Kursverwaltung im Adminbereich „Kurse“ mit Kursprogramm (Kursreihen und Einzeltermine, zwei Preise je Kurs für Mitglieder und Externe, Kategorie, Ort, Zusatzfragen, einheitlicher Stornobetrag, Nachweispflicht), Zuordnung der Kursleitung mit datensatzbezogenem Zugriff, öffentlicher einbettbarer Kursansicht (`?kurse=<organizationId>`, optional gefiltert nach Kategorie oder Einzelkurs) und Direktlink/iframe-Einbettungscode. Externe buchen zum Externenpreis mit zwingender SEPA-Verbindung, getrennt erfassbarem Zahler und Double-Opt-in; unbestätigte Reservierungen laufen nach einer Stunde ab, die gemeinsame Ratenbegrenzung `PublicForms` gilt auch für die Online-Aufnahme. Mitglieder buchen in der App ausschließlich für sich selbst zum Mitgliederpreis. Automatische Warteliste mit Nachrücken und 24 Stunden Bestätigungsfrist, Teilnehmerdatenbank mit Buchungshistorie, CSV-Export, E-Mail an Teilnehmende, Kontaktlöschung nach Kursende mit Namenserhalt bei Nachweispflicht, gebündelte Kursläufe mit SEPA-Datei (`CourseDirectDebit`) über die vorhandene Vorlage, manueller Bezahlerfassung, Einzugsbestätigung und Rückgabe sowie Kurs-Einzüge in der Zahlungshistorie (im Mitgliederprofil nur mit `finance.read` und `courses.read`). Neue Rechte `courses.read` und `courses.write`, die nicht automatisch an bestehende Konten verteilt werden; der Kurslauf verlangt zusätzlich `finance.write`; Email Logs im Modul `courses`.
+- Das Profil der Mitglieder-App führt zu Kontaktdaten, Anträgen, Mitgliederliste und Benachrichtigungen sowie zu Bereichswechsel und Abmeldung. In der Vereinsverwaltung und auf den Anmeldeseiten steht der Bereichswechsel in der Kopfleiste. Im Browser öffnet „Als App installieren“ den Installationsdialog oder die passende Anleitung; im installierten Modus entfällt die Aktion.
+- Unter „Austausch“ bietet der Chat eine Gesprächsliste mit Vorschauen und Zählern für ungelesene Nachrichten sowie automatisch aktualisierte Verläufe, auf schmalen Bildschirmen im Vollbild. Das Mitgliederforum trennt vereinsweite und gruppenbezogene Themen in eigene Untertabs mit Themenlisten und Diskussionen. „Dateien“ zeigt die für die eigenen Gruppen freigegebenen Vereinsdateien zum Ansehen und Herunterladen.
+- Das Verwaltungs-Dashboard zeigt unter „Handlungsbedarf“ offene Mitgliedsanträge und verlinkt direkt zu ihnen. Freigegebene Abstimmungsergebnisse erscheinen in der Vereinsverwaltung und im Mitgliederbereich als horizontales Balkendiagramm mit ergänzender Ergebnistabelle.
+- Änderungsprotokoll, Anmeldeprotokoll mit getrennten Tabs für Vereinsverwaltung und Mitgliederbereich, Datenqualitätsprüfung und Papierkorb
+
+Für E4 besteht das Epic ausschließlich aus SEPA-Zahlungen/Überweisungen und Beitragsläufen; weitere E4-Funktionen sind nicht Bestandteil der Anforderungen.
+
+## Buchhaltung und DFBnet Finanz
+
+Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen wir **Odoo**. WeVerein erzeugt die SEPA-Dateien für Beitrags- und Kursläufe, führt aber selbst keine Finanzbuchhaltung. Odoo ist eine eigenständige Software und nicht Bestandteil von WeVerein.
+
+## Technologie
+
+- **Frontend:** React, TypeScript und Vite
+- **Backend:** ASP.NET Core Web API mit .NET 11
+- **Datenhaltung:** SQLite und Entity Framework Core
+- **Tests:** .NET-Integrationstests und Playwright-UI-Tests
+- **Lokaler Betrieb:** Frontend und Backend einzeln oder Backend mit Docker Compose
+
+## Schnellstart
+
+[Entwicklerdokumentation](docs/entwicklung.md): Aufbau, API, Datenbank und isolierte Tests.
+
+Voraussetzungen für den lokalen Start sind das .NET 11 SDK und Node.js.
+
+1. Öffnen Sie in PowerShell das Repository-Verzeichnis.
+2. Starten Sie das Backend:
+
+   ```powershell
+   dotnet run --project .\code\backend\WeVerein.Api
+   ```
+
+   Bei einer leeren Datenbank ohne Bootstrap-Angaben werden automatisch der Verein `MeinVerein` und das Administratorkonto `admin@meinverein` mit dem Passwort `admin` angelegt. Eigene Werte können wie bisher vorab über `. .\scripts\Set-AdministratorBootstrap.ps1` gesetzt werden.
+
+3. Öffnen Sie ein zweites Terminal und starten Sie das Frontend:
+
+   ```powershell
+   cd .\code\frontend
+   npm ci
+   npm run dev
+   ```
+
+Vite zeigt nach dem Start die lokale Adresse der Anwendung an. Die Entwicklungsumgebung leitet API-Anfragen standardmäßig an `http://localhost:5246` weiter. Das Backend legt die SQLite-Datenbank beim ersten Start unter `data\deinverein.db` an. Der bisherige Dateiname bleibt erhalten, damit vorhandene Datenbanken ohne Umzug weiterverwendet werden.
+
+Alternativ starten die Skripte im Repository-Stamm das Frontend direkt:
+
+- `.\Start-Npm-Debug.ps1` startet den Vite-Entwicklungsserver im Debug-Modus (Standard `http://localhost:5253`) und installiert bei Bedarf die npm-Pakete.
+- `.\Start-Npm-Release.ps1` erstellt den Produktions-Build (`npm run build`) und startet den Vorschau-Server im Release-Modus (Standard `http://localhost:4173`).
+
+Beide Skripte leiten `/api` an `http://localhost:5246` weiter; mit `-ApiProxyTarget` und `-Port` lassen sich Backend-Adresse und Port anpassen. Für einen produktiven Betrieb wird `dist` über einen Reverse Proxy ausgeliefert; der Vorschau-Server dient dem lokalen Prüfen des Release-Builds.
+
+Alternativ lässt sich das Backend mit `docker compose up --build` starten. Beim ersten Start einer leeren Datenbank gelten ohne Bootstrap-Variablen dieselben Standardwerte (`MeinVerein`, `admin@meinverein`, `admin`). Der Container liefert die gebaute Oberfläche unter derselben Adresse wie die API aus (Standard `http://localhost:5246`); für die Entwicklung kann das Frontend weiterhin separat mit Vite gestartet werden.
+
+### Anwendung veröffentlichen (Publish)
+
+`dotnet publish` baut das Frontend automatisch mit (`npm ci`, falls `node_modules` fehlt, und `npm run build`), kopiert die gebaute Oberfläche aus `code/frontend/dist` nach `wwwroot` und erzeugt eine ausführbare Anwendung inklusive WebUI:
+
+```powershell
+dotnet publish .\code\backend\WeVerein.Api\WeVerein.Api.csproj -c Release -o .\publish
+```
+
+Auf einem Windows-Buildrechner enthält `.\publish` unter anderem:
+
+- `WeVerein.Api.exe` – ausführbarer Server für API und WebUI
+- `wwwroot/` – gebaute WebUI (`index.html`, `assets/`, Icons)
+- `appsettings.json` – Konfiguration (Datenbank, `Urls`, Datensicherung, Bootstrap)
+
+Auf dem Zielrechner wird `WeVerein.Api.exe` gestartet; die Oberfläche ist danach auf derselben Adresse und demselben Port wie die API erreichbar, zum Beispiel `http://localhost:5246`. Ein separater Webserver oder Reverse Proxy ist dafür nicht erforderlich. Voraussetzung für das Veröffentlichen ist Node.js/npm auf dem Buildrechner; auf dem Zielrechner wird nur die veröffentlichte Anwendung benötigt (bei framework-abhängigem Publish zusätzlich die passende .NET-Runtime). Für den Zugriff aus anderen Netzen sollte die Anwendung hinter HTTPS betrieben werden, da der Production-Modus `Secure`-Cookies setzt. Die WebUI wird nicht in `wwwroot` ausgeliefert, wenn `SkipFrontendBuild=true` gesetzt ist und zuvor kein `dist` gebaut wurde; der Docker-Build erledigt den Frontend-Build in einer eigenen Stage.
+
+Für Mitgliedereinladungen, Passwort-Resets, Vorabinformationen für SEPA-Beitragsläufe sowie Serien- und Automatisierungsnachrichten werden die SMTP-Angaben (`Host`, `Port`, `From`, `PublicBaseUrl`, optional `Username` und Passwort) je Organisation in der Administration unter „Vereinsdaten“ im Bereich „E-Mail-Versand (SMTP)“ gepflegt. Das Passwort wird mit Data Protection verschlüsselt gespeichert, nie zurückgegeben und nie protokolliert. Die `appsettings.json` enthält keinen `Smtp`-Abschnitt mehr; für Bereitstellungen bleibt der Fallback über `Smtp__*`-Umgebungsvariablen erhalten. Der Versand verwendet STARTTLS. Ohne vollständige Konfiguration meldet der Versand einen Fehler; vorhandene Funktionen bleiben nutzbar. Für SEPA-Beitragsläufe werden Gläubiger-ID (`sepaCreditorIdentifier`), Gläubiger-IBAN (`sepaCreditorIban`), optional Gläubigername und Gläubiger-BIC sowie die Standard-Vorabfrist (`sepaPreNotificationLeadDays`, Vorgabe 14) in den Systemeinstellungen der Organisation hinterlegt. Die Vorabinformation ist optional; die Lastschriftdatei kann auch ohne sie erzeugt werden.
+
+Die E-Mail-Adresse eines Mitgliederzugangs muss über alle Vereine hinweg eindeutig sein. Die Mitgliedersitzung ist von der Administrationssitzung getrennt; der Mitgliederbereich zeigt die eigenen Zahlerzuordnungen, freigegebene Profilfelder, Benachrichtigungseinstellungen, Anträge, Bankverbindung und Online-SEPA-Mandat, die optional freigegebene Mitgliederliste sowie sichtbare Termine und veröffentlichte Sitzungsunterlagen.
+
+### Serverinstallation und Betrieb
+
+Der Ordner [installer](installer) enthält alles, was für eine Installation auf einem Windows-Rechner mit Docker verteilt wird; die Schritte stehen in [installer/LIESMICH.md](installer/LIESMICH.md). Der PowerShell-Installer `installer/Install-WeVerein.ps1` erzeugt `.env` und die Compose-Dateien, verwendet die im Offline-Paket mitgelieferten Images oder lädt sie aus der GitHub Container Registry und startet, aktualisiert oder entfernt den Stack. Der Workflow [.github/workflows/release.yml](.github/workflows/release.yml) veröffentlicht nach bestandenen Tests das Offline-Paket mit den mitgelieferten Docker-Images als GitHub-Release; Docker-Images werden derzeit nicht in eine Registry hochgeladen. Lokal erzeugt `scripts/New-InstallerPackage.ps1 -Build` das Offline-Paket; der Workflow wird von Hand auf `main` oder durch einen Tag `v<Version>` gestartet. Aufbau und Veröffentlichung beschreibt [docs/installationsanleitung.md](docs/installationsanleitung.md). TLS wird im Webserver-Container beendet; die API ist nur im internen Docker-Netz erreichbar. Betriebsüberwachung, Updates, Sicherung, Wiederherstellung mit `installer/Restore-WeVereinBackup.ps1` und das Verhalten bei Ausfällen externer Dienste stehen im [Betriebshandbuch](docs/betriebshandbuch.md); die Sicherheits- und Datenschutzprüfung in [docs/sicherheit-und-datenschutz.md](docs/sicherheit-und-datenschutz.md). Die API bietet `/api/health` und `/api/health/ready` für Überwachung und Container-Healthchecks. Im Produktionsmodus startet eine leere Datenbank nur mit expliziten Bootstrap-Angaben; der Standardzugang bleibt Entwicklung und Test vorbehalten.
+
+### Lokale Datensicherung konfigurieren
+
+Die lokale Datensicherung ist eine interne Betriebsfunktion. Sie ist nicht Teil der Vereinsnavigation, hat **keine HTTP-Endpunkte und keine Bedienoberfläche** und wird nicht über Vereinsrollen gesteuert. Alle Einstellungen werden ausschließlich im Abschnitt `Backup` der `appsettings.json` beziehungsweise `appsettings.{Environment}.json` hinterlegt. Änderungen an den Einstellungen werden nach einem Neustart des Backends wirksam.
+
+Eine Wiederherstellung ist nicht Bestandteil der Anwendung. Der Administrator beziehungsweise Betreiber stellt die Datenbank außerhalb der Anwendung aus einer Sicherungsdatei wieder her.
+
+#### Einstellungen im Abschnitt `Backup`
+
+| Schlüssel | Beschreibung |
+|---|---|
+| `Enabled` | `true` aktiviert den Hintergrunddienst für planmäßige Sicherungen; `false` deaktiviert planmäßige Sicherungsläufe. |
+| `DatabaseReference` | Frei wählbare Bezeichnung der gesicherten Datenbank, Standard `default`. Sie wird in den Sicherungsläufen und Dateinamen geführt. |
+| `TargetPath` | **Absoluter Pfad** zum vorhandenen, beschreibbaren Zielordner, zum Beispiel `C:\WeVerein-Sicherungen` oder `/backup`. Der Ordner muss auf einem anderen Datenträger beziehungsweise Einhängepunkt als die SQLite-Datenbank liegen. Relative Pfade und `~` werden abgelehnt. |
+| `Schedule` | Sicherungszyklus in Minuten (1 bis 525600), Standard `1440` (täglich). |
+| `RetentionPeriod` | Aufbewahrungsfrist in Tagen (1 bis 36500), Standard `30`. Der Wert wird in `RetainUntil` der Sicherungsläufe dokumentiert; eine automatische Löschung findet bewusst nicht statt. |
+| `FreeSpaceWarningBytes` | Freiraumschwelle in Bytes, Standard `104857600` (100 MB). Unterschreitet der freie Speicher im Zielordner diesen Wert, wird eine Warnung per E-Mail gemeldet. |
+| `NotificationEmail` | E-Mail-Adresse für Warnungen und Fehlermeldungen zu Sicherungsläufen. |
+| `WorkerIntervalSeconds` | Prüfintervall des Hintergrunddienstes in Sekunden, Standard `60`. Der Dienst prüft dabei, ob der nächste Sicherungslauf gemäß `Schedule` fällig ist. |
+
+Beispiel für `code/backend/WeVerein.Api/appsettings.Development.json` oder `appsettings.json`:
+
+```json
+{
+  "Backup": {
+    "Enabled": true,
+    "DatabaseReference": "default",
+    "TargetPath": "C:\\WeVerein-Sicherungen",
+    "Schedule": 1440,
+    "RetentionPeriod": 30,
+    "FreeSpaceWarningBytes": 104857600,
+    "NotificationEmail": "betrieb@verein.example",
+    "WorkerIntervalSeconds": 60
+  }
+}
+```
+
+#### Zielordner vorbereiten
+
+1. Legen Sie den Zielordner vor dem Start des Backends an, zum Beispiel auf einem anderen Laufwerk als die Datenbank:
+
+   ```powershell
+   New-Item -ItemType Directory -Force C:\WeVerein-Sicherungen
+   ```
+
+2. Die Standarddatenbank liegt unter `data\deinverein.db` im Repository. Wählen Sie deshalb einen Zielordner auf einem anderen Laufwerk wie `C:\WeVerein-Sicherungen`. Wenn Sie die Datenbank über `ConnectionStrings__Database` auf ein anderes Laufwerk verschieben, wählen Sie entsprechend wiederum einen abweichenden Datenträger.
+3. Der Ordner muss für das Backend-Konto beschreibbar sein. Der Pfad bezeichnet immer einen Ordner, keine Datei. Die Sicherungsdateien werden automatisch mit Zeitstempel und Prüfsumme im Ordner abgelegt.
+4. Prüfen Sie die Konfiguration: Bei nicht vorhandenem oder nicht beschreibbarem Zielordner, identischem Datenträger oder ungültigen Werten wird der Sicherungslauf als fehlgeschlagen erfasst und per E-Mail gemeldet.
+
+Beim Start über Docker liegt die Datenbank unter `/data/deinverein.db`. Hängen Sie für die Sicherung einen weiteren Host-Ordner auf einem anderen Laufwerk als separates Volume ein, zum Beispiel in `docker-compose.yml`:
+
+```yaml
+    volumes:
+      - ./data:/data
+      - C:/WeVerein-Sicherungen:/backup
+```
+
+Als `Backup:TargetPath` tragen Sie dann `/backup` ein. Ohne einen separaten, beschreibbaren Einhängepunkt auf einem anderen Datenträger schlägt der Sicherungslauf fehl.
+
+Ausführliche Hinweise zu Konfiguration, Datenbanksicherung und Tests stehen in der [Frontend-README](code/frontend/README.md).
+
+## Repository-Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `code/backend/WeVerein.Api` | ASP.NET-Core-API, Datenmodell und Migrationen |
+| `code/backend/WeVerein.Api.Tests` | Backend-Integrationstests |
+| `code/frontend` | React-Webanwendung |
+| `tests/ui` | Playwright-UI-Tests |
+| `installer` | Inhalt des Installationspakets: Installer, Wiederherstellung, Produktions-Compose-Dateien, `.env`-Vorlage und Anleitung |
+| `tests/installer` | Test des Installationspakets mit Docker |
+| `scripts` | Hilfsskripte für die Administrator-Einrichtung in der Entwicklung und die Erzeugung der Offline-Pakete |
+| `docs` | Installationsanleitung, Betriebshandbuch, Benutzerhandbuch sowie Sicherheits- und Datenschutzprüfung |
+| `docker-compose.yml` | Lokaler Docker-Start des Backends |
+| `docker-compose.tests.yml` | Separater Stack für UI-Tests |
+| `CHANGELOG.md` | Automatisch erzeugtes Änderungsprotokoll |
+| `cliff.toml` | Regeln, nach denen `CHANGELOG.md` aus den Commits entsteht |
+
+## Lizenz
+
+WeVerein steht unter der [GNU Affero General Public License 3.0](LICENSE).
+
+Die Software wird als Quellcode auf GitHub bereitgestellt. wetcon IT Solutions stellt sie „as is“ und ohne jedwede Gewährleistung oder Zusicherung bereit, soweit gesetzlich zulässig. Es gelten ausschließlich die Gewährleistungs- und Haftungsbestimmungen der GNU AGPL 3.0. Support, Änderungen, Hosting, Datenmigration und weitere Leistungen werden nur aufgrund eines gesonderten Vertrags geschuldet.
+
+## Änderungsprotokoll
+
+[CHANGELOG.md](CHANGELOG.md) wird bei jedem Push auf `main` durch den Workflow [.github/workflows/changelog.yml](.github/workflows/changelog.yml) mit `git-cliff` vollständig neu aus den Commits erzeugt und als `docs(changelog): Änderungsprotokoll aktualisieren` committet. Die Datei wird nicht von Hand bearbeitet.
+
+- Gruppiert wird nach dem Präfix der Commit-Betreffzeile (`feat`, `fix`, `docs`, `refactor`, …); Commits ohne Präfix erscheinen unter „Sonstiges“. Die Präfixe sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung und alle Ausblendungen in [cliff.toml](cliff.toml).
+- Jeder Tag `v<Version>` schließt einen Abschnitt ab. Commits seit dem letzten Tag stehen unter „Unveröffentlicht“. Die Anwendungsversion steht in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs); der Tag muss dazu passen.
+- Lokal erzeugen, ohne GitHub: `docker run --rm -v "${PWD}:/repo" -w /repo orhunp/git-cliff:latest --output /repo/CHANGELOG.md`
+
+## Prüfungen
+
+Im Frontend-Verzeichnis können Build und Lint ausgeführt werden:
+
+```powershell
+npm run build
+npm run lint
+```
+
+Die Backend-Tests starten Sie vom Repository-Stamm:
+
+```powershell
+dotnet test .\code\WeVerein.slnx
+```
+
+Die UI-Tests benötigen den separaten Test-Stack. Die vollständigen Schritte dafür finden Sie in der [Frontend-README](code/frontend/README.md).
+
+Die GitHub-Actions-Pipeline `.github/workflows/ci.yml` führt ausschließlich bei Pushes auf `main` automatisch alle Prüfungen aus: Backend-Integrationstests mit `dotnet test`, Frontend-Lint und -Build sowie die Playwright-UI-Tests gegen den Docker-Test-Stack. Der Playwright-Bericht wird als Workflow-Artefakt bereitgestellt.

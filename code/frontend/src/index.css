@@ -1,0 +1,39 @@
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/jetbrains-mono';
+
+:root {
+  --dt-sidebar: #191c20;
+  --dt-sidebar-hover: #30353b;
+  --dt-sidebar-muted: #cbd0d6;
+  --dt-surface: #ffffff;
+  --dt-panel: #f2f2f2;
+  --dt-ink: #080808;
+  --dt-muted: #555555;
+  --dt-line: #e0e0e0;
+  --dt-control: #767676;
+  --dt-orange: #f38a2c;
+  --dt-orange-dark: #e07620;
+  --dt-orange-ink: #963d00;
+  --dt-orange-soft: #fff0df;
+  --dt-green: #7cb342;
+  --dt-green-ink: #285d21;
+  --dt-green-soft: #e4f4dd;
+  --dt-error: #c0392b;
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif;
+  color: var(--dt-ink);
+  background: var(--dt-panel);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input, select, textarea { font: inherit; }
+button, a { transition: color 160ms, background-color 160ms, border-color 160ms; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--dt-orange-ink);
+  outline-offset: 2px;
+}
+.dt-sidebar :focus-visible { outline-color: var(--dt-orange); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

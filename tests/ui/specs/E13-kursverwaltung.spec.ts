@@ -1,0 +1,231 @@
+// Story: E13 Kursverwaltung / Kursprogramm, öffentliche Buchung, Mitglieder-App und Kursläufe
+import { expect, test } from '../fixtures/test'
+import { MembersListPage } from '../pages/MembersListPage'
+import { openMemberPortal } from '../pages/MemberPortalPage'
+
+const organizationId = '10000000-0000-0000-0000-000000000001'
+
+/** Legt einen veröffentlichten Kurs über die API an und liefert die Kennung. */
+async function createPublishedCourse(request: import('@playwright/test').APIRequestContext,
+  title: string, maxParticipants = 1) {
+  const start = new Date(Date.now() + 10 * 86_400_000)
+  const response = await request.post('/api/courses', {
+    data: {
+      title, description: 'Beschreibung für den Kurs', category: 'Sport', memberPrice: 25, externalPrice: 40,
+      currency: 'EUR', minParticipants: 1, maxParticipants, registrationDeadline: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+      cancellationFee: 5, requiresParticipationProof: true, isPublished: true,
+      sessions: [{ title: 'Einheit 1', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3_600_000).toISOString() }],
+      leaderAdministratorIds: [], formFields: [{ key: 'q1', label: 'T-Shirt-Größe', type: 'Text', required: false }],
+    },
+  })
+  expect(response.ok()).toBeTruthy()
+  const body = await response.json() as { courseId: string }
+  return body.courseId
+}
+
+test.describe('Kursverwaltung', () => {
+  test('Kurs anlegen, veröffentlichen, öffentlich buchen und Email Logs prüfen', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await page.goto(new URL('/?bereich=kurse&kursabschnitt=program', page.url()).toString())
+    await expect(page.getByRole('heading', { name: 'Kursprogramm.' })).toBeVisible()
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
+    await expect(nav.getByRole('button', { name: 'Kurse', exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Kurs anlegen', exact: true }).first().click()
+    const editor = page.getByRole('region', { name: 'Kurs bearbeiten' })
+    await editor.getByLabel('Titel *').fill('Sommerkurs')
+    await editor.getByLabel('Kategorie').fill('Sport')
+    await editor.getByRole('button', { name: 'Frage hinzufügen' }).click()
+    await editor.getByLabel('Bezeichnung').fill('T-Shirt-Größe')
+    await editor.getByLabel('Kurs veröffentlichen').check()
+    await editor.getByRole('button', { name: 'Kurs anlegen', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Der Kurs wurde angelegt.' })).toBeVisible()
+    const row = page.getByRole('row', { name: /Sommerkurs/ })
+    await expect(row).toContainText('Veröffentlicht')
+    await expect(row).toContainText(/60,00/)
+    await expect(row).toContainText(/80,00/)
+
+    const embed = page.locator('.course-embed')
+    const baseEmbed = await embed.getByLabel('iframe-Einbettungscode').inputValue()
+    expect(baseEmbed).toContain(`?kurse=${organizationId}`)
+    await embed.getByRole('combobox', { name: 'Filter der Einbettung', exact: true }).selectOption('category')
+    await embed.getByRole('combobox', { name: 'Kategorie', exact: true }).selectOption('Sport')
+    expect(await embed.getByLabel('iframe-Einbettungscode').inputValue()).toContain('kategorie=Sport')
+    await embed.getByRole('combobox', { name: 'Filter der Einbettung', exact: true }).selectOption('course')
+    const courseOption = await embed.getByRole('combobox', { name: 'Kurs', exact: true }).locator('option').nth(1).getAttribute('value')
+    await embed.getByRole('combobox', { name: 'Kurs', exact: true }).selectOption(courseOption!)
+    expect(await embed.getByLabel('iframe-Einbettungscode').inputValue()).toContain('kurs=')
+
+    await row.getByRole('button', { name: 'Anmeldungen' }).click()
+    await expect(page.getByRole('region', { name: 'Anmeldungen für Sommerkurs' })).toBeVisible()
+
+    const publicPage = await browser.newPage()
+    try {
+      await publicPage.goto(new URL(`/?kurse=${organizationId}`, page.url()).toString())
+      await expect(publicPage.getByRole('heading', { name: 'Sommerkurs' })).toBeVisible()
+      const course = publicPage.locator('.public-course').filter({ hasText: 'Sommerkurs' })
+      await expect(course).toContainText('Mitgliederpreis')
+      await expect(course).toContainText('Externenpreis')
+      await expect(course).toContainText(/60,00/)
+      await expect(course).toContainText(/80,00/)
+      await expect(course).toContainText('Mitglieder-App')
+      await course.getByRole('button', { name: 'Anmelden' }).click()
+      await course.getByLabel('Vorname *').fill('Eva')
+      await course.getByLabel('Nachname *').fill('Extern')
+      await course.getByLabel('E-Mail-Adresse *').fill('eva@example.invalid')
+      await course.getByLabel('IBAN *').fill('DE89370400440532013000')
+      await course.getByLabel('Kontoinhaber *').fill('Eva Extern')
+      await course.getByLabel('T-Shirt-Größe').fill('M')
+      await course.getByLabel(/SEPA-Lastschriftmandat/).check()
+      await course.getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(publicPage.getByRole('status').filter({ hasText: 'Bitte bestätigen Sie Ihre Anmeldung' })).toBeVisible()
+    } finally {
+      await publicPage.close()
+    }
+
+    const enrollmentPanel = page.getByRole('region', { name: 'Anmeldungen für Sommerkurs' })
+    await enrollmentPanel.getByRole('button', { name: 'Neu laden' }).click()
+    const enrollmentRow = enrollmentPanel.getByRole('row', { name: /Eva Extern/ })
+    await expect(enrollmentRow).toContainText('eva@example.invalid')
+    await expect(enrollmentRow).toContainText('E-Mail-Bestätigung offen')
+
+    await page.goto(new URL('/?bereich=kurse&kursabschnitt=emailLogs', page.url()).toString())
+    await expect(page.getByRole('heading', { name: 'Email Logs.' })).toBeVisible()
+    const logRow = page.getByRole('row', { name: /eva@example.invalid/ })
+    await expect(logRow).toContainText('Bitte bestätigen Sie Ihre Kursanmeldung')
+    await logRow.getByRole('button', { name: 'Details' }).click()
+    await expect(page.getByRole('dialog')).toContainText('kursbestaetigung=')
+  })
+
+  test('Mitglied bucht in der App, Kurslauf erzeugt Zahlungshistorie und Startseite bleibt unberührt', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    expect((await page.request.post('/api/testdata/sepa-run')).ok()).toBeTruthy()
+    const courseId = await createPublishedCourse(page.request, 'Sommerkurs')
+    const ada = await openMemberPortal(browser, page, 'ada@example.invalid')
+    try {
+      const available = ada.page.getByRole('region', { name: 'Verfügbare Kurse' })
+      await expect(available).toContainText('Sommerkurs')
+      await expect(available).toContainText(/25,00/)
+      await expect(available).toContainText(/40,00/)
+      await expect(ada.page.getByRole('region', { name: 'Meine Kurse' })).toBeVisible()
+      await expect(ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button')).toHaveCount(5)
+
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      const eventRegion = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
+      await expect(eventRegion.getByText('Termine werden geladen.')).toBeHidden()
+      await expect(eventRegion).not.toContainText('Sommerkurs')
+      const subnav = ada.page.getByRole('navigation', { name: 'Termine und Kurse' })
+      await expect(subnav.getByRole('button')).toHaveText(['Übersicht', 'Kurse'])
+      await subnav.getByRole('button', { name: 'Kurse' }).click()
+      const courseItem = ada.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Sommerkurs' })
+      await courseItem.getByRole('button', { name: 'Anmelden' }).click()
+      const sheet = ada.page.getByRole('dialog', { name: 'Sommerkurs' })
+      await sheet.getByLabel('T-Shirt-Größe').fill('L')
+      await sheet.getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(ada.page.getByRole('status').filter({ hasText: 'Die Kursanmeldung wurde bestätigt.' })).toBeVisible()
+      await expect(courseItem).toContainText('Bestätigt')
+      await expect(courseItem).toContainText('Offene Kursgebühr')
+      await subnav.getByRole('button', { name: 'Übersicht' }).click()
+      const courseTerm = eventRegion.getByRole('listitem').filter({ hasText: 'Sommerkurs' })
+      await expect(courseTerm).toContainText('Kursbuchung')
+      await expect(courseTerm).not.toContainText('Zusagen')
+
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Start', exact: true }).click()
+      const myCourses = ada.page.getByRole('region', { name: 'Meine Kurse' })
+      await expect(myCourses).toContainText('Sommerkurs')
+      await expect(myCourses).toContainText('Bestätigt')
+      await expect(myCourses).toContainText('Offene Kursgebühr')
+
+      const planned = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+      const runResponse = await page.request.post('/api/course-payment-runs', { data: { plannedCollectionDate: planned } })
+      expect(runResponse.ok()).toBeTruthy()
+      const run = await runResponse.json() as { coursePaymentRunId: string }
+      expect((await page.request.post(`/api/course-payment-runs/${run.coursePaymentRunId}/export`, {
+        data: { confirmed: true },
+      })).ok()).toBeTruthy()
+      expect((await page.request.post(`/api/course-payment-runs/${run.coursePaymentRunId}/confirm-collection`, {
+        data: { confirmed: true },
+      })).ok()).toBeTruthy()
+
+      await ada.page.reload()
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Beiträge', exact: true }).click()
+      const history = ada.page.getByRole('region', { name: 'Zahlungen/Forderungen' })
+      const coursePayment = history.getByRole('row').filter({ hasText: 'Sommerkurs' })
+      await expect(coursePayment).toContainText('Kurs')
+      await expect(coursePayment).toContainText('Abbuchung')
+      await expect(coursePayment).toContainText(/25,00/)
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Start', exact: true }).click()
+      await expect(ada.page.getByRole('region', { name: 'Für Sie' })).not.toContainText('Sommerkurs')
+
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await ada.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      const paidCourseItem = ada.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Sommerkurs' })
+      await paidCourseItem.getByRole('button', { name: 'Stornieren' }).click()
+      const cancelSheet = ada.page.getByRole('dialog', { name: 'Kursbuchung stornieren' })
+      await cancelSheet.getByRole('button', { name: 'Stornierung bestätigen' }).click()
+      await expect(ada.page.getByRole('status').filter({ hasText: 'Die Kursbuchung wurde storniert.' })).toBeVisible()
+      await expect(paidCourseItem).toContainText('Anmelden')
+      await subnav.getByRole('button', { name: 'Übersicht' }).click()
+      await expect(courseTerm).toHaveCount(0)
+      expect(courseId).toBeTruthy()
+    } finally {
+      await ada.context.close()
+    }
+  })
+
+  test('Warteliste und Platzbestätigung auf der Startseite', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const courseId = await createPublishedCourse(page.request, 'Wartekurs', 1)
+    const ada = await openMemberPortal(browser, page, 'ada@example.invalid')
+    const grace = await openMemberPortal(browser, page, 'grace@example.invalid')
+    try {
+      for (const member of [ada, grace]) {
+        await member.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+        await member.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      }
+      const adaItem = ada.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Wartekurs' })
+      await adaItem.getByRole('button', { name: 'Anmelden' }).click()
+      await ada.page.getByRole('dialog', { name: 'Wartekurs' }).getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(ada.page.getByRole('status').filter({ hasText: 'Die Kursanmeldung wurde bestätigt.' })).toBeVisible()
+
+      await grace.page.reload()
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Start', exact: true }).click()
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await grace.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      const graceItem = grace.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Wartekurs' })
+      await expect(graceItem).toContainText('Ausgebucht')
+      await graceItem.getByRole('button', { name: 'Anmelden' }).click()
+      await grace.page.getByRole('dialog', { name: 'Wartekurs' }).getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(grace.page.getByRole('status').filter({ hasText: 'Die Anmeldung wurde auf die Warteliste aufgenommen.' })).toBeVisible()
+      await expect(graceItem).toContainText('Warteliste')
+
+      // Ada storniert ihren Platz über die API; Grace wird dadurch nachgerückt.
+      const enrollments = await (await page.request.get(`/api/courses/${courseId}/enrollments`)).json() as
+        { courseEnrollmentId: string; participantName: string; status: string }[]
+      const adaEnrollment = enrollments.find((item) => item.participantName === 'Ada Lovelace')!
+      expect((await page.request.post(`/api/courses/${courseId}/enrollments/${adaEnrollment.courseEnrollmentId}/cancel`)).ok()).toBeTruthy()
+
+      await grace.page.reload()
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Start', exact: true }).click()
+      const graceCourses = grace.page.getByRole('region', { name: 'Meine Kurse' })
+      await expect(graceCourses).toContainText('Wartekurs')
+      await expect(graceCourses).toContainText('Platz zu bestätigen')
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      const graceEvents = grace.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
+      await expect(graceEvents.getByText('Termine werden geladen.')).toBeHidden()
+      await expect(graceEvents).not.toContainText('Wartekurs')
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Start', exact: true }).click()
+      await graceCourses.getByRole('button', { name: 'Platz bestätigen' }).click()
+      await expect(grace.page.getByRole('status').filter({ hasText: 'Der Platz wurde bestätigt.' })).toBeVisible()
+      await expect(graceCourses).toContainText('Bestätigt')
+      await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await expect(graceEvents.getByRole('listitem').filter({ hasText: 'Wartekurs' })).toContainText('Kursbuchung')
+    } finally {
+      await ada.context.close()
+      await grace.context.close()
+    }
+  })
+})

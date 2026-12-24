@@ -1,0 +1,55 @@
+import { expect, test } from '../fixtures/test'
+import { openMemberPortal } from '../pages/MemberPortalPage'
+import { MembersListPage } from '../pages/MembersListPage'
+
+/** Prüft Bereichswechsel und Abmeldung im Profil sowie getrennte Sitzungen beider Bereiche. */
+test('Profil- und Kopfaktionen wechseln den Bereich und melden nur das Mitglied ab', async ({ page, browser }) => {
+  await new MembersListPage(page).signIn()
+  const member = await openMemberPortal(browser, page, 'ada@example.invalid')
+  try {
+    const portal = member.page
+    await portal.setViewportSize({ width: 320, height: 640 })
+    const profileTab = portal.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Profil' })
+    const memberHeader = portal.getByRole('banner', { name: 'Kopf der Mitglieder-App' })
+    const adminHeader = portal.getByRole('banner', { name: 'Kopf der Vereinsverwaltung' })
+    const logout = portal.getByRole('button', { name: 'Abmelden' })
+    const administration = portal.getByRole('link', { name: 'Zur Administration' })
+    const membership = adminHeader.getByRole('link', { name: 'Zum Mitgliederbereich' })
+
+    await expect(logout).toHaveCount(0)
+    await profileTab.click()
+    await expect(memberHeader.getByRole('heading', { name: 'Profil' })).toBeFocused()
+    await expect(portal.getByRole('button', { name: 'Als App installieren' })).toBeVisible()
+    await expect(administration.locator('svg').first()).toBeVisible()
+    await expect(logout.locator('svg').first()).toBeVisible()
+    await portal.getByRole('button', { name: /^Kontaktdaten/ }).click()
+    await portal.evaluate(() => window.scrollTo(0, 600))
+    await expect.poll(() => portal.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(memberHeader.getByRole('button', { name: 'Zurück', exact: true })).toBeInViewport()
+    await portal.goBack()
+    await expect(memberHeader.getByRole('heading', { name: 'Profil' })).toBeFocused()
+    expect(await portal.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+    await administration.click()
+    await expect(portal.getByRole('heading', { name: 'Anmelden.' })).toBeVisible()
+    await expect(membership.locator('svg')).toBeVisible()
+    await expect(adminHeader.getByRole('button', { name: 'Als App installieren' })).toBeVisible()
+    await portal.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+    await portal.getByLabel('Passwort', { exact: true }).fill('TestPassword123!')
+    await portal.getByRole('button', { name: 'Anmelden', exact: true }).click()
+    await expect(portal.getByRole('heading', { name: /^Willkommen beim / })).toBeVisible()
+    await expect(adminHeader.getByRole('button', { name: 'Als App installieren' })).toBeVisible()
+
+    await membership.click()
+    await profileTab.click()
+    await logout.click()
+    await expect(portal.getByRole('heading', { name: 'Mitgliederanmeldung.' })).toBeVisible()
+    await expect(logout).toHaveCount(0)
+    await administration.click()
+    await expect(portal.getByRole('heading', { name: /^Willkommen beim / })).toBeVisible()
+    await membership.click()
+    await expect(portal.getByRole('heading', { name: 'Mitgliederanmeldung.' })).toBeVisible()
+  } finally {
+    await member.context.close()
+  }
+})

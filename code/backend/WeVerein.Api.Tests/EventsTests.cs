@@ -1,0 +1,296 @@
+using System.Security.Claims;
+using WeVerein.Api.Contracts;
+using WeVerein.Api.Controllers;
+using WeVerein.Api.Data;
+using WeVerein.Api.Domain;
+using WeVerein.Api.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace WeVerein.Api.Tests;
+
+/// <summary>Prüft Termine, Sichtbarkeit, Orte, Kapazität, Teilnahmen und Protokollierung.</summary>
+public sealed class EventsTests
+{
+    /// <summary>Verlangt Titel, Start und Ende und lehnt ein Ende vor dem Start ab.</summary>
+    [Fact]
+    public async Task CreatingEventRequiresTitleTimesAndValidRange()
+    {
+        await using var db = CreateDatabase();
+        var controller = CreateEventsController(db, Guid.NewGuid(), Guid.NewGuid());
+
+        var missing = await controller.CreateEvent(new EventRequest(" ", null, null), CancellationToken.None);
+        var missingErrors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(missing.Result).Value).Errors;
+        Assert.Contains(nameof(EventRequest.Title), missingErrors.Keys);
+        Assert.Contains(nameof(EventRequest.StartsAt), missingErrors.Keys);
+        Assert.Contains(nameof(EventRequest.EndsAt), missingErrors.Keys);
+
+        var start = new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero);
+        var invalidRange = await controller.CreateEvent(new EventRequest("Termin", start, start.AddMinutes(-1)), CancellationToken.None);
+        var rangeErrors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidRange.Result).Value).Errors;
+        Assert.Contains(nameof(EventRequest.EndsAt), rangeErrors.Keys);
+        Assert.Empty(await db.Events.ToListAsync());
+    }
+
+    /// <summary>Verknüpft Ort und Kapazität und protokolliert spätere Änderungen nachvollziehbar.</summary>
+    [Fact]
+    public async Task EventLinksLocationAndCapacityAndAuditsUpdates()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var locationService = new EventService(db);
+        var location = await locationService.CreateLocationAsync(organizationId, actorId,
+            new LocationRequest { Name = "Vereinsheim", Address = "Hauptstraße 1", Capacity = 80 }, CancellationToken.None);
+        var controller = CreateEventsController(db, organizationId, actorId);
+        var start = new DateTimeOffset(2027, 2, 1, 18, 0, 0, TimeSpan.Zero);
+        var created = await controller.CreateEvent(new EventRequest("Jahresempfang", start, start.AddHours(2))
+        {
+            Description = "Mitglieder willkommen", LocationId = location.LocationId, Capacity = 50
+        }, CancellationToken.None);
+        var response = Assert.IsType<EventResponse>(Assert.IsType<CreatedAtActionResult>(created.Result).Value);
+        Assert.Equal("Vereinsheim", response.LocationName);
+        Assert.Equal(50, response.Capacity);
+        Assert.Equal("Internal", response.Visibility);
+
+        var updated = await controller.UpdateEvent(response.EventId, new EventRequest("Jahresempfang 2027", start, start.AddHours(3))
+        {
+            Description = "Neue Beschreibung", LocationId = location.LocationId, Capacity = 60, Visibility = "Public"
+        }, CancellationToken.None);
+        var updatedResponse = Assert.IsType<EventResponse>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+        Assert.Equal("Jahresempfang 2027", updatedResponse.Title);
+        Assert.Equal(60, updatedResponse.Capacity);
+        Assert.Equal("Public", updatedResponse.Visibility);
+
+        var audits = await db.AuditEntries.Where(entry => entry.OrganizationId == organizationId && entry.EntityType == "Event").ToListAsync();
+        Assert.Contains(audits, entry => entry.Action == "EventCreated" && entry.AdministratorId == actorId);
+        var updateAudit = Assert.Single(audits, entry => entry.Action == "EventUpdated");
+        Assert.Equal(actorId, updateAudit.AdministratorId);
+        Assert.Contains("Title", updateAudit.ChangeSummary);
+        Assert.Contains("Capacity", updateAudit.ChangeSummary);
+        Assert.Contains("Visibility", updateAudit.ChangeSummary);
+    }
+
+    /// <summary>Begrenzt die Mitgliederansicht auf öffentliche, interne und zugeordnete Gruppenereignisse.</summary>
+    [Fact]
+    public async Task EventVisibilityRestrictsMemberEventsByTargetGroup()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid(); var accountId = Guid.NewGuid();
+        var allowedGroup = Guid.NewGuid(); var foreignGroup = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Members.Add(new Member { MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" });
+        db.MemberAccounts.Add(new MemberAccount { MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "m@example.invalid", NormalizedEmail = "M@EXAMPLE.INVALID" });
+        db.Groups.AddRange(
+            new Group { GroupId = allowedGroup, OrganizationId = organizationId, Name = "Tennis" },
+            new Group { GroupId = foreignGroup, OrganizationId = organizationId, Name = "Fußball" });
+        db.GroupAssignments.Add(new GroupAssignment { GroupAssignmentId = Guid.NewGuid(), OrganizationId = organizationId,
+            GroupId = allowedGroup, MemberId = memberId, ValidFrom = new DateOnly(2020, 1, 1) });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var start = new DateTimeOffset(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
+        var publicEvent = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Öffentlich", start, start.AddHours(1)) { Visibility = "Public" }, CancellationToken.None);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Intern", start.AddHours(2), start.AddHours(3)), CancellationToken.None);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Tennis intern", start.AddHours(4), start.AddHours(5)) { Visibility = "Group", TargetGroupIds = [allowedGroup] }, CancellationToken.None);
+        var hidden = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Fußball intern", start.AddHours(6), start.AddHours(7)) { Visibility = "Group", TargetGroupIds = [foreignGroup] }, CancellationToken.None);
+
+        var visible = await service.GetMemberEventsAsync(accountId, CancellationToken.None);
+        Assert.Equal(3, visible.Count);
+        Assert.Contains(visible, item => item.Title == "Öffentlich");
+        Assert.Contains(visible, item => item.Title == "Intern");
+        Assert.Contains(visible, item => item.Title == "Tennis intern");
+        Assert.DoesNotContain(visible, item => item.EventId == hidden.EventId);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            service.RespondToEventAsync(accountId, hidden.EventId, "Confirmed", CancellationToken.None));
+
+        var responded = await service.RespondToEventAsync(accountId, publicEvent.EventId, "Confirmed", CancellationToken.None);
+        Assert.Equal("Confirmed", responded.MyStatus);
+        Assert.Equal("Public", responded.Visibility);
+    }
+
+    /// <summary>Speichert je Mitglied und Termin eine Antwort, prüft Kapazität und filtert die Übersicht.</summary>
+    [Fact]
+    public async Task ParticipationIsUpsertedCapacityEnforcedAndFilterable()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var firstMember = Guid.NewGuid(); var secondMember = Guid.NewGuid();
+        db.Members.AddRange(
+            new Member { MemberId = firstMember, OrganizationId = organizationId, MemberType = "Person", Status = "Active", FirstName = "Ada", LastName = "Lovelace" },
+            new Member { MemberId = secondMember, OrganizationId = organizationId, MemberType = "Person", Status = "Active", FirstName = "Grace", LastName = "Hopper" });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var start = new DateTimeOffset(2027, 4, 1, 18, 0, 0, TimeSpan.Zero);
+        var created = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Workshop", start, start.AddHours(2)) { Capacity = 1 }, CancellationToken.None);
+
+        await service.SaveParticipationAsync(organizationId, created.EventId, firstMember, "Confirmed", actorId, CancellationToken.None);
+        await Assert.ThrowsAsync<EventConflictException>(() =>
+            service.SaveParticipationAsync(organizationId, created.EventId, secondMember, "Confirmed", actorId, CancellationToken.None));
+        await service.SaveParticipationAsync(organizationId, created.EventId, secondMember, "Declined", actorId, CancellationToken.None);
+
+        var all = await service.GetParticipationsAsync(organizationId, created.EventId, null, CancellationToken.None);
+        Assert.NotNull(all);
+        Assert.Equal(1, all!.ConfirmedCount);
+        Assert.Equal(1, all.DeclinedCount);
+        Assert.Equal(2, all.Items.Count);
+        var declined = await service.GetParticipationsAsync(organizationId, created.EventId, "Declined", CancellationToken.None);
+        var declinedItem = Assert.Single(declined!.Items);
+        Assert.Equal(secondMember, declinedItem.MemberId);
+        Assert.Equal("Grace Hopper", declinedItem.MemberName);
+
+        await service.SaveParticipationAsync(organizationId, created.EventId, firstMember, "Declined", actorId, CancellationToken.None);
+        var secondAnswer = await service.SaveParticipationAsync(organizationId, created.EventId, secondMember, "Confirmed", actorId, CancellationToken.None);
+        Assert.Equal("Confirmed", secondAnswer.Status);
+        Assert.Equal(2, await db.EventParticipations.CountAsync());
+        Assert.Single(await db.EventParticipations.Where(item => item.MemberId == firstMember).ToListAsync());
+        Assert.Contains(await db.AuditEntries.Where(item => item.Action == "ParticipationChanged").ToListAsync(),
+            entry => entry.AdministratorId == actorId && entry.EntityId == created.EventId);
+    }
+
+    /// <summary>Liefert die Zeitzone der Organisation für die Terminanzeige mit.</summary>
+    [Fact]
+    public async Task EventListReturnsOrganizationTimeZone()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var start = new DateTimeOffset(2027, 6, 1, 18, 0, 0, TimeSpan.Zero);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Zeitzonentermin", start, start.AddHours(1)), CancellationToken.None);
+        var list = await service.GetEventsAsync(organizationId, new EventQuery(), CancellationToken.None);
+        Assert.Equal("Europe/Berlin", list.TimeZone);
+        Assert.Single(list.Items);
+    }
+
+    /// <summary>Ergänzt Mitgliedertermine um Kurstermine bestätigter Buchungen und sortiert sie gemeinsam.</summary>
+    [Fact]
+    public async Task MemberEventsIncludeSessionsOfConfirmedCourseBookings()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid(); var accountId = Guid.NewGuid();
+        var waitlistedMemberId = Guid.NewGuid(); var waitlistedAccountId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var location = new Location
+        {
+            LocationId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Vereinsheim", Address = "Hauptstraße 1"
+        };
+        var course = new Course
+        {
+            CourseId = Guid.NewGuid(), OrganizationId = organizationId, Title = "Pilates",
+            Description = "Gymnastik mit Musik", Category = "Gesundheit", LocationId = location.LocationId,
+            MemberPrice = 30m, ExternalPrice = 80m, Currency = "EUR", MinParticipants = 1, MaxParticipants = 5,
+            RegistrationDeadline = now.AddDays(5), CancellationFee = 0m, IsPublished = true,
+            CreatedAt = now, UpdatedAt = now
+        };
+        var sessionStart = new DateTimeOffset(2027, 7, 1, 17, 0, 0, TimeSpan.Zero);
+        var session = new CourseSession
+        {
+            CourseSessionId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = course.CourseId,
+            Title = "Einheit 1", StartsAt = sessionStart, EndsAt = sessionStart.AddHours(1)
+        };
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Members.AddRange(
+            new Member { MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" },
+            new Member { MemberId = waitlistedMemberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" });
+        db.MemberAccounts.AddRange(
+            new MemberAccount { MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+                Email = "m@example.invalid", NormalizedEmail = "M@EXAMPLE.INVALID" },
+            new MemberAccount { MemberAccountId = waitlistedAccountId, OrganizationId = organizationId, MemberId = waitlistedMemberId,
+                Email = "w@example.invalid", NormalizedEmail = "W@EXAMPLE.INVALID" });
+        db.Locations.Add(location);
+        db.Courses.Add(course);
+        db.CourseSessions.Add(session);
+        db.CourseEnrollments.AddRange(
+            new CourseEnrollment
+            {
+                CourseEnrollmentId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = course.CourseId,
+                MemberId = memberId, Status = "Confirmed", PriceAtEnrollment = 30m, CancellationFee = 0m,
+                Currency = "EUR", PaymentStatus = "Open", CreatedAt = now
+            },
+            new CourseEnrollment
+            {
+                CourseEnrollmentId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = course.CourseId,
+                MemberId = waitlistedMemberId, Status = "Waitlisted", PriceAtEnrollment = 30m, CancellationFee = 0m,
+                Currency = "EUR", PaymentStatus = "Open", CreatedAt = now
+            });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var eventStart = sessionStart.AddHours(-2);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Vereinsabend", eventStart, eventStart.AddHours(1)), CancellationToken.None);
+
+        var visible = await service.GetMemberEventsAsync(accountId, CancellationToken.None);
+        Assert.Equal(2, visible.Count);
+        Assert.Equal("Event", visible[0].Source);
+        Assert.Equal("Vereinsabend", visible[0].Title);
+        var courseItem = visible[1];
+        Assert.Equal("Course", courseItem.Source);
+        Assert.Equal(session.CourseSessionId, courseItem.EventId);
+        Assert.Equal("Pilates – Einheit 1", courseItem.Title);
+        Assert.Equal(sessionStart, courseItem.StartsAt);
+        Assert.Equal(sessionStart.AddHours(1), courseItem.EndsAt);
+        Assert.Equal("Vereinsheim", courseItem.LocationName);
+        Assert.Equal("Hauptstraße 1", courseItem.LocationAddress);
+        Assert.Equal("Confirmed", courseItem.MyStatus);
+        var waitlistedVisible = await service.GetMemberEventsAsync(waitlistedAccountId, CancellationToken.None);
+        Assert.DoesNotContain(waitlistedVisible, item => item.Source == "Course");
+    }
+
+    /// <summary>Verlangt für Orte einen Namen und lehnt fremde Organisationen ab.</summary>
+    [Fact]
+    public async Task LocationsRequireNameAndRemainOrganizationScoped()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var foreignOrganization = Guid.NewGuid();
+        var controller = CreateLocationsController(db, organizationId, Guid.NewGuid());
+        var invalid = await controller.Create(new LocationRequest { Name = " " }, CancellationToken.None);
+        var errors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalid.Result).Value).Errors;
+        Assert.Contains(nameof(LocationRequest.Name), errors.Keys);
+
+        var service = new EventService(db);
+        var created = await service.CreateLocationAsync(organizationId, Guid.NewGuid(), new LocationRequest { Name = "Saal" }, CancellationToken.None);
+        var foreign = await service.UpdateLocationAsync(foreignOrganization, Guid.NewGuid(), created.LocationId,
+            new LocationRequest { Name = "Fremd" }, CancellationToken.None);
+        Assert.Null(foreign);
+        var start = new DateTimeOffset(2027, 5, 1, 10, 0, 0, TimeSpan.Zero);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateEventAsync(foreignOrganization, Guid.NewGuid(),
+            new EventRequest("Fremder Ort", start, start.AddHours(1)) { LocationId = created.LocationId }, CancellationToken.None));
+    }
+
+    private static WeVereinDbContext CreateDatabase() =>
+        new(new DbContextOptionsBuilder<WeVereinDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+
+    private static EventsController CreateEventsController(WeVereinDbContext db, Guid organizationId, Guid actorId) =>
+        new(new EventService(db))
+        {
+            ControllerContext = new ControllerContext { HttpContext = CreateHttpContext(organizationId, actorId) }
+        };
+
+    private static LocationsController CreateLocationsController(WeVereinDbContext db, Guid organizationId, Guid actorId) =>
+        new(new EventService(db))
+        {
+            ControllerContext = new ControllerContext { HttpContext = CreateHttpContext(organizationId, actorId) }
+        };
+
+    private static DefaultHttpContext CreateHttpContext(Guid organizationId, Guid actorId)
+    {
+        var identity = new ClaimsIdentity(
+        [
+            new Claim("organization_id", organizationId.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, actorId.ToString())
+        ], "test");
+        return new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+    }
+}

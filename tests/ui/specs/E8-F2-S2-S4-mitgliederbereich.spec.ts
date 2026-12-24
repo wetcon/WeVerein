@@ -1,0 +1,100 @@
+// Stories: E8 Dateien, Mitgliederbereich und App/F2 S2 Eigene Daten und Mitgliedsanträge bearbeiten, S4 SEPA-Mandat online erteilen; F3 S2 Mitgliederlisten im Portal anzeigen
+import { expect, test } from '../fixtures/test'
+import { MembersListPage } from '../pages/MembersListPage'
+import { openMemberPortal, submitMemberRequest } from '../pages/MemberPortalPage'
+
+test.describe('E8 Mitgliederbereich', () => {
+  /** Deckt eigene Daten, Einwilligung, Anträge, Freigabe, Mitgliederliste und Online-Mandat ab. */
+  test('Eigene Daten pflegen, Antrag genehmigen, Mitgliederliste und SEPA-Mandat nutzen', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const settingsResponse = await page.request.patch('/api/organization', {
+      data: {
+        settings: {
+          portalMemberDirectoryEnabled: true,
+          portalMemberDirectoryFields: ['firstName', 'lastName'],
+        },
+      },
+    })
+    expect(settingsResponse.ok()).toBeTruthy()
+
+    const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Profil')
+    try {
+      const portal = ada.page
+      const back = portal.getByRole('button', { name: 'Zurück', exact: true })
+      const contactRow = portal.getByRole('button', { name: /^Kontaktdaten/ })
+      await contactRow.click()
+      const profileRegion = portal.getByRole('region', { name: 'Kontaktdaten' })
+      await expect(profileRegion.getByLabel('Vorname')).toBeDisabled()
+      await profileRegion.getByLabel('Telefon', { exact: true }).fill('+49 12345')
+      await profileRegion.getByRole('button', { name: 'Eigene Daten speichern' }).click()
+      await expect(portal.getByRole('status').filter({ hasText: 'Die eigenen Daten wurden gespeichert.' })).toBeVisible()
+
+      await back.click()
+      await portal.getByRole('button', { name: 'Benachrichtigungen', exact: true }).click()
+      await portal.getByLabel('E-Mail-Benachrichtigungen').uncheck()
+      await portal.getByRole('button', { name: 'Einstellungen speichern' }).click()
+      await expect(portal.getByRole('status').filter({ hasText: 'Die Einstellungen wurden gespeichert.' })).toBeVisible()
+      await portal.reload()
+      await expect(portal.getByLabel('E-Mail-Benachrichtigungen')).not.toBeChecked()
+      await back.click()
+      await contactRow.click()
+      await expect(profileRegion.getByLabel('Telefon', { exact: true })).toHaveValue('+49 12345')
+      await back.click()
+
+      await portal.getByRole('button', { name: 'Anträge', exact: true }).click()
+      const requestList = portal.getByRole('region', { name: 'Eigene Anträge' })
+      await submitMemberRequest(portal, 'Datenänderung', 'Bitte aktualisieren', '0170 555')
+      await expect(portal.getByRole('status').filter({ hasText: 'Der Antrag wurde eingereicht.' })).toBeVisible()
+      const request = requestList.getByRole('listitem').filter({ hasText: 'Datenänderung' })
+      await expect(request).toContainText('Offen')
+      await back.click()
+      await contactRow.click()
+      await expect(profileRegion.getByLabel('Mobil', { exact: true })).toHaveValue('')
+      await back.click()
+      await portal.getByRole('button', { name: 'Mitgliederliste', exact: true }).click()
+
+      const directoryRegion = portal.getByRole('region', { name: 'Freigegebene Mitgliederliste' })
+      await expect(directoryRegion).toContainText('Grace')
+      await directoryRegion.getByLabel('Mitglieder durchsuchen').fill('hopper')
+      await directoryRegion.getByRole('button', { name: 'Suchen' }).click()
+      await expect(directoryRegion).toContainText('Grace')
+      await expect(directoryRegion).not.toContainText('Ada')
+      await directoryRegion.getByLabel('Mitglieder durchsuchen').fill('grace@example.invalid')
+      await directoryRegion.getByRole('button', { name: 'Suchen' }).click()
+      await expect(directoryRegion).toContainText('Keine Mitglieder gefunden.')
+
+      await portal.getByRole('button', { name: 'Beiträge', exact: true }).click()
+      const paymentRegion = portal.getByRole('region', { name: 'Bankverbindung und SEPA-Mandat' })
+      await paymentRegion.getByLabel('IBAN').fill('DE00000000000000000000')
+      await paymentRegion.getByLabel('Kontoinhaber').fill('Ada Lovelace')
+      await paymentRegion.getByRole('button', { name: 'Bankverbindung speichern' }).click()
+      await expect(portal.getByRole('alert')).toContainText('Die IBAN ist ungültig.')
+      await paymentRegion.getByLabel('IBAN').fill('DE89370400440532013000')
+      await paymentRegion.getByRole('button', { name: 'Bankverbindung speichern' }).click()
+      await expect(portal.getByRole('status').filter({ hasText: 'Die Bankverbindung wurde gespeichert.' })).toBeVisible()
+      await expect(paymentRegion).toContainText('DE89370400440532013000')
+      await paymentRegion.getByRole('button', { name: 'SEPA-Mandat erteilen' }).click()
+      await expect(portal.getByRole('status').filter({ hasText: 'Das SEPA-Mandat wurde erteilt.' })).toBeVisible()
+      await expect(paymentRegion).toContainText('Status: Aktiv')
+      await expect(paymentRegion).toContainText('Nachweis gespeichert')
+
+      await members.openProfile('Ada Lovelace')
+      const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
+      await profile.getByRole('tab', { name: 'Zugang' }).click()
+      await expect(profile).toContainText('Bitte aktualisieren')
+      await profile.getByRole('button', { name: 'Genehmigen' }).click()
+      await expect(profile.getByRole('status').filter({ hasText: 'Der Antrag wurde genehmigt.' })).toBeVisible()
+
+      await portal.reload()
+      await portal.getByRole('button', { name: 'Profil', exact: true }).click()
+      await contactRow.click()
+      await expect(profileRegion.getByLabel('Mobil', { exact: true })).toHaveValue('0170 555')
+      await back.click()
+      await portal.getByRole('button', { name: 'Anträge', exact: true }).click()
+      await expect(request).toContainText('Genehmigt')
+    } finally {
+      await ada.context.close()
+    }
+  })
+})

@@ -1,0 +1,87 @@
+# Betriebshandbuch
+
+## Meta
+- **Stand:** 2026-12-23
+- **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Services/BackupService.cs`, `Controllers/HealthController.cs`, `installer/Install-WeVerein.ps1`, `installer/Restore-WeVereinBackup.ps1`, `installer/docker-compose.deploy.yml`, `docs/installationsanleitung.md`
+
+## Zweck
+Dieses Handbuch beschreibt den laufenden Betrieb einer WeVerein-Instanz: Überwachung, Updates, Sicherung, Wiederherstellung, Umgang mit Ausfällen externer Dienste und Betriebsübergabe. Die Installation steht in der [Installationsanleitung](installationsanleitung.md).
+
+## Betriebsüberwachung
+| Prüfung | Endpunkt oder Datei | Erwartung |
+|---|---|---|
+| Webserver erreichbar | `http://<host>:<port>/healthz` | HTTP 200 mit `ok` |
+| Anwendung läuft | `GET /api/health` | HTTP 200, Status `ok`, Version und Zeitpunkt |
+| Datenbank bereit | `GET /api/health/ready` | HTTP 200, Status `ready`, `database: true`; bei Datenbankfehler HTTP 503 |
+| Container-Zustand | Docker Healthcheck für `api` und `web` | `healthy` |
+| Betriebsprotokoll Sicherung | Tabelle `OperationAuditEntries` in der SQLite-Datenbank | Einträge zu `BackupStarted`, `BackupCompleted`, `BackupFailed` |
+| Sicherungsläufe | Tabelle `BackupRuns` und Sicherungsordner | Status, Prüfsumme, Größe, Ablaufdatum und Datei vorhanden |
+| Anwendungsprotokolle | Standardausgabe der Container (`docker compose logs api web`) | Fehler ohne Zugangsdaten, Zertifikatskennwörter oder Sicherungsinhalte |
+
+Die Health-Endpunkte sind ohne Anmeldung erreichbar und liefern ausschließlich Status, Version, Zeitpunkt und Umgebung. Sie geben keine Mitglieds-, Bank- oder Sicherungsdaten preis.
+
+Beispiel für eine externe Überwachung mit `curl`:
+```powershell
+curl.exe -fsS http://localhost:8080/api/health/ready
+```
+
+## Updates mit Migration
+1. Vor jedem Update eine aktuelle Sicherung prüfen. Der Sicherungsdienst legt Dateien im konfigurierten Sicherungsordner ab; zusätzlich kann der Betreiber die Datenbankdatei im Wartungsfenster sichern.
+2. Datenbank und Data-Protection-Volume nicht löschen. Die Data-Protection-Schlüssel werden für verschlüsselte SMTP-Passwörter und Sitzungen benötigt.
+3. Installationspaket der neuen Version entpacken und daraus den Installer starten:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1 -InstallDirectory C:\WeVerein -Update
+   ```
+   Der Installer lädt die Images, kopiert Datenbank und Konfiguration nach `vor-update-<Zeitpunkt>` in den Sicherungsordner und startet die neue Version. Bei HTTPS fragt er das Zertifikatskennwort ab. Startet die neue Version nicht, stellt er die vorherige Version und deren Daten wieder her.
+4. Beim Start führt die API die Schema-Migrationen aus (`Database:ApplyMigrationsOnStartup=true`) und meldet danach `/api/health/ready` als `ready`.
+5. Nach dem Update Kernabläufe prüfen: Anmeldung, Mitgliederliste, Beiträge, Termine, Dateien, Kursprogramm und Mitgliederbereich. Fehlerursachen stehen in den Containerprotokollen.
+6. Bei einem fehlgeschlagenen Update den Dienst stoppen und die Datenbank gemäß Wiederherstellung zurückspielen. Die Anwendung führt keine automatische Rückwärtsmigration aus.
+
+## Sicherung und Wiederherstellung
+Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
+
+### Wiederherstellung durch den Betreiber
+Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installer/Restore-WeVereinBackup.ps1` unterstützt den Betreiber außerhalb der Anwendung:
+
+1. Container stoppen:
+   ```powershell
+   docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml stop
+   ```
+2. Sicherungsdatei mit Prüfsumme prüfen und wiederherstellen:
+   ```powershell
+   .\Restore-WeVereinBackup.ps1 `
+     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....db `
+     -DatabasePath C:\WeVerein\data\deinverein.db `
+     -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
+   ```
+   Ohne `-ExpectedChecksum` zeigt das Skript die berechnete Prüfsumme an und fragt vor dem Fortfahren nach. Die bisherige Datenbank wird mit Zeitstempel als `*.vor-wiederherstellung-<zeitpunkt>.db` gesichert. `-wal`- und `-shm`-Dateien werden ebenfalls mit Zeitstempel beiseitegelegt.
+3. Container wieder starten und `/api/health/ready` sowie Anmeldung und Datenbestand prüfen.
+4. Die Sicherungskopie nach erfolgreicher Prüfung gemäß den betrieblichen Vorgaben aufbewahren oder löschen. Es gibt keine automatische Bereinigung.
+
+## Ausfall externer Dienste
+| Ausfall | Verhalten | Vorgehen |
+|---|---|---|
+| SMTP-Server nicht erreichbar | Einladungen, Passwort-Reset, Serien-E-Mails, Termineinladungen, Kurs-E-Mails und Sicherungsbenachrichtigungen werden als `Failed` protokolliert; die auslösenden Vorgänge bleiben möglich, sofern sie nicht zwingend eine Zustellung benötigen. | SMTP-Konfiguration prüfen, Erreichbarkeit herstellen, fehlgeschlagene Sendungen erneut auslösen. Die betroffenen Protokolle sind in Email Logs, `NotificationLogs` und `BackupRuns` sichtbar. |
+| GitHub Container Registry oder Internet beim Update nicht erreichbar | Der Installer bricht vor dem Stoppen der Container ab; die vorherige Version läuft weiter. | Laufenden Betrieb nicht stoppen; Erreichbarkeit herstellen und Update wiederholen. Vorhandene `.env`, Daten und Data-Protection-Volume bleiben unverändert. |
+| GitHub nicht erreichbar | Der laufende Betrieb ist nicht betroffen; Installationen und Updates sind nicht möglich. | Betrieb fortsetzen; Installation oder Update später wiederholen. |
+| Sicherungsziel nicht beschreibbar oder voll | Der Lauf wird als `Failed` erfasst und per E-Mail sowie im Betriebsprotokoll gemeldet; die Anwendung läuft weiter. | Schreibrechte, freien Speicher und Pfad in `.env` prüfen; Container neu erzeugen. |
+| Datenbank nicht verfügbar | `/api/health/ready` liefert HTTP 503; fachliche Anfragen schlagen sichtbar fehl. | Datenbankdatei, Datenträger und Schreibrechte prüfen; gegebenenfalls aus Sicherung wiederherstellen. |
+
+## Sicherheits- und Datenschutzbetrieb
+- Im Produktionsmodus startet eine leere Datenbank nur mit expliziten Bootstrap-Angaben. Der frühere Standardzugang `admin@meinverein` mit Kennwort `admin` wird außerhalb von Entwicklung und Test nicht angelegt.
+- Der erste Start legt genau eine Systemrolle `Administrator` mit allen Berechtigungen an; das erste Konto erhält seine Rechte über diese Rolle.
+- TLS wird im Webserver-Container beendet. Die API ist nur im internen Docker-Netz erreichbar. Bei HTTPS werden HSTS und Sicherheitsheader gesetzt; die Anwendung vertraut den Forwarded-Headern des lokalen Reverse-Proxys (`Deployment:TrustForwardedHeaders=true`).
+- Administratorkennwörter, SMTP-Passwörter, TLS-Kennwörter, Bestätigungstoken und Bankdaten werden nicht in Anwendungsprotokolle geschrieben; einmalige Links werden in Email Logs maskiert.
+- Neue Rechte wie `courses.read` und `courses.write` werden nicht automatisch an bestehende Konten vergeben.
+- Personenbezogene Daten werden nach Kursende gemäß Kursverwaltung gelöscht; Rechnungs- und Zahlungsdaten bleiben erhalten. Details stehen in [Sicherheit und Datenschutz](sicherheit-und-datenschutz.md).
+
+## Betriebsübergabe
+Bei Übergabe an einen neuen Betreiber sind zu übergeben:
+- Installationsverzeichnis mit `.env` und Compose-Dateien (ohne Kennwörter in Dateien),
+- Datenverzeichnis mit SQLite-Datenbank,
+- Data-Protection-Volume,
+- Sicherungsordner mit Prüfsummen und Aufbewahrungsübersicht,
+- Zugangsdaten über einen getrennten sicheren Kanal,
+- ausgefüllte Betriebs- und Wiederherstellungsprüfung.
+
+Nach der Übergabe sind:`/api/health`, `/api/health/ready`, ein Sicherungslauf, eine Wiederherstellung in einer Testumgebung und ein vollständiger Kernablauf (Anmeldung, Mitglied, Beitrag, Termin, Datei, Kurs) durchzuführen.

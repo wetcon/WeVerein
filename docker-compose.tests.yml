@@ -1,0 +1,30 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: code/backend/WeVerein.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Testing
+      ConnectionStrings__Database: Data Source=/tmp/weverein-ui-tests/weverein-ui-tests.db;Mode=ReadWrite;Foreign Keys=True
+      EnableTestEndpoints: "true"
+      Database__ApplyMigrationsOnStartup: "true"
+      Backup__Enabled: "false"
+      Backup__WorkerIntervalSeconds: "3600"
+    ports:
+      - "127.0.0.1:${UI_TEST_API_PORT:-5077}:8080"
+    volumes:
+      - weverein-ui-tests-data:/tmp/weverein-ui-tests
+
+  frontend:
+    build:
+      context: .
+      dockerfile: code/frontend/Dockerfile.tests
+    depends_on:
+      - api
+    environment:
+      VITE_API_PROXY_TARGET: http://api:8080
+    ports:
+      - "127.0.0.1:${UI_TEST_FRONTEND_PORT:-8082}:5173"
+
+volumes:
+  weverein-ui-tests-data:

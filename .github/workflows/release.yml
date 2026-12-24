@@ -1,0 +1,117 @@
+name: Release
+
+# Erstellt die Docker-Images und veröffentlicht das Installationspaket mit den
+# mitgelieferten Images aus dem Ordner installer/ als GitHub-Release.
+# Docker-Images werden derzeit nicht in eine Registry hochgeladen.
+# Start von Hand auf main oder durch einen Tag v<Anwendungsversion>.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v[0-9]*"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version prüfen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: Anwendungsversion lesen und mit dem Tag abgleichen
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="code/backend/WeVerein.Api/Properties/AssemblyInfo.cs"
+          version=$(sed -nE 's/^.*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)".*$/\1/p' "$file")
+          if [ -z "$version" ]; then
+            echo "::error::Versionsnummer nicht in $file gefunden."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Der Tag $GITHUB_REF_NAME passt nicht zur Anwendungsversion $version."
+              exit 1
+            fi
+          else
+            if [ "$GITHUB_REF_NAME" != "main" ]; then
+              echo "::error::Ein Release von Hand ist nur auf main möglich."
+              exit 1
+            fi
+            if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+              echo "::error::Der Tag v$version existiert bereits."
+              exit 1
+            fi
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Das Release v$version existiert bereits."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Installationspaket veröffentlichen
+    needs: [version, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE_PREFIX: ghcr.io/wetcon
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: Images bauen
+        run: |
+          set -euo pipefail
+          build() {
+            docker build \
+              --file "$2" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+              --tag "$IMAGE_PREFIX/$1:$VERSION" \
+              --tag "$IMAGE_PREFIX/$1:latest" \
+              .
+          }
+          build weverein-api code/backend/WeVerein.Api/Dockerfile
+          build weverein-web code/frontend/Dockerfile
+      - name: Offline-Paket erstellen
+        shell: pwsh
+        run: ./scripts/New-InstallerPackage.ps1 -Version $env:VERSION -ImagePrefix $env:IMAGE_PREFIX -OutputDirectory release
+      - name: Offline-Paket prüfen
+        shell: pwsh
+        run: |
+          Expand-Archive "release/WeVerein-Installer-$env:VERSION-Offline.zip" -DestinationPath release/pruefung
+          ./tests/installer/Test-Installer.ps1 -InstallerDirectory "release/pruefung/WeVerein-Installer-$env:VERSION-Offline" -ImagePrefix $env:IMAGE_PREFIX -Version $env:VERSION
+      - name: GitHub-Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          offline="release/WeVerein-Installer-$VERSION-Offline.zip"
+          files=("$offline" "$offline.sha256")
+          notes="Das Installationspaket enthält die Docker-Images."
+          gh release create "v$VERSION" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "WeVerein $VERSION" \
+            --notes "$notes" \
+            --generate-notes

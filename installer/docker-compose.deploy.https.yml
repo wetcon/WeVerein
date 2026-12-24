@@ -1,0 +1,13 @@
+services:
+  web:
+    environment:
+      HTTPS_ENABLED: "true"
+      HTTPS_PORT: 8443
+      HTTPS_PUBLIC_PORT: ${HTTPS_PORT:-8443}
+      TLS_CERT_PATH: /certs/site.pfx
+      # Ohne Kennwort bricht der Webserver-Container den Start mit einer Meldung ab.
+      TLS_CERT_PASSWORD: ${TLS_CERT_PASSWORD:-}
+    ports:
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ${TLS_CERT_FILE:?TLS_CERT_FILE ist für HTTPS erforderlich}:/certs/site.pfx:ro

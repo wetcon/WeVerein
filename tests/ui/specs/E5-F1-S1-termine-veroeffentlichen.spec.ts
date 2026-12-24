@@ -1,0 +1,119 @@
+// Story: E5 Termine, Sitzungen und Abstimmungen/F1 Kalender und Veranstaltungen/S1 Termine veröffentlichen.md
+// Gruppe „Termin mit Ort und Kapazität anlegen und protokollieren“: AK 4, 5
+// Gruppe „Ungültigen Zeitraum abweisen“: AK 2
+// Gruppe „Sichtbarkeit begrenzt die Mitgliederansicht“: AK 3
+// Nicht über die UI prüfbar: AK 1 (serverseitige Pflichtfeldprüfung) → Backend-Test
+import { expect, test } from '../fixtures/test'
+import { MeetingsAdminPage } from '../pages/MeetingsPage'
+import { openMemberPortal } from '../pages/MemberPortalPage'
+
+test.describe('S1 Termine veröffentlichen', () => {
+  /**
+   * Deckt ab:
+   * - AK 4: Ein Termin kann mit einem Ort und einer Kapazität verknüpft werden.
+   * - AK 5: Eine Änderung veröffentlichter Termindaten ist im Änderungsprotokoll nachvollziehbar.
+   */
+  test('Termin mit Ort und Kapazität anlegen und Änderung protokollieren', async ({ page }) => {
+    await page.goto('/?bereich=mitglieder')
+    await page.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+    await page.getByLabel('Passwort').fill('TestPassword123!')
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    const meetings = new MeetingsAdminPage(page)
+    await meetings.openEvents()
+    await page.getByRole('button', { name: 'Termin anlegen' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Titel').fill('Jahresempfang')
+    await dialog.getByLabel('Beginn').fill('2027-06-01T18:00')
+    await dialog.getByLabel('Ende').fill('2027-06-01T20:00')
+    await dialog.getByRole('button', { name: 'Ort anlegen' }).click()
+    await dialog.getByLabel('Neuer Ort').fill('Vereinsheim')
+    await dialog.getByLabel('Adresse des Ortes').fill('Hauptstraße 1')
+    await dialog.getByLabel('Ortskapazität').fill('80')
+    await dialog.getByRole('button', { name: 'Ort speichern' }).click()
+    await expect(dialog.getByRole('combobox', { name: 'Ort', exact: true })).not.toHaveValue('')
+    await dialog.getByLabel('Kapazität').fill('50')
+    await dialog.getByRole('button', { name: 'Termin speichern' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Der Termin wurde gespeichert.' })).toBeVisible()
+    const row = page.getByRole('row', { name: /Jahresempfang/ })
+    await expect(row).toContainText('Vereinsheim')
+    await expect(row.getByRole('cell', { name: '50', exact: true })).toBeVisible()
+
+    await row.getByRole('button', { name: 'Bearbeiten' }).click()
+    await dialog.getByLabel('Titel').fill('Jahresempfang 2027')
+    await dialog.getByLabel('Kapazität').fill('60')
+    await dialog.getByRole('button', { name: 'Termin speichern' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Der Termin wurde gespeichert.' })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Jahresempfang 2027/ })).toBeVisible()
+
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
+    const administration = nav.getByRole('button', { name: 'Administration', exact: true })
+    if (await administration.getAttribute('aria-expanded') !== 'true') await administration.click()
+    await nav.getByRole('button', { name: 'Änderungsprotokoll', exact: true }).click()
+    await page.getByLabel('Objektart').fill('Event')
+    await page.getByLabel('Aktion').fill('EventUpdated')
+    await page.getByRole('button', { name: 'Filter anwenden' }).click()
+    await expect(page.getByRole('row', { name: /EventUpdated/ })).toBeVisible()
+  })
+
+  /**
+   * Deckt ab:
+   * - AK 2: Das Backend lehnt einen Termin ab, wenn `Event.EndsAt` vor `Event.StartsAt` liegt.
+   */
+  test('Ungültigen Zeitraum abweisen', async ({ page }) => {
+    await page.goto('/?bereich=mitglieder')
+    await page.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+    await page.getByLabel('Passwort').fill('TestPassword123!')
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Termin anlegen' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Titel').fill('Ungültiger Termin')
+    await dialog.getByLabel('Beginn').fill('2027-06-01T20:00')
+    await dialog.getByLabel('Ende').fill('2027-06-01T19:00')
+    await dialog.getByRole('button', { name: 'Termin speichern' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('EndsAt')
+    await expect(page.getByRole('row', { name: /Ungültiger Termin/ })).toHaveCount(0)
+  })
+
+  /**
+   * Deckt ab:
+   * - AK 3: Die Sichtbarkeit eines Termins begrenzt seine Anzeige auf berechtigte Zielgruppen.
+   */
+  test('Sichtbarkeit begrenzt die Mitgliederansicht', async ({ page, browser }) => {
+    await page.goto('/?bereich=mitglieder')
+    await page.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+    await page.getByLabel('Passwort').fill('TestPassword123!')
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    const groupResponse = await page.request.post('/api/groups', { data: { name: 'Exklusiv' } })
+    expect(groupResponse.ok()).toBeTruthy()
+    const group = await groupResponse.json() as { groupId: string }
+    const graceId = '10000000-0000-0000-0000-000000000009'
+    const assign = await page.request.post(`/api/member-groups/${group.groupId}/members`, {
+      data: { memberId: graceId, validFrom: '2022-01-01' },
+    })
+    expect(assign.ok()).toBeTruthy()
+    const start = new Date('2027-07-01T18:00:00Z')
+    const end = new Date('2027-07-01T20:00:00Z')
+    expect((await page.request.post('/api/events', { data: {
+      title: 'Interner Termin', startsAt: start.toISOString(), endsAt: end.toISOString(), visibility: 'Internal',
+    } })).ok()).toBeTruthy()
+    expect((await page.request.post('/api/events', { data: {
+      title: 'Exklusiver Termin', startsAt: start.toISOString(), endsAt: end.toISOString(),
+      visibility: 'Group', targetGroupIds: [group.groupId],
+    } })).ok()).toBeTruthy()
+
+    const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+    const adaEvents = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
+    await expect(adaEvents).toContainText('Interner Termin')
+    await expect(adaEvents).not.toContainText('Exklusiver Termin')
+    await ada.context.close()
+
+    const grace = await openMemberPortal(browser, page, 'grace@example.invalid', 'Termine')
+    const graceEvents = grace.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
+    await expect(graceEvents).toContainText('Exklusiver Termin')
+    await grace.context.close()
+  })
+})

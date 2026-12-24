@@ -1,0 +1,57 @@
+name: Changelog
+
+# Erzeugt CHANGELOG.md bei jedem Push auf main vollständig neu aus den Commits.
+# Eigene Datei, weil ci.yml workflowweit nur lesende Rechte hat.
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: changelog-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  changelog:
+    name: Änderungsprotokoll aktualisieren
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository mit vollständiger Historie auschecken
+        uses: actions/checkout@v4
+        with:
+          # git-cliff braucht alle Commits und Tags für die Gruppierung je Version.
+          fetch-depth: 0
+      - name: Änderungsprotokoll erzeugen
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          # Standardargument der Action; die Zieldatei steuert die Umgebungsvariable OUTPUT.
+          args: -v
+        env:
+          OUTPUT: CHANGELOG.md
+      - name: Änderungsprotokoll committen
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch --tags origin main
+            git reset --hard FETCH_HEAD
+            "$RUNNER_TEMP/git-cliff/bin/git-cliff" --config cliff.toml --output CHANGELOG.md
+            git add CHANGELOG.md
+            if git diff --cached --quiet; then
+              echo "Keine Änderungen am Änderungsprotokoll."
+              exit 0
+            fi
+            git commit -m "docs(changelog): Änderungsprotokoll aktualisieren"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push-Versuch $attempt fehlgeschlagen; aktueller Stand wird erneut abgerufen."
+          done
+          echo "Änderungsprotokoll konnte nach drei Versuchen nicht gepusht werden." >&2
+          exit 1

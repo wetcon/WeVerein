@@ -1,0 +1,426 @@
+@WeVerein.Api_HostAddress = http://localhost:5246
+
+### Anmeldung; das Passwort wird lokal eingegeben, nicht in dieser Datei gespeichert.
+POST {{WeVerein.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.invalid",
+  "password": "replace-locally",
+  "rememberMe": false
+}
+
+###
+
+# Der Client muss das bei der Anmeldung erhaltene Cookie mitsenden.
+GET {{WeVerein.Api_HostAddress}}/api/auth/session
+Accept: application/json
+
+###
+
+# Logoabruf der aktuellen Organisation; ohne Logo antwortet die API mit 204.
+GET {{WeVerein.Api_HostAddress}}/api/organization/logo
+
+###
+
+# Vereinslogo hinzufügen oder ersetzen; administration.write ist erforderlich.
+PUT {{WeVerein.Api_HostAddress}}/api/organization/logo
+Content-Type: multipart/form-data; boundary=organization-logo
+
+--organization-logo
+Content-Disposition: form-data; name="logo"; filename="vereinslogo.png"
+Content-Type: image/png
+
+< ./vereinslogo.png
+--organization-logo--
+
+###
+
+# Vereinslogo entfernen; administration.write ist erforderlich.
+DELETE {{WeVerein.Api_HostAddress}}/api/organization/logo
+
+###
+
+# Mitgliederexport: IDs, sichtbare Felder und Filter stammen aus der Mitgliederliste.
+POST {{WeVerein.Api_HostAddress}}/api/members/export
+Content-Type: application/json
+
+{"filter":{"search":"","visibleColumns":["firstName","lastName"]},"memberIds":["00000000-0000-0000-0000-000000000001"],"fields":["firstName","lastName"]}
+
+###
+
+# Vollständiger XML-Export: erfordert members.read, contacts.read, finance.read, administration.read und eine bestätigte Anfrage.
+POST {{WeVerein.Api_HostAddress}}/api/members/export/xml
+Content-Type: application/json
+
+{"filter":{"search":"","visibleColumns":["firstName","lastName"]},"memberIds":["00000000-0000-0000-0000-000000000001"],"confirmed":true}
+
+###
+
+# Nur Vorschau: benötigt Mitgliederlese-, Mitgliederschreib-, Administrationslese-, Finanzlese- und Finanzschreibrecht.
+POST {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/preview
+Content-Type: multipart/form-data; boundary=dfb-preview
+
+--dfb-preview
+Content-Disposition: form-data; name="file"; filename="beispiel.csv"
+Content-Type: text/csv
+
+Mitglieds-Nr;Vorname;Nachname;Geburtsdatum;Straße;Ort;PLZ
+100;Mia;Beispiel;01.01.2000;Musterstraße 1;Musterstadt;12345
+--dfb-preview--
+
+###
+
+# Bestätigte Übernahme: revision aus der vorangehenden Vorschau einsetzen und dieselbe CSV verwenden.
+# Für vorhandene Mitglieder bzw. Beitragsgruppen anstelle von "new" die bestätigte Vorschlags-ID angeben.
+POST {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/import
+Content-Type: multipart/form-data; boundary=dfb-import
+
+--dfb-import
+Content-Disposition: form-data; name="file"; filename="beispiel.csv"
+Content-Type: text/csv
+
+Mitglieds-Nr;Vorname;Nachname;Geburtsdatum;Straße;Ort;PLZ
+100;Mia;Beispiel;01.01.2000;Musterstraße 1;Musterstadt;12345
+--dfb-import
+Content-Disposition: form-data; name="decisions"
+Content-Type: application/json
+
+{"revision":"VORSCHAU_VERSION_EINSETZEN","members":[{"row":2,"memberChoice":"new","contributions":[]}]}
+--dfb-import--
+
+###
+
+# Importentwürfe benötigen dieselben Lese- und Schreibberechtigungen wie der DFBNet-Import.
+GET {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/drafts
+
+###
+
+@dfbMemberId = 00000000-0000-0000-0000-000000000001
+# Geschützte Bank-, Mandats- und Quellhistorie des Vereinsmitglieds.
+GET {{WeVerein.Api_HostAddress}}/api/members/{{dfbMemberId}}/payment-details
+
+###
+
+@dfbAccountId = 00000000-0000-0000-0000-000000000002
+# Die ID und Version stammen aus der Finanzansicht; die einzelne Änderung muss bestätigt werden.
+PATCH {{WeVerein.Api_HostAddress}}/api/members/{{dfbMemberId}}/payment-details/accounts/{{dfbAccountId}}
+Content-Type: application/json
+
+{"version":"ANGEZEIGTE_VERSION_EINSETZEN","field":"bankName","value":"Beispielbank","confirmed":true}
+
+###
+
+@draftId = 00000000-0000-0000-0000-000000000001
+GET {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/drafts/{{draftId}}
+
+###
+
+# Die vollständigen Felder und die Version stammen aus der Entwurfsantwort.
+PUT {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/drafts/{{draftId}}
+Content-Type: application/json
+
+{ "version": "ENTWURFSVERSION_EINSETZEN", "fields": { "Mitglieds-Nr": "100", "Vorname": "Mia", "Nachname": "Beispiel", "Geburtsdatum": "01.01.2000", "Straße": "Musterstraße 1", "Ort": "Musterstadt", "PLZ": "12345" } }
+
+###
+
+DELETE {{WeVerein.Api_HostAddress}}/api/imports/dfbnet/drafts/{{draftId}}
+Content-Type: application/json
+
+{ "version": "ENTWURFSVERSION_EINSETZEN" }
+
+###
+
+# Beitragsverwaltung erfordert Mitgliederleserecht; Änderungen zusätzlich Mitgliederschreibrecht.
+GET {{WeVerein.Api_HostAddress}}/api/contributions/groups
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/contributions/groups
+Content-Type: application/json
+
+{ "name": "Erwachsene", "annualAmount": 120, "currency": "EUR", "entryRule": "MonthlyProrated", "isActive": true, "scope": "Group" }
+
+###
+
+@contributionGroupId = 00000000-0000-0000-0000-000000000001
+@secondContributionGroupId = 00000000-0000-0000-0000-000000000002
+@contributionMemberId = 00000000-0000-0000-0000-000000000003
+@externalPayerId = 00000000-0000-0000-0000-000000000004
+GET {{WeVerein.Api_HostAddress}}/api/contributions/groups/{{contributionGroupId}}
+
+###
+
+PUT {{WeVerein.Api_HostAddress}}/api/contributions/groups/{{contributionGroupId}}
+Content-Type: application/json
+
+{ "name": "Erwachsene", "annualAmount": 120, "currency": "EUR", "entryRule": "FullYear", "isActive": true }
+
+###
+
+DELETE {{WeVerein.Api_HostAddress}}/api/contributions/groups/{{contributionGroupId}}
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/contributions/members/{{contributionMemberId}}/assignments
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/contributions/members/{{contributionMemberId}}/assignments
+Content-Type: application/json
+
+{ "contributionGroupId": "{{contributionGroupId}}" }
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/contributions/members/{{contributionMemberId}}/changes
+Content-Type: application/json
+
+{ "fromGroupId": "{{contributionGroupId}}", "toGroupId": "{{secondContributionGroupId}}" }
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/contributions/external-payers
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/contributions/external-payers
+Content-Type: application/json
+
+{ "name": "Beispiel Zahler", "email": "payer@example.invalid" }
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/contributions/external-payers/{{externalPayerId}}
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/contributions/members/{{contributionMemberId}}/payer
+
+###
+
+PUT {{WeVerein.Api_HostAddress}}/api/contributions/members/{{contributionMemberId}}/payer
+Content-Type: application/json
+
+{ "payerMemberId": null, "externalPayerId": "{{externalPayerId}}" }
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/auth/logout
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+# First authenticate with POST /api/auth/login. The client must retain its cookie.
+GET {{WeVerein.Api_HostAddress}}/api/audit-entries?from=2026-01-01T00%3A00%3A00Z&entityType=Member&page=1&pageSize=25
+Accept: application/json
+
+###
+
+# Nur nach Anmeldung mit Administrations- und Mitgliederrechten. Bestätigung bleibt hier deaktiviert.
+POST {{WeVerein.Api_HostAddress}}/api/data-quality/correct-duplicate-email
+Content-Type: application/json
+
+{
+  "memberId": "00000000-0000-0000-0000-000000000000",
+  "expectedEmail": "alt@example.invalid",
+  "newEmail": "neu@example.invalid",
+  "confirmed": false
+}
+
+###
+
+# These requests require an authenticated account with meeting permissions.
+GET {{WeVerein.Api_HostAddress}}/api/meetings?page=1&pageSize=25
+Accept: application/json
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/meetings
+Content-Type: application/json
+
+{
+  "title": "Vorstandssitzung",
+  "startsAt": "2027-01-14T18:00:00+01:00",
+  "endsAt": "2027-01-14T20:00:00+01:00"
+}
+
+###
+
+@meetingId = 00000000-0000-0000-0000-000000000000
+GET {{WeVerein.Api_HostAddress}}/api/meetings/{{meetingId}}
+Accept: application/json
+
+###
+
+PUT {{WeVerein.Api_HostAddress}}/api/meetings/{{meetingId}}/agenda
+Content-Type: application/json
+
+{
+  "items": ["Begrüßung", "Haushalt"]
+}
+
+###
+
+# Contact requests require contacts.read and writes also require contacts.write.
+GET {{WeVerein.Api_HostAddress}}/api/contacts?name=Beispiel&contactType=Company
+Accept: application/json
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/contacts/export?name=Beispiel&contactType=Company
+Accept: text/csv
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/contacts
+Content-Type: application/json
+
+{
+  "contactType": "Company",
+  "companyName": "Beispiel GmbH",
+  "email": "info@example.invalid"
+}
+
+###
+
+@contactId = 00000000-0000-0000-0000-000000000000
+GET {{WeVerein.Api_HostAddress}}/api/contacts/{{contactId}}
+Accept: application/json
+
+###
+
+PUT {{WeVerein.Api_HostAddress}}/api/contacts/{{contactId}}
+Content-Type: application/json
+
+{
+  "contactType": "Company",
+  "companyName": "Beispiel GmbH",
+  "email": "info@example.invalid"
+}
+
+###
+
+# Finance requests require finance.read and writes also require finance.write.
+GET {{WeVerein.Api_HostAddress}}/api/financial-accounts
+Accept: application/json
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/financial-accounts
+Content-Type: application/json
+
+{
+  "name": "Kasse",
+  "accountType": "Cash",
+  "openingBalance": 0,
+  "currency": "EUR"
+}
+
+###
+
+@accountId = 00000000-0000-0000-0000-000000000000
+GET {{WeVerein.Api_HostAddress}}/api/financial-accounts/{{accountId}}
+Accept: application/json
+
+###
+
+PUT {{WeVerein.Api_HostAddress}}/api/financial-accounts/{{accountId}}/active
+Content-Type: application/json
+
+{
+  "isActive": false
+}
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/transactions
+Content-Type: application/json
+
+{
+  "financialAccountId": "{{accountId}}",
+  "bookingDate": "2027-01-14",
+  "amount": 12.34,
+  "currency": "EUR",
+  "direction": "Income"
+}
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/transactions?accountId={{accountId}}
+Accept: application/json
+
+###
+
+@transactionId = 00000000-0000-0000-0000-000000000000
+GET {{WeVerein.Api_HostAddress}}/api/transactions/{{transactionId}}
+Accept: application/json
+
+###
+
+# Gruppenübersicht im Hauptbereich: erfordert members.read.
+GET {{WeVerein.Api_HostAddress}}/api/member-groups
+
+###
+
+# Mitglieder einer Gruppe mit Gültigkeitszeiträumen; Zuordnung und Entfernung erfordern zusätzlich members.write.
+@memberGroupId = 00000000-0000-0000-0000-000000000001
+GET {{WeVerein.Api_HostAddress}}/api/member-groups/{{memberGroupId}}/members
+
+###
+
+POST {{WeVerein.Api_HostAddress}}/api/member-groups/{{memberGroupId}}/members
+Content-Type: application/json
+
+{ "memberId": "00000000-0000-0000-0000-000000000002", "validFrom": "2026-01-01" }
+
+###
+
+# Rollenänderungen erfordern administration.read, administration.write und roles.manage.
+# Ersetzen Sie IDs und Vorschau-Token durch die Werte aus den vorherigen Antworten.
+@roleId = 00000000-0000-0000-0000-000000000000
+@invitationId = 00000000-0000-0000-0000-000000000000
+@previewToken = replace-with-preview-token
+
+POST {{WeVerein.Api_HostAddress}}/api/roles/{{roleId}}/preview
+Content-Type: application/json
+
+{
+  "name": "Mitgliederpflege",
+  "permissions": ["members.read"]
+}
+
+###
+
+PATCH {{WeVerein.Api_HostAddress}}/api/roles/{{roleId}}
+Content-Type: application/json
+
+{
+  "name": "Mitgliederpflege",
+  "permissions": ["members.read"],
+  "previewToken": "{{previewToken}}"
+}
+
+###
+
+DELETE {{WeVerein.Api_HostAddress}}/api/roles/{{roleId}}
+Content-Type: application/json
+
+{
+  "confirmed": true
+}
+
+###
+
+DELETE {{WeVerein.Api_HostAddress}}/api/administrators/invitations/{{invitationId}}
+
+###
+
+GET {{WeVerein.Api_HostAddress}}/api/financial-reports?from=2027-01-01&to=2027-12-31&accountId={{accountId}}
+Accept: application/json
+
+###

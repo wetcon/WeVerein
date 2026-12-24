@@ -1,0 +1,366 @@
+using System.Globalization;
+using System.Net.Mail;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using WeVerein.Api.Contracts;
+using WeVerein.Api.Data;
+using WeVerein.Api.Domain;
+using FileShare = System.IO.FileShare;
+
+namespace WeVerein.Api.Services;
+
+/// <summary>Verwaltet lokale Datenbanksicherungen der SQLite-Datenbank anhand der appsettings-Konfiguration.</summary>
+public interface IBackupService
+{
+    /// <summary>Listet Sicherungsläufe absteigend nach Startzeit.</summary>
+    Task<IReadOnlyList<BackupRunResponse>> ListRunsAsync(CancellationToken cancellationToken);
+    /// <summary>Liefert einen einzelnen Sicherungslauf.</summary>
+    Task<BackupRunResponse?> GetRunAsync(Guid backupRunId, CancellationToken cancellationToken);
+    /// <summary>Führt einen Sicherungslauf gemäß der appsettings-Konfiguration aus.</summary>
+    Task<BackupRunResponse?> RunBackupAsync(CancellationToken cancellationToken);
+    /// <summary>Verarbeitet fällige planmäßige Sicherungen gemäß der appsettings-Konfiguration.</summary>
+    Task ProcessScheduledAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Implementiert die lokale, unverschlüsselte Datensicherung einer SQLite-Datenbank.</summary>
+public sealed class BackupService(
+    WeVereinDbContext db,
+    IOptions<BackupSettings> settings,
+    IBackupFileSystem fileSystem,
+    IEmailSender emailSender,
+    ILogger<BackupService> logger) : IBackupService
+{
+    private static readonly SemaphoreSlim OperationLock = new(1, 1);
+    private const string StatusRunning = "Running";
+    private const string StatusSucceeded = "Succeeded";
+    private const string StatusFailed = "Failed";
+    private const int MaximumScheduleMinutes = 525600;
+    private const int MaximumRetentionDays = 36500;
+
+    /// <summary>Listet Sicherungsläufe absteigend nach Startzeit.</summary>
+    public async Task<IReadOnlyList<BackupRunResponse>> ListRunsAsync(CancellationToken cancellationToken) =>
+        (await db.BackupRuns.AsNoTracking().OrderByDescending(item => item.StartedAt)
+            .ThenByDescending(item => item.BackupRunId).Take(200).ToListAsync(cancellationToken))
+        .Select(ToRunResponse).ToArray();
+
+    /// <summary>Liefert einen einzelnen Sicherungslauf.</summary>
+    public async Task<BackupRunResponse?> GetRunAsync(Guid backupRunId, CancellationToken cancellationToken)
+    {
+        var run = await db.BackupRuns.AsNoTracking().SingleOrDefaultAsync(
+            item => item.BackupRunId == backupRunId, cancellationToken);
+        return run is null ? null : ToRunResponse(run);
+    }
+
+    /// <summary>Führt einen Sicherungslauf aus und speichert Artefakt, Prüfsumme und Ergebnis.</summary>
+    public async Task<BackupRunResponse?> RunBackupAsync(CancellationToken cancellationToken)
+    {
+        await OperationLock.WaitAsync(cancellationToken);
+        try
+        {
+            var config = settings.Value;
+            if (!config.Enabled) return null;
+            var reference = NormalizeDatabaseReference(config.DatabaseReference);
+            var run = new BackupRun
+            {
+                BackupRunId = Guid.NewGuid(),
+                DatabaseReference = reference,
+                StartedAt = DateTimeOffset.UtcNow,
+                Status = StatusRunning
+            };
+            db.BackupRuns.Add(run);
+            AddOperationAudit(db, "BackupStarted", "BackupRun", run.BackupRunId, "Betriebsverantwortung",
+                reference, $"Sicherung gestartet für {reference}.");
+            await db.SaveChangesAsync(cancellationToken);
+            string? tempPath = null;
+            string? finalPath = null;
+            try
+            {
+                ValidateSettingsForRun(config);
+                var databasePath = ResolveDatabasePath();
+                var targetPath = ValidateTargetPath(config.TargetPath, databasePath);
+                var freeBefore = TryGetFreeSpace(targetPath);
+                var fileName = $"weverein-{SanitizeFileName(reference)}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db";
+                finalPath = Path.Combine(targetPath, fileName);
+                tempPath = finalPath + ".tmp";
+                await CopyDatabaseAsync(databasePath, tempPath, cancellationToken);
+                var checksum = await ComputeChecksumAsync(tempPath, cancellationToken);
+                var sizeBytes = new FileInfo(tempPath).Length;
+                File.Move(tempPath, finalPath, overwrite: false);
+                tempPath = null;
+                var completedAt = DateTimeOffset.UtcNow;
+                var freeAfter = TryGetFreeSpace(targetPath) ?? freeBefore;
+                var lowSpace = freeAfter is { } available && config.FreeSpaceWarningBytes > 0 &&
+                    available < config.FreeSpaceWarningBytes;
+                run.CompletedAt = completedAt;
+                run.Status = StatusSucceeded;
+                run.StorageReference = finalPath;
+                run.Checksum = checksum;
+                run.SizeBytes = sizeBytes;
+                run.RetainUntil = completedAt.AddDays(config.RetentionPeriod);
+                run.FreeSpaceBytes = freeAfter;
+                run.LowDiskSpaceWarning = lowSpace;
+                run.FailureReason = null;
+                AddOperationAudit(db, "BackupCompleted", "BackupRun", run.BackupRunId, "Betriebsverantwortung",
+                    reference, $"Sicherung erstellt: {finalPath}; Prüfsumme {checksum}.");
+                await db.SaveChangesAsync(cancellationToken);
+                if (config.NotifyOnSuccess)
+                {
+                    await NotifyAsync(config, $"Sicherung erfolgreich: {reference}",
+                        $"Die Sicherung für {reference} wurde erfolgreich erstellt.\r\n" +
+                        $"Datei: {finalPath}\r\nGröße: {FormatBytes(sizeBytes)}\r\n" +
+                        $"Prüfsumme (SHA-256): {checksum}\r\nAbgeschlossen: {completedAt:O}",
+                        cancellationToken);
+                }
+                if (lowSpace)
+                {
+                    await NotifyAsync(config, $"Warnung: Wenig freier Speicher für Sicherung {reference}",
+                        $"Der freie Speicher im Zielordner {config.TargetPath} liegt unterhalb der Warnschwelle " +
+                        $"({FormatBytes(config.FreeSpaceWarningBytes)}). Verfügbar: {(freeAfter is { } free ? FormatBytes(free) : "unbekannt")}.",
+                        cancellationToken);
+                }
+                return ToRunResponse(run);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                TryDelete(tempPath);
+                if (finalPath is not null) TryDelete(finalPath);
+                run.CompletedAt = DateTimeOffset.UtcNow;
+                run.Status = StatusFailed;
+                run.FailureReason = Truncate(exception.Message, 1000);
+                AddOperationAudit(db, "BackupFailed", "BackupRun", run.BackupRunId, "Betriebsverantwortung",
+                    reference, $"Sicherung fehlgeschlagen: {run.FailureReason}");
+                await db.SaveChangesAsync(cancellationToken);
+                await NotifyAsync(config, $"Sicherung fehlgeschlagen: {reference}",
+                    $"Der Sicherungslauf für {reference} ist fehlgeschlagen.\r\nUrsache: {run.FailureReason}",
+                    cancellationToken);
+                return ToRunResponse(run);
+            }
+            finally
+            {
+                TryDelete(tempPath);
+            }
+        }
+        finally
+        {
+            OperationLock.Release();
+        }
+    }
+
+    /// <summary>Verarbeitet fällige planmäßige Sicherungen gemäß appsettings.</summary>
+    public async Task ProcessScheduledAsync(CancellationToken cancellationToken)
+    {
+        var config = settings.Value;
+        if (!config.Enabled) return;
+        if (config.Schedule is < 1 or > MaximumScheduleMinutes)
+        {
+            logger.LogWarning("Der konfigurierte Sicherungszyklus liegt außerhalb des zulässigen Bereichs.");
+            return;
+        }
+        var reference = NormalizeDatabaseReference(config.DatabaseReference);
+        var now = DateTimeOffset.UtcNow;
+        var latestRun = await db.BackupRuns.AsNoTracking()
+            .Where(item => item.DatabaseReference == reference)
+            .OrderByDescending(item => item.StartedAt).FirstOrDefaultAsync(cancellationToken);
+        if (latestRun is null || latestRun.StartedAt.AddMinutes(config.Schedule) <= now)
+            await RunBackupAsync(cancellationToken);
+    }
+
+    /// <summary>Validiert die appsettings-Werte für einen Sicherungslauf.</summary>
+    private static void ValidateSettingsForRun(BackupSettings config)
+    {
+        try
+        {
+            DeploymentConfigurationValidator.ValidateBackupSettings(config);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new ArgumentException(exception.Message);
+        }
+    }
+
+    /// <summary>Liefert die Datei der konfigurierten SQLite-Datenbank.</summary>
+    private string ResolveDatabasePath()
+    {
+        var connectionString = db.Database.GetConnectionString();
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("Die Datenbankverbindung ist nicht konfiguriert.");
+        var builder = new SqliteConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(builder.DataSource) || builder.DataSource == ":memory:" ||
+            builder.Mode == SqliteOpenMode.Memory)
+            throw new InvalidOperationException("Die Datensicherung benötigt eine dateibasierte SQLite-Datenbank.");
+        return Path.GetFullPath(builder.DataSource);
+    }
+
+    /// <summary>Prüft Zielpfad, Existenz, Schreibrecht und abweichenden Datenträger.</summary>
+    private string ValidateTargetPath(string? targetPath, string databasePath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+            throw new ArgumentException("Der Zielordner ist erforderlich.");
+        var trimmed = targetPath.Trim();
+        if (trimmed.Length > 1000) throw new ArgumentException("Der Zielordner darf höchstens 1.000 Zeichen lang sein.");
+        if (!Path.IsPathFullyQualified(trimmed))
+            throw new ArgumentException("Der Zielordner muss als absoluter Pfad angegeben werden.");
+        var fullTarget = Path.GetFullPath(trimmed);
+        if (!fileSystem.DirectoryExists(fullTarget))
+            throw new ArgumentException("Der Zielordner existiert nicht.");
+        if (!fileSystem.IsDirectoryWritable(fullTarget))
+            throw new ArgumentException("Der Zielordner ist nicht beschreibbar.");
+        var databaseDirectory = Path.GetDirectoryName(databasePath) ?? databasePath;
+        var databaseVolume = fileSystem.GetVolumeIdentifier(databaseDirectory);
+        var targetVolume = fileSystem.GetVolumeIdentifier(fullTarget);
+        if (string.Equals(databaseVolume, targetVolume, StringComparison.OrdinalIgnoreCase))
+            logger.LogWarning("Der Sicherungszielordner liegt auf demselben Datenträger wie die Datenbank. Bei Verlust des Datenträgers gehen Datenbank und Sicherung gemeinsam verloren.");
+        return fullTarget;
+    }
+
+    /// <summary>Kopiert die Datenbank konsistent über die SQLite-Online-Backup-Schnittstelle.</summary>
+    private static async Task CopyDatabaseAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        TryDelete(destinationPath);
+        var sourceBuilder = new SqliteConnectionStringBuilder { DataSource = sourcePath, ForeignKeys = true, Pooling = false };
+        var destinationBuilder = new SqliteConnectionStringBuilder
+        {
+            DataSource = destinationPath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false
+        };
+        await using var source = new SqliteConnection(sourceBuilder.ToString());
+        await using var destination = new SqliteConnection(destinationBuilder.ToString());
+        await source.OpenAsync(cancellationToken);
+        await destination.OpenAsync(cancellationToken);
+        await Task.Run(() => source.BackupDatabase(destination), cancellationToken);
+    }
+
+    /// <summary>Berechnet die SHA-256-Prüfsumme einer Sicherungsdatei.</summary>
+    private static async Task<string> ComputeChecksumAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexString(hash);
+    }
+
+    /// <summary>Sendet eine betriebliche Fehler- oder Warnmeldung, ohne den laufenden Vorgang zu gefährden.</summary>
+    private async Task NotifyAsync(BackupSettings config, string subject, string body, CancellationToken cancellationToken)
+    {
+        var recipient = ResolveNotificationEmail(config.NotificationEmail);
+        if (string.IsNullOrWhiteSpace(recipient) || !IsValidEmail(recipient)) return;
+        var organizationId = await db.Organizations.AsNoTracking().OrderBy(item => item.CreatedAt)
+            .Select(item => (Guid?)item.OrganizationId).FirstOrDefaultAsync(cancellationToken);
+        if (organizationId is null) return;
+        try
+        {
+            await emailSender.SendAsync(organizationId.Value, recipient, subject, body, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Betriebliche Benachrichtigung konnte nicht versendet werden.");
+        }
+    }
+
+    /// <summary>Ermittelt die in appsettings konfigurierte Benachrichtigungsadresse.</summary>
+    private static string? ResolveNotificationEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Prüft eine E-Mail-Adresse für betriebliche Benachrichtigungen.</summary>
+    private static bool IsValidEmail(string value) =>
+        value.Length <= 320 && MailAddress.TryCreate(value, out var address) &&
+        string.Equals(address.Address, value, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Liest den freien Speicher eines Zielpfads und liefert bei Fehler keinen Wert.</summary>
+    private long? TryGetFreeSpace(string path)
+    {
+        try { return fileSystem.GetAvailableFreeSpace(path); }
+        catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Schreibt einen betrieblichen Änderungsnachweis in den angegebenen DbContext.</summary>
+    private static void AddOperationAudit(
+        WeVereinDbContext context, string action, string entityType, Guid entityId, string actor,
+        string databaseReference, string summary)
+    {
+        context.OperationAuditEntries.Add(new OperationAuditEntry
+        {
+            OperationAuditEntryId = Guid.NewGuid(),
+            Action = action,
+            EntityType = entityType,
+            EntityId = entityId,
+            Actor = NormalizeActor(actor),
+            DatabaseReference = databaseReference,
+            OccurredAt = DateTimeOffset.UtcNow,
+            Summary = Truncate(summary, 1000)
+        });
+    }
+
+    /// <summary>Normalisiert die in appsettings konfigurierte Datenbankreferenz.</summary>
+    private static string NormalizeDatabaseReference(string? value)
+    {
+        var reference = value?.Trim();
+        return string.IsNullOrWhiteSpace(reference) ? "default" : reference.Length <= 100 ? reference : reference[..100];
+    }
+
+    /// <summary>Erzeugt die Antwort eines Sicherungslaufs.</summary>
+    private static BackupRunResponse ToRunResponse(BackupRun run) =>
+        new(run.BackupRunId, run.DatabaseReference, run.StartedAt, run.CompletedAt, run.Status,
+            run.StorageReference, run.Checksum, run.SizeBytes, run.RetainUntil, run.FailureReason,
+            run.FreeSpaceBytes, run.LowDiskSpaceWarning);
+
+    /// <summary>Bereinigt einen Dateinamenbestandteil der Datenbankreferenz.</summary>
+    private static string SanitizeFileName(string value) =>
+        string.Concat(value.Select(character => char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '_'));
+
+    /// <summary>Kürzt eine Meldung auf die zulässige Feldlänge.</summary>
+    private static string Truncate(string? value, int length)
+    {
+        var text = value?.Trim() ?? "";
+        return text.Length <= length ? text : text[..length];
+    }
+
+    /// <summary>Normalisiert den auslösenden Akteur einer Betriebsaktion.</summary>
+    private static string NormalizeActor(string? value)
+    {
+        var actor = value?.Trim();
+        return string.IsNullOrWhiteSpace(actor) ? "Betriebsverantwortung" : actor.Length <= 200 ? actor : actor[..200];
+    }
+
+    /// <summary>Formatiert eine Byteanzahl für betriebliche Benachrichtigungen.</summary>
+    private static string FormatBytes(long value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("de-DE")) + " Bytes";
+
+    /// <summary>Löscht eine temporäre Datei ohne Fehler weiterzureichen.</summary>
+    private static void TryDelete(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
+
+/// <summary>Verarbeitet regelmäßig fällige Sicherungsläufe aus appsettings.</summary>
+public sealed class BackupBackgroundService(
+    IServiceScopeFactory scopeFactory,
+    IOptions<BackupSettings> settings,
+    ILogger<BackupBackgroundService> logger) : BackgroundService
+{
+    /// <summary>Prüft in konfigurierbarem Takt die appsettings-Sicherungseinstellungen.</summary>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var seconds = Math.Clamp(settings.Value.WorkerIntervalSeconds, 5, 86400);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var backups = scope.ServiceProvider.GetRequiredService<IBackupService>();
+                await backups.ProcessScheduledAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogWarning(exception, "Planmäßige Datensicherung fehlgeschlagen.");
+            }
+            try { await timer.WaitForNextTickAsync(stoppingToken); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+}

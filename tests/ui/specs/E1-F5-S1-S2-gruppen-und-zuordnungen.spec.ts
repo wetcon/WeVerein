@@ -1,0 +1,126 @@
+import { expect, test } from '../fixtures/test'
+import { MembersListPage } from '../pages/MembersListPage'
+
+test('Mitglied einer Gruppe zuordnen und Löschkonflikt bestätigen', async ({ page }) => {
+  const members = new MembersListPage(page)
+  await members.signIn()
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+
+  await page.getByLabel('Gruppenname').fill('Vorstand')
+  await page.getByLabel('Beschreibung').fill('Gewählte Vereinsleitung')
+  await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Zuordnungen: Vorstand' })).toBeVisible()
+
+  await page.getByLabel('Mitglied suchen').fill('Ada')
+  await page.getByRole('button', { name: 'Mitglieder suchen' }).click()
+  await page.getByLabel('Zuordnungsperson').selectOption({ label: 'Ada Lovelace' })
+  await page.getByRole('button', { name: 'Zuordnen' }).click()
+  await expect(page.getByRole('row', { name: /Ada Lovelace/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /Ada Lovelace/ }).getByRole('button', { name: 'Ada Lovelace' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /Ada Lovelace/ })).toContainText('gültig ab')
+
+  const groupRow = page.getByRole('row', { name: /Vorstand/ })
+  await groupRow.getByRole('button', { name: 'Löschen' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Gruppe löschen' }).click()
+  await expect(page.getByRole('alert')).toContainText('Diese Gruppe hat Zuordnungen.')
+  await dialog.getByRole('button', { name: 'Gruppe und Zuordnungen verschieben' }).click()
+
+  await expect(page.getByRole('status')).toContainText('Die Gruppe wurde in den Papierkorb verschoben.')
+  await expect(page.getByRole('row', { name: /Vorstand/ })).toHaveCount(0)
+})
+
+test('Gruppe mit zugewiesenen Beiträgen nicht löschen', async ({ page }) => {
+  const members = new MembersListPage(page)
+  await members.signIn()
+  const contributionResponse = await page.request.post('/api/contributions/groups', {
+    data: { name: 'Jugendbeitrag', annualAmount: 60, currency: 'EUR', entryRule: 'FullYear', isActive: true, scope: 'Group' },
+  })
+  expect(contributionResponse.ok()).toBeTruthy()
+  const contribution = await contributionResponse.json() as { contributionGroupId: string }
+  const groupResponse = await page.request.post('/api/groups', {
+    data: { name: 'Jugend', description: 'Jugendabteilung', isActive: true, contributionGroupIds: [contribution.contributionGroupId] },
+  })
+  expect(groupResponse.ok()).toBeTruthy()
+
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+  const groupRow = page.getByRole('row', { name: /Jugend/ })
+  await expect(groupRow).toContainText('Jugendbeitrag')
+  await groupRow.getByRole('button', { name: 'Löschen' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Gruppe löschen' })
+  await dialog.getByRole('button', { name: 'Gruppe löschen' }).click()
+  await expect(page.getByRole('alert')).toContainText('Die Gruppe hat zugewiesene Beiträge und kann nicht gelöscht werden.')
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(groupRow).toBeVisible()
+})
+
+test('Mehrere Gruppenbeiträge einer Gruppe zuordnen', async ({ page }) => {
+  const members = new MembersListPage(page)
+  await members.signIn()
+  for (const name of ['Beitrag A', 'Beitrag B']) {
+    const response = await page.request.post('/api/contributions/groups', {
+      data: { name, annualAmount: 60, currency: 'EUR', entryRule: 'FullYear', isActive: true, scope: 'Group' },
+    })
+    expect(response.ok()).toBeTruthy()
+  }
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+  await page.getByLabel('Gruppenname').fill('Fußball')
+  await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
+  const footballRow = page.getByRole('row', { name: /^Fußball/ })
+  await expect(footballRow).toBeVisible()
+  await footballRow.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByRole('checkbox', { name: 'Beitrag A' }).check()
+  await page.getByRole('checkbox', { name: 'Beitrag B' }).check()
+  await page.getByRole('button', { name: 'Gruppe speichern' }).click()
+  await expect(footballRow).toContainText('Beitrag A')
+  await expect(footballRow).toContainText('Beitrag B')
+
+  await page.getByLabel('Gruppenname').fill('Tennis')
+  await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
+  const tennisRow = page.getByRole('row', { name: /^Tennis/ })
+  await expect(tennisRow).toBeVisible()
+  await tennisRow.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByRole('checkbox', { name: 'Beitrag B' }).check()
+  await page.getByRole('button', { name: 'Gruppe speichern' }).click()
+  await expect(tennisRow).toContainText('Beitrag B')
+  await expect(footballRow).toContainText('Beitrag A')
+  await expect(footballRow).not.toContainText('Beitrag B')
+})
+
+test('Mitglied im Profil einer Gruppe zuordnen und Gruppen anzeigen', async ({ page }) => {
+  const members = new MembersListPage(page)
+  await members.signIn()
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+  await page.getByLabel('Gruppenname').fill('Jugend')
+  await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Mitglieder', exact: true }).click()
+  await members.search('Ada')
+  await members.openProfile('Ada Lovelace')
+  const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
+  await profile.getByRole('tab', { name: 'Mitgliedschaft' }).click()
+  await profile.getByLabel('Gruppe auswählen').selectOption({ label: 'Jugend' })
+  await profile.getByRole('button', { name: 'Gruppe zuordnen', exact: true }).click()
+  await expect(profile).toContainText('Gruppe wurde zugeordnet.')
+  await expect(profile.locator('.membership-history li').filter({ hasText: 'Jugend' })).toBeVisible()
+})
+
+/** Prüft Vorschlag, ausdrückliche Übernahme und Anzeige des BLSV-Spartenkennzeichens (AK 25, 27, 28, 29). */
+test('BLSV-Spartenkennzeichen vorschlagen und speichern', async ({ page }) => {
+  await new MembersListPage(page).signIn()
+  expect((await page.request.post('/api/groups', { data: { name: 'Fußball Jugend' } })).ok()).toBeTruthy()
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+
+  const row = page.getByRole('row', { name: /Fußball Jugend/ })
+  await expect(row.getByRole('cell', { name: '09', exact: true })).toHaveCount(0)
+  await row.getByRole('button', { name: 'Bearbeiten' }).click()
+  await page.getByRole('button', { name: 'Vorschlag 09 übernehmen' }).click()
+  await expect(page.getByLabel('BLSV-Spartenkennzeichen')).toHaveValue('09')
+  await page.getByRole('button', { name: 'Gruppe speichern' }).click()
+  await expect(row.getByRole('cell', { name: '09', exact: true })).toBeVisible()
+})

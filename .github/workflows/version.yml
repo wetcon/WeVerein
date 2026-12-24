@@ -1,0 +1,48 @@
+name: Versionsnummer
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: version-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  increment-patch:
+    name: Patch-Version erhöhen
+    if: ${{ !contains(github.event.head_commit.message, '[skip version]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Patch-Version erhöhen und committen
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="code/backend/WeVerein.Api/Properties/AssemblyInfo.cs"
+          current=$(sed -nE 's/^.*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)".*$/\1/p' "$file")
+          if [ -z "$current" ]; then
+            echo "Versionsnummer nicht in $file gefunden." >&2
+            exit 1
+          fi
+          IFS='.' read -r major minor patch <<< "$current"
+          next="${major}.${minor}.$((patch + 1))"
+          sed -i -E "s/(public const string Version = \")[0-9]+\.[0-9]+\.[0-9]+(\";)/\1${next}\2/" "$file"
+          if ! grep -q "public const string Version = \"${next}\";" "$file"; then
+            echo "Versionsnummer konnte nicht auf $next gesetzt werden." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$file"
+          git commit -m "chore: Versionsnummer auf ${next} erhöhen [skip version]"
+          git push origin HEAD:main

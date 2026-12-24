@@ -1,0 +1,103 @@
+name: Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  # Der Release-Workflow führt dieselben Prüfungen vor der Veröffentlichung aus.
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Backend-Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: .NET 11 einrichten
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Backend-Tests ausführen
+        run: dotnet test code/WeVerein.slnx --configuration Release
+
+  frontend-checks:
+    name: Frontend prüfen
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: code/frontend
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: code/frontend/package-lock.json
+      - name: Abhängigkeiten installieren
+        run: npm ci
+      - name: Lint ausführen
+        run: npm run lint
+      - name: TypeScript prüfen und Frontend bauen
+        run: npm run build
+
+  ui-tests:
+    name: UI-Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/ui
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+      - name: Abhängigkeiten installieren
+        run: npm ci
+      - name: Playwright und Chromium installieren
+        run: npx playwright install --with-deps chromium
+      - name: UI-Test-Stack starten
+        working-directory: .
+        run: docker compose -p weverein-ui-tests -f docker-compose.tests.yml up -d --build
+      - name: Auf Bereitschaft des UI-Test-Stacks warten
+        working-directory: .
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --show-error http://localhost:8082/api/testdata/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "UI-Test-Stack wurde nicht rechtzeitig bereit."
+          docker compose -p weverein-ui-tests -f docker-compose.tests.yml logs
+          exit 1
+      - name: UI-Tests ausführen
+        run: npm test
+      - name: UI-Test-Stack stoppen
+        if: always()
+        working-directory: .
+        run: docker compose -p weverein-ui-tests -f docker-compose.tests.yml down --volumes
+      - name: Playwright-Bericht hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/ui/playwright-report
+            tests/ui/test-results
+          if-no-files-found: ignore
+          retention-days: 14

@@ -3,10 +3,9 @@ name: Release
 # Erstellt die Docker-Images und veröffentlicht das Installationspaket mit den
 # mitgelieferten Images aus dem Ordner installer/ als GitHub-Release.
 # Docker-Images werden derzeit nicht in eine Registry hochgeladen.
-# Start von Hand auf main oder durch einen Tag v<Anwendungsversion>.
+# Nur geschützte Versionstags auf der Hauptlinie von main ausliefern.
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - "v[0-9]*"
@@ -27,6 +26,9 @@ jobs:
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Anwendungsversion lesen und mit dem Tag abgleichen
         id: version
         env:
@@ -39,20 +41,13 @@ jobs:
             echo "::error::Versionsnummer nicht in $file gefunden."
             exit 1
           fi
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-              echo "::error::Der Tag $GITHUB_REF_NAME passt nicht zur Anwendungsversion $version."
-              exit 1
-            fi
-          else
-            if [ "$GITHUB_REF_NAME" != "main" ]; then
-              echo "::error::Ein Release von Hand ist nur auf main möglich."
-              exit 1
-            fi
-            if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
-              echo "::error::Der Tag v$version existiert bereits."
-              exit 1
-            fi
+          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Der Tag $GITHUB_REF_NAME passt nicht zur Anwendungsversion $version."
+            exit 1
+          fi
+          if ! git rev-list --first-parent origin/main | grep -Fx "$(git rev-parse HEAD)" >/dev/null; then
+            echo "::error::Der Release-Commit gehört nicht zur Hauptlinie von main."
+            exit 1
           fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Das Release v$version existiert bereits."
@@ -111,7 +106,7 @@ jobs:
           notes="Das Installationspaket enthält die Docker-Images."
           gh release create "v$VERSION" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
             --title "WeVerein $VERSION" \
             --notes "$notes" \
             --generate-notes

@@ -20,7 +20,8 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
 
   Commits ohne Präfix landen unter „Sonstiges“ und gehen nicht verloren. `Merge`-Commits und `docs(changelog):` werden ausgeblendet.
 - Die Betreffzeile beschreibt die Änderung in einem Satz aus Anwendersicht, zum Beispiel `feat: Mitglieder nach fehlender Bankverbindung filtern`. Sie erscheint unverändert im Änderungsprotokoll.
-- `CHANGELOG.md` wird **nicht von Hand bearbeitet**. Der Workflow [.github/workflows/changelog.yml](.github/workflows/changelog.yml) erzeugt die Datei bei jedem Push auf `main` neu und committet sie als `docs(changelog): Änderungsprotokoll aktualisieren`.
+- Änderungen an `main` erfolgen über Pull Requests. Vor dem Merge müssen Backend, Frontend und UI-Tests auf dem aktuellen Stand erfolgreich sein und alle Diskussionen geklärt sein.
+- `CHANGELOG.md` wird **nicht von Hand bearbeitet**. Der [Versionsworkflow](.github/workflows/version.yml) schlägt die nächste Patchversion und das mit `git-cliff` erzeugte Protokoll in einem gemeinsamen Pull Request vor. Den Branch `automation/version` ausschließlich dem Workflow überlassen.
 - Die Regeln dazu stehen in [cliff.toml](cliff.toml). Neue Gruppen oder Ausblendungen werden dort gepflegt, nicht im Workflow.
 - Eine Version entsteht durch einen Tag `v<Anwendungsversion>` auf dem Stand von `AppVersionInfo.Version` in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs). Commits danach erscheinen unter „Unveröffentlicht“, bis der nächste Tag gesetzt ist.
 

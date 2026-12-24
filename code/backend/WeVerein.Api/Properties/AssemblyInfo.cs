@@ -1,7 +1,7 @@
 using System.Reflection;
 
 // Zentrale Versionsinformation: Haupt- und Nebenversion werden manuell gepflegt,
-// die Patchversion wird bei jedem Push auf main automatisch erhöht.
+// die nächste Patchversion wird zusammen mit dem Changelog per Pull Request vorgeschlagen.
 [assembly: AssemblyVersion(AppVersionInfo.Version + ".0")]
 [assembly: AssemblyFileVersion(AppVersionInfo.Version + ".0")]
 [assembly: AssemblyInformationalVersion(AppVersionInfo.Version)]

@@ -1,4 +1,5 @@
 import AdministrationNavigation, { type AdministrationSection } from './AdministrationNavigation'
+import AssociationsNavigation from './AssociationsNavigation'
 import CommunicationNavigation, { type CommunicationSection } from './CommunicationNavigation'
 import CoursesNavigation from './CoursesNavigation'
 import FinanceNavigation from './FinanceNavigation'
@@ -55,6 +56,8 @@ export default function AppSidebar({
   onNavigateFiles, onNavigateGroups, onNavigateAdministration, onNavigateContributions, onNavigateContributionRuns,
 }: AppSidebarProps) {
   const canReadMembers = permissions.includes('members.read')
+  const statisticsActive = ['mitgliederstatistiken', 'statistics'].includes(
+    new URLSearchParams(window.location.search).get('bereich') ?? '')
   return <Sidebar>
     <OrganizationBrand organizationName={organizationName} organizationLogoUrl={organizationLogoUrl} organizationLogoError={organizationLogoError} />
     <Navigation dashboard={dashboard}>
@@ -91,11 +94,13 @@ export default function AppSidebar({
         onNavigatePolls={onNavigatePolls}
       />
       {canReadMembers && <button className={`dt-nav__item ${groupsActive ? 'is-active' : ''}`} type="button" aria-current={groupsActive ? 'page' : undefined} onClick={onNavigateGroups}><NavigationIcon name="groups" />Gruppen/Abteilungen</button>}
+      {canReadMembers && <button className={`dt-nav__item ${statisticsActive ? 'is-active' : ''}`} type="button" aria-current={statisticsActive ? 'page' : undefined} onClick={() => window.location.assign('/?bereich=mitgliederstatistiken')}><NavigationIcon name="statistics" />Mitgliederstatistiken</button>}
       <FinanceNavigation
         active={contributionRunsActive ? 'contributionRuns' : null}
         permissions={permissions}
         onNavigateContributionRuns={onNavigateContributionRuns}
       />
+      <AssociationsNavigation permissions={permissions} />
       <AdministrationNavigation
         active={administrationSection}
         permissions={permissions}

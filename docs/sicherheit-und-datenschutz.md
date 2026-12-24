@@ -18,6 +18,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 - Kursleitung prüft den Zugriff auf Teilnehmer und Kontaktdaten datensatzbezogen über die Zuordnung Konto↔Kurs.
 - Öffentliche Endpunkte liefern nur veröffentlichte Kurs-, Aufnahme- und Vereinsdaten ohne Teilnehmerdaten und sind von der Ratenbegrenzung `PublicForms` erfasst.
 - Rollenverwaltung verhindert die Vergabe nicht eigener Rechte; die neuen Kursrechte kann ein Konto mit `roles.manage` zur Einführung selbst über Rollen vergeben. Der letzte fähige Rollenverwalter kann nicht ausgesperrt werden.
+- Mitgliederstatistiken speichern ausschließlich aggregierte Zahlen und keine Mitgliederlisten oder personenbezogenen Einzelwerte; CSV-Exporte unterliegen dem Mitgliederleserecht.
 - Neue Rechte werden nicht per Migration an bestehende Konten vergeben.
 
 ## Produktions-Erststart und Geheimnisse

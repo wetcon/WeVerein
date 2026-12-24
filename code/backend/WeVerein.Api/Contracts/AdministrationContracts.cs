@@ -129,6 +129,9 @@ public sealed record GroupAssignmentRequest(
     DateOnly? ValidFrom = null,
     DateOnly? ValidUntil = null,
     Guid? ContributionGroupId = null);
+/// <summary>Beendet eine Gruppenzuordnung regulär zum angegebenen Datum.</summary>
+public sealed record GroupAssignmentEndRequest(DateOnly? ValidUntil);
+
 /// <summary>Beschreibt eine Gruppenzuordnung einschließlich ihres optionalen Gültigkeitszeitraums.</summary>
 public sealed record GroupAssignmentResponse(Guid GroupAssignmentId, Guid GroupId, string PersonType, Guid PersonId, DateOnly? ValidFrom = null, DateOnly? ValidUntil = null, string? PersonName = null, string? PersonDetail = null);
 

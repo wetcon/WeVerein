@@ -85,6 +85,12 @@ public sealed class WeVereinDbContext(
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<ForumThread> ForumThreads => Set<ForumThread>();
     public DbSet<ForumPost> ForumPosts => Set<ForumPost>();
+    public DbSet<MemberStatisticTemplate> MemberStatisticTemplates => Set<MemberStatisticTemplate>();
+    public DbSet<MemberStatisticAgeTier> MemberStatisticAgeTiers => Set<MemberStatisticAgeTier>();
+    public DbSet<MemberStatisticEvaluation> MemberStatisticEvaluations => Set<MemberStatisticEvaluation>();
+    public DbSet<BlsvDivisionImport> BlsvDivisionImports => Set<BlsvDivisionImport>();
+    public DbSet<BlsvDivisionEntry> BlsvDivisionEntries => Set<BlsvDivisionEntry>();
+    public DbSet<BlsvGroupMatchResult> BlsvGroupMatchResults => Set<BlsvGroupMatchResult>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<CourseSession> CourseSessions => Set<CourseSession>();
     public DbSet<Participant> Participants => Set<Participant>();
@@ -1268,6 +1274,79 @@ public sealed class WeVereinDbContext(
             entity.Property(item => item.DatabaseReference).HasMaxLength(100).IsRequired();
             entity.Property(item => item.Summary).HasMaxLength(1000).IsRequired();
             entity.HasIndex(item => item.OccurredAt);
+        });
+
+        builder.Entity<MemberStatisticTemplate>(entity =>
+        {
+            entity.HasKey(item => item.MemberStatisticTemplateId);
+            entity.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.CalculationMethod).HasMaxLength(40).IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(item => item.AgeTiers).WithOne()
+                .HasForeignKey(item => item.MemberStatisticTemplateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(item => new { item.OrganizationId, item.Name });
+        });
+
+        builder.Entity<MemberStatisticAgeTier>(entity =>
+        {
+            entity.HasKey(item => item.MemberStatisticAgeTierId);
+            entity.HasIndex(item => new { item.OrganizationId, item.MemberStatisticTemplateId, item.AgeFrom });
+        });
+
+        builder.Entity<MemberStatisticEvaluation>(entity =>
+        {
+            entity.HasKey(item => item.MemberStatisticEvaluationId);
+            entity.Property(item => item.TemplateName).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.TemplateDefinition).HasColumnType(jsonColumnType).IsRequired();
+            entity.Property(item => item.Scope).HasMaxLength(20).IsRequired();
+            entity.Property(item => item.Groups).HasColumnType(jsonColumnType).HasDefaultValueSql(emptyArrayDefault).IsRequired();
+            entity.Property(item => item.Result).HasColumnType(jsonColumnType).IsRequired();
+            entity.Property(item => item.DataNotes).HasColumnType(jsonColumnType).HasDefaultValueSql(emptyArrayDefault).IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.OrganizationId, item.CreatedAt });
+        });
+
+        builder.Entity<BlsvDivisionImport>(entity =>
+        {
+            entity.HasKey(item => item.BlsvDivisionImportId);
+            entity.Property(item => item.FileName).HasMaxLength(255).IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Administrator>().WithMany()
+                .HasForeignKey(item => new { item.OrganizationId, item.ImportedBy })
+                .HasPrincipalKey(admin => new { admin.OrganizationId, admin.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => item.OrganizationId).IsUnique();
+        });
+
+        builder.Entity<BlsvDivisionEntry>(entity =>
+        {
+            entity.HasKey(item => item.BlsvDivisionEntryId);
+            entity.Property(item => item.SportName).HasMaxLength(300).IsRequired();
+            entity.Property(item => item.AssociationName).HasMaxLength(300).IsRequired();
+            entity.Property(item => item.DivisionCode).HasMaxLength(2).IsRequired();
+            entity.HasOne<BlsvDivisionImport>().WithMany()
+                .HasForeignKey(item => item.BlsvDivisionImportId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(item => new { item.OrganizationId, item.BlsvDivisionImportId });
+        });
+
+        builder.Entity<BlsvGroupMatchResult>(entity =>
+        {
+            entity.HasKey(item => item.BlsvGroupMatchResultId);
+            entity.Property(item => item.Status).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.MatchedSportName).HasMaxLength(300);
+            entity.Property(item => item.MatchedAssociationName).HasMaxLength(300);
+            entity.Property(item => item.MatchedDivisionCode).HasMaxLength(50);
+            entity.Property(item => item.Candidates).HasColumnType(jsonColumnType).HasDefaultValueSql(emptyArrayDefault).IsRequired();
+            entity.HasOne<BlsvDivisionImport>().WithMany()
+                .HasForeignKey(item => item.BlsvDivisionImportId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Group>().WithMany()
+                .HasForeignKey(item => new { item.OrganizationId, item.GroupId })
+                .HasPrincipalKey(group => new { group.OrganizationId, group.GroupId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.BlsvDivisionImportId, item.GroupId }).IsUnique();
         });
 
         builder.Entity<Course>(entity =>

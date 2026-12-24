@@ -23,6 +23,7 @@ mockTest('Rollenaktionen bleiben bei langen Inhalten ohne horizontales Scrollen 
     ],
     '/api/groups': [],
     '/api/custom-fields': [],
+    '/api/locations': [],
   }
   await page.route('**/api/**', async (route) => {
     const response = responses[new URL(route.request().url()).pathname]

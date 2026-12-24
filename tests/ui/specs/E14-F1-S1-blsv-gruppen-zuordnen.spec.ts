@@ -28,6 +28,7 @@ test.describe('S1 Zuordnungsliste importieren und Gruppen zuordnen', () => {
     expect(labels.at(-1)).toContain('Administration')
 
     await associations.click()
+    await expect(navigation.getByRole('button', { name: 'Mitgliederstatistiken' })).toBeVisible()
     await navigation.getByRole('button', { name: 'BLSV' }).click()
     await navigation.getByRole('button', { name: 'Export' }).click()
     await expect(page.getByRole('dialog', { name: 'BLSV-Bestandserhebung' })).toBeVisible()

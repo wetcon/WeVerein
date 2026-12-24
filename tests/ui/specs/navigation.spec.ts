@@ -34,7 +34,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   const members = nav.getByRole('button', { name: 'Mitglieder', exact: true })
   const exits = nav.getByRole('button', { name: 'Austritte', exact: true })
   const administration = nav.getByRole('button', { name: 'Administration', exact: true })
-  await expect(nav.getByRole('button')).toHaveCount(9)
+  await expect(nav.getByRole('button')).toHaveCount(8)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
@@ -55,13 +55,13 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(members).not.toHaveAttribute('aria-current', 'page')
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(16)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
   await nav.getByRole('button', { name: 'Vereinsdaten', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Vereinsdaten.' })).toBeVisible()
-  await expect(nav.getByRole('button')).toHaveCount(13)
+  await expect(nav.getByRole('button')).toHaveCount(12)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
@@ -98,19 +98,19 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'false')
   await expect(nav.getByRole('button', { name: 'Vereinsdaten', exact: true })).toHaveCount(0)
-  await expect(nav.getByRole('button')).toHaveCount(5)
+  await expect(nav.getByRole('button')).toHaveCount(4)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(13)
+  await expect(nav.getByRole('button')).toHaveCount(12)
   await nav.getByRole('button', { name: 'Vereinsdaten', exact: true }).click()
   await expect(nav.getByRole('button', { name: 'Vereinsdaten' })).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Mitglieder', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Mitglieder', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(administration).toHaveAttribute('aria-expanded', 'false')
-  await expect(nav.getByRole('button')).toHaveCount(9)
+  await expect(nav.getByRole('button')).toHaveCount(8)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(16)
   await nav.getByRole('button', { name: 'Beiträge', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Beiträge.' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Beiträge', exact: true })).toHaveAttribute('aria-current', 'page')
@@ -187,7 +187,7 @@ test('Menü gruppiert Mitglieder App, Aufgaben und Online-Aufnahme', async ({ pa
   await page.getByRole('button', { name: 'Anmelden' }).click()
   await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
   const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
-  await expect(nav.locator(':scope > a, :scope > button')).toHaveText(['Dashboard', 'Mitglieder', 'Adressen und Kommunikation', 'Termine, Sitzungen und Aufgaben', 'Kurse', 'Mitglieder App', 'Gruppen/Abteilungen', 'Mitgliederstatistiken', 'Buchhaltung und Finanzen', 'Verbände', 'Administration'])
+  await expect(nav.locator(':scope > a, :scope > button')).toHaveText(['Dashboard', 'Mitglieder', 'Adressen und Kommunikation', 'Termine, Sitzungen und Aufgaben', 'Kurse', 'Mitglieder App', 'Gruppen/Abteilungen', 'Buchhaltung und Finanzen', 'Verbände', 'Administration'])
   await expect(nav.getByRole('button', { name: 'Aufgaben und Chat', exact: true })).toHaveCount(0)
   await expect(nav.locator(':scope > button').filter({ hasText: 'Online-Aufnahme' })).toHaveCount(0)
 

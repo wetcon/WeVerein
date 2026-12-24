@@ -142,6 +142,27 @@ public sealed class BlsvDivisionAssignmentTests
             fixture.OrganizationId, fixture.ActorId, group.GroupId, entry.EntryId, default));
     }
 
+    /// <summary>Berücksichtigt nur als verbandsmeldungsrelevant markierte Gruppen und lehnt deren manuelle Zuordnung ab.</summary>
+    [Fact]
+    public async Task NonRelevantGroupsAreExcludedAndCannotBeAssignedManually()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var ignored = fixture.AddGroup("Fußball", null, relevant: false);
+        var relevant = fixture.AddGroup("Turnen", null);
+        await fixture.Db.SaveChangesAsync();
+        var csv = Encoding.UTF8.GetBytes(
+            "Sportart/Disziplin;Fachsportart im Sportverband;SFV-Nummer\n" +
+            "Fußball;Fußball;09\n" +
+            "Turnen;Turnen;34\n");
+        var result = await fixture.Service.ImportAsync(fixture.OrganizationId, fixture.ActorId, "liste.csv", csv, default);
+        Assert.DoesNotContain(result.Report, item => item.GroupId == ignored.GroupId);
+        Assert.Contains(result.Report, item => item.GroupId == relevant.GroupId);
+        Assert.Null(fixture.Db.Groups.Single(item => item.GroupId == ignored.GroupId).SportDivisionCode);
+        Assert.Equal("34", fixture.Db.Groups.Single(item => item.GroupId == relevant.GroupId).SportDivisionCode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.AssignManualAsync(
+            fixture.OrganizationId, fixture.ActorId, ignored.GroupId, result.Entries[0].EntryId, default));
+    }
+
     /// <summary>Verlangt für Lesen und Schreiben die zusätzlichen Administrationsrechte.</summary>
     [Fact]
     public async Task ControllerRequiresAdministrationReadAndWrite()
@@ -186,12 +207,12 @@ public sealed class BlsvDivisionAssignmentTests
         }
 
         /// <summary>Ergänzt eine Gruppe für den Abgleich.</summary>
-        public Group AddGroup(string name, string? code, bool isMain = false, bool active = true)
+        public Group AddGroup(string name, string? code, bool isMain = false, bool active = true, bool relevant = true)
         {
             var group = new Group
             {
                 GroupId = Guid.NewGuid(), OrganizationId = OrganizationId, Name = name,
-                SportDivisionCode = code, IsMainGroup = isMain, IsActive = active
+                SportDivisionCode = code, IsMainGroup = isMain, IsActive = active, IsClubAssociationRelevant = relevant
             };
             Db.Groups.Add(group);
             return group;

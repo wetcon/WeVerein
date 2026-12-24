@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AppSidebar from './AppSidebar'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
@@ -97,6 +97,11 @@ export default function BlsvAssignmentPage({
   const [selectedEntries, setSelectedEntries] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const errorRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'center' })
+  }, [error])
 
   useEffect(() => {
     let active = true
@@ -194,12 +199,12 @@ export default function BlsvAssignmentPage({
       </header>
       <div className="dt-content blsv-assignment">
         {notice && <p className="dt-success" role="status">{notice}</p>}
-        {error && <p className="dt-error" role="alert">{error}</p>}
+        {error && <p ref={errorRef} className="dt-error" role="alert">{error}</p>}
         <section className="dt-card" aria-label="BLSV-Zuordnungsliste importieren">
           <h2>Zuordnungsliste importieren<span className="dt-dot">.</span></h2>
           <p className="dt-muted">Importieren Sie die BLSV-Zuordnungsliste als Semikolon-getrennte CSV-Datei mit den Spalten
-            „Sportart/Disziplin“, „Fachsportart im Sportverband“ und „SFV-Nummer“. Danach gleicht das System die aktiven
-            Gruppen automatisch ab; bestehende Kennzeichen bleiben unverändert.</p>
+            „Sportart/Disziplin“, „Fachsportart im Sportverband“ und „SFV-Nummer“. Danach gleicht das System die aktiven,
+            als für die Verbandsmeldung relevant markierten Gruppen automatisch ab; bestehende Kennzeichen bleiben unverändert.</p>
           <form className="blsv-import-form" onSubmit={(event) => void importCsv(event)}>
             <label className="dt-field">
               <span className="dt-field__label">CSV-Datei</span>

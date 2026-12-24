@@ -96,7 +96,8 @@ public sealed class BlsvDivisionAssignmentService(WeVereinDbContext db) : IBlsvD
         db.BlsvDivisionEntries.AddRange(entries);
 
         var groups = await db.Groups
-            .Where(group => group.OrganizationId == organizationId && group.IsActive && !group.IsDeleted && !group.IsMainGroup)
+            .Where(group => group.OrganizationId == organizationId && group.IsActive && !group.IsDeleted &&
+                            !group.IsMainGroup && group.IsClubAssociationRelevant)
             .OrderBy(group => group.Name).ThenBy(group => group.GroupId)
             .ToListAsync(cancellationToken);
         var results = new List<BlsvGroupMatchResult>();
@@ -139,6 +140,8 @@ public sealed class BlsvDivisionAssignmentService(WeVereinDbContext db) : IBlsvD
             throw new InvalidOperationException("Die Gruppe Hauptverein kann nicht manuell zugeordnet werden.");
         if (group.IsDeleted || !group.IsActive)
             throw new InvalidOperationException("Die Gruppe ist gelöscht oder inaktiv und kann nicht zugeordnet werden.");
+        if (!group.IsClubAssociationRelevant)
+            throw new InvalidOperationException("Die Gruppe ist nicht für die Verbandsmeldung relevant und kann nicht zugeordnet werden.");
 
         var import = await db.BlsvDivisionImports
             .SingleOrDefaultAsync(item => item.OrganizationId == organizationId, cancellationToken);
@@ -306,7 +309,8 @@ public sealed class BlsvDivisionAssignmentService(WeVereinDbContext db) : IBlsvD
         CancellationToken cancellationToken)
     {
         var groups = await db.Groups.AsNoTracking()
-            .Where(group => group.OrganizationId == organizationId && group.IsActive && !group.IsDeleted && !group.IsMainGroup)
+            .Where(group => group.OrganizationId == organizationId && group.IsActive && !group.IsDeleted &&
+                            !group.IsMainGroup && group.IsClubAssociationRelevant)
             .OrderBy(group => group.Name).ThenBy(group => group.GroupId)
             .ToListAsync(cancellationToken);
         var byGroup = results.ToDictionary(item => item.GroupId);

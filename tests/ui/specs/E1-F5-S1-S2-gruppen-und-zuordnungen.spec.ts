@@ -124,3 +124,23 @@ test('BLSV-Spartenkennzeichen vorschlagen und speichern', async ({ page }) => {
   await page.getByRole('button', { name: 'Gruppe speichern' }).click()
   await expect(row.getByRole('cell', { name: '09', exact: true })).toBeVisible()
 })
+
+/** Prüft das Kennzeichen für verbandsmeldungsrelevante Abteilungen (AK 30, 31). */
+test('Gruppe als verbandsmeldungsrelevant markieren und wieder entfernen', async ({ page }) => {
+  await new MembersListPage(page).signIn()
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+  await expect(page.getByRole('columnheader', { name: 'Verbandsmeldung', exact: true })).toBeVisible()
+  await page.getByLabel('Gruppenname').fill('Vorstandschaft')
+  const relevant = page.getByRole('checkbox', { name: 'Abteilung ist für die Verbandsmeldung relevant' })
+  await relevant.uncheck()
+  await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
+  const row = page.getByRole('row', { name: /Vorstandschaft/ })
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: 'Bearbeiten' }).click()
+  await expect(relevant).not.toBeChecked()
+  await relevant.check()
+  await page.getByRole('button', { name: 'Gruppe speichern' }).click()
+  await row.getByRole('button', { name: 'Bearbeiten' }).click()
+  await expect(relevant).toBeChecked()
+})

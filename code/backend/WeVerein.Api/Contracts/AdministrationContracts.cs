@@ -106,6 +106,9 @@ public sealed class GroupRequest
 
     /// <summary>Setzt das BLSV-Spartenkennzeichen; ein leerer Text entfernt es, null lässt es unverändert.</summary>
     public string? SportDivisionCode { get; init; }
+
+    /// <summary>Legt fest, ob die Abteilung für die BLSV-Bestandserhebung gemeldet wird.</summary>
+    public bool? IsClubAssociationRelevant { get; init; }
 }
 
 public sealed record GroupResponse(
@@ -121,7 +124,8 @@ public sealed record GroupResponse(
     IReadOnlyList<string>? ContributionGroupNames = null,
     bool ShowInAdmissionForm = false,
     string? SportDivisionCode = null,
-    string? SuggestedSportDivisionCode = null);
+    string? SuggestedSportDivisionCode = null,
+    bool IsClubAssociationRelevant = true);
 
 public sealed record GroupAssignmentRequest(
     string PersonType,

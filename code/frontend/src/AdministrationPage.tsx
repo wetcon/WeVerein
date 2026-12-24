@@ -69,6 +69,7 @@ type Group = {
   showInAdmissionForm: boolean
   sportDivisionCode: string | null
   suggestedSportDivisionCode: string | null
+  isClubAssociationRelevant: boolean
 }
 
 type ContributionGroupSummary = {
@@ -372,6 +373,7 @@ function AdministrationPage({
     parentGroupId: '',
     isActive: true,
     showInAdmissionForm: false,
+    isClubAssociationRelevant: true,
     sportDivisionCode: '',
     contributionGroupId: '',
     contributionGroupIds: [] as string[],
@@ -807,6 +809,7 @@ function AdministrationPage({
       parentGroupId: group?.parentGroupId ?? '',
       isActive: group?.isActive ?? true,
       showInAdmissionForm: group?.showInAdmissionForm ?? false,
+      isClubAssociationRelevant: group?.isClubAssociationRelevant ?? true,
       sportDivisionCode: group?.sportDivisionCode ?? '',
       contributionGroupId: group?.contributionGroupId ?? '',
       contributionGroupIds: group?.contributionGroupIds ?? (group?.contributionGroupId ? [group.contributionGroupId] : []),
@@ -836,6 +839,7 @@ function AdministrationPage({
             clearParentGroup: !groupDraft.parentGroupId,
             isActive: groupDraft.isActive,
             showInAdmissionForm: groupDraft.showInAdmissionForm,
+            isClubAssociationRelevant: groupDraft.isClubAssociationRelevant,
             sportDivisionCode: groupDraft.sportDivisionCode,
             ...(editingGroupId ? { contributionGroupIds: groupDraft.contributionGroupIds } : {}),
           }
@@ -1333,6 +1337,7 @@ function AdministrationPage({
                     {!editingGroup?.isMainGroup && <>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.isActive} onChange={(event) => setGroupDraft({ ...groupDraft, isActive: event.target.checked })} />Gruppe ist aktiv</label>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.showInAdmissionForm} onChange={(event) => setGroupDraft({ ...groupDraft, showInAdmissionForm: event.target.checked })} />Im Aufnahmeformular anbieten</label>
+                      <label className="dt-check"><input type="checkbox" checked={groupDraft.isClubAssociationRelevant} onChange={(event) => setGroupDraft({ ...groupDraft, isClubAssociationRelevant: event.target.checked })} />Abteilung ist für die Verbandsmeldung relevant</label>
                     </>}
                     <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>{editingGroup?.isMainGroup ? 'Beitragsgruppe speichern' : editingGroupId ? 'Gruppe speichern' : 'Gruppe anlegen'}</button>{editingGroupId && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit()}>Abbrechen</button>}</div>
                   </form>
@@ -1341,10 +1346,10 @@ function AdministrationPage({
               })()}
               <section className="dt-tablecard">
                 <div className="dt-tablecard__head"><span>Gruppen</span><span>{groups.length} Gruppen</span></div>
-                <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
-                  {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
+                <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>Verbandsmeldung</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
+                  {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.isMainGroup ? 'Nein' : group.isClubAssociationRelevant ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
                     {canWrite && <td className="admin-actions">{group.isMainGroup ? <><span className="dt-muted">Folgt der Mitgliedschaft</span>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Beitragsgruppe festlegen</button></> : <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button><button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button></>}</td>}</tr>)}
-                  {groups.length === 0 && <tr><td colSpan={canWrite ? 9 : 8}>Keine Gruppen angelegt.</td></tr>}
+                  {groups.length === 0 && <tr><td colSpan={canWrite ? 10 : 9}>Keine Gruppen angelegt.</td></tr>}
                 </tbody></table></div>
               </section>
               {selectedGroupId && (() => {

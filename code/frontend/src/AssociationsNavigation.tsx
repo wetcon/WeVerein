@@ -12,21 +12,35 @@ function assignmentActiveFromLocation() {
   return area === 'verbaende' || area === 'associations'
 }
 
-/** Zeigt den Modulbereich Verbände mit BLSV-Exportdialog und Zuordnungsseite an. */
+/** Liest aus der Adresse, ob die Mitgliederstatistiken geöffnet sind. */
+function statisticsActiveFromLocation() {
+  const area = new URLSearchParams(window.location.search).get('bereich')
+  return area === 'mitgliederstatistiken' || area === 'statistics'
+}
+
+/** Zeigt den Modulbereich Verbände mit BLSV und Mitgliederstatistiken an. */
 export default function AssociationsNavigation({ permissions }: Props) {
   const canReadMembers = permissions.includes('members.read')
   const canReadAdministration = permissions.includes('administration.read')
   const canOpenAssignment = canReadMembers && canReadAdministration
-  const active = assignmentActiveFromLocation()
+  const assignmentActive = assignmentActiveFromLocation()
+  const statisticsActive = statisticsActiveFromLocation()
+  const active = assignmentActive || statisticsActive
   const [expanded, setExpanded] = useState(active)
-  const [blsvExpanded, setBlsvExpanded] = useState(active)
+  const [blsvExpanded, setBlsvExpanded] = useState(assignmentActive)
   const [exportOpen, setExportOpen] = useState(false)
   if (!canReadMembers) return null
 
   /** Öffnet die Seite zur BLSV-Zuordnung oder markiert sie als aktuellen Bereich. */
   function openAssignment() {
-    if (active) return
+    if (assignmentActive) return
     window.location.assign('/?bereich=verbaende')
+  }
+
+  /** Öffnet die Seite der Mitgliederstatistiken. */
+  function openStatistics() {
+    if (statisticsActive) return
+    window.location.assign('/?bereich=mitgliederstatistiken')
   }
 
   return <>
@@ -45,11 +59,15 @@ export default function AssociationsNavigation({ permissions }: Props) {
         <button className="dt-nav__item" type="button" onClick={() => setExportOpen(true)}>
           <NavigationIcon name="upload" />Export
         </button>
-        {canOpenAssignment && <button className={`dt-nav__item ${active ? 'is-active' : ''}`} type="button"
-          aria-current={active ? 'page' : undefined} onClick={openAssignment}>
+        {canOpenAssignment && <button className={`dt-nav__item ${assignmentActive ? 'is-active' : ''}`} type="button"
+          aria-current={assignmentActive ? 'page' : undefined} onClick={openAssignment}>
           <NavigationIcon name="associations" />Zuordnen der Gruppen auf Basis der Liste
         </button>}
       </div>}
+      {canReadMembers && <button className={`dt-nav__item ${statisticsActive ? 'is-active' : ''}`} type="button"
+        aria-current={statisticsActive ? 'page' : undefined} onClick={openStatistics}>
+        <NavigationIcon name="statistics" />Mitgliederstatistiken
+      </button>}
     </div>}
     {exportOpen && <BlsvExportDialog onClose={() => setExportOpen(false)}
       onOpenMember={(memberId) => {

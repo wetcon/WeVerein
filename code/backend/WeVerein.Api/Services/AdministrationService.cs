@@ -492,7 +492,8 @@ public sealed partial class AdministrationService(
             IsActive = request.IsActive ?? true,
             ContributionGroupId = selectedContributions.FirstOrDefault()?.ContributionGroupId,
             ShowInAdmissionForm = request.ShowInAdmissionForm ?? false,
-            SportDivisionCode = Normalize(request.SportDivisionCode)
+            SportDivisionCode = Normalize(request.SportDivisionCode),
+            IsClubAssociationRelevant = request.IsClubAssociationRelevant ?? true
         };
         db.Groups.Add(group);
         foreach (var contribution in selectedContributions)
@@ -534,7 +535,8 @@ public sealed partial class AdministrationService(
         {
             if (request.Name is not null || request.Description is not null ||
                 request.ParentGroupId is not null || request.ClearParentGroup || request.IsActive is not null ||
-                request.ShowInAdmissionForm == true || Normalize(request.SportDivisionCode) is not null)
+                request.ShowInAdmissionForm == true || Normalize(request.SportDivisionCode) is not null ||
+                request.IsClubAssociationRelevant == true)
             {
                 throw new InvalidOperationException(
                     "Die Gruppe Hauptverein bildet die Vereinsmitgliedschaft ab und kann nicht geändert werden.");
@@ -569,6 +571,7 @@ public sealed partial class AdministrationService(
         if (request.IsActive is not null) group.IsActive = request.IsActive.Value;
         if (request.ShowInAdmissionForm is not null) group.ShowInAdmissionForm = request.ShowInAdmissionForm.Value;
         if (request.SportDivisionCode is not null) group.SportDivisionCode = Normalize(request.SportDivisionCode);
+        if (request.IsClubAssociationRelevant is not null) group.IsClubAssociationRelevant = request.IsClubAssociationRelevant.Value;
         List<Guid>? contributionGroupSelection = request.ContributionGroupIds is not null
             ? request.ContributionGroupIds.ToList()
             : request.ClearContributionGroup
@@ -1497,7 +1500,8 @@ public sealed partial class AdministrationService(
             linkedContributions?.Select(item => item.Name).ToArray(),
             group.ShowInAdmissionForm,
             group.SportDivisionCode,
-            group.IsMainGroup ? null : BlsvSportDivisions.Suggest(group.Name));
+            group.IsMainGroup ? null : BlsvSportDivisions.Suggest(group.Name),
+            group.IsClubAssociationRelevant);
 
     private static GroupAssignmentResponse ToResponse(GroupAssignment assignment, string? personName = null, string? personDetail = null) =>
         new(

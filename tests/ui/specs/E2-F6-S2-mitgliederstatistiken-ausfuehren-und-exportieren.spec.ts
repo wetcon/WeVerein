@@ -10,7 +10,9 @@ test.describe('S2 Mitgliederstatistiken ausführen und exportieren', () => {
    */
   test('Historische Auswertung anzeigen, exportieren und löschen', async ({ page }) => {
     await new MembersListPage(page).signIn()
-    await page.getByRole('button', { name: 'Mitgliederstatistiken' }).click()
+    const navigation = page.getByRole('navigation', { name: 'Hauptnavigation' })
+    await navigation.getByRole('button', { name: 'Verbände' }).click()
+    await navigation.getByRole('button', { name: 'Mitgliederstatistiken' }).click()
     await expect(page.getByRole('heading', { name: /Mitgliederstatistiken/ })).toBeVisible()
 
     const templates = page.getByRole('region', { name: 'Statistikvorlagen' })

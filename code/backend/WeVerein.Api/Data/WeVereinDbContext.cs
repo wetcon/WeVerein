@@ -835,6 +835,7 @@ public sealed class WeVereinDbContext(
             entity.Property(group => group.Description).HasMaxLength(2000);
             entity.Property(group => group.ShowInAdmissionForm).HasDefaultValue(false);
             entity.Property(group => group.SportDivisionCode).HasMaxLength(50);
+            entity.Property(group => group.IsClubAssociationRelevant).HasDefaultValue(true);
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(group => group.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);

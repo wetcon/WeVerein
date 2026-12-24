@@ -756,8 +756,14 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .blsv-open-label { margin-left: 8px; color: var(--dt-orange-ink); font-size: 12px; font-weight: 700; }
 .blsv-badge--open { background: var(--dt-orange-soft); color: var(--dt-orange-ink); }
 .blsv-candidates { margin: 0; padding-left: 18px; }
-.blsv-manual { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 280px; }
-.blsv-manual .dt-field { flex: 1 1 220px; }
+.blsv-manual { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; min-width: 0; }
+.blsv-manual .dt-field { min-width: 0; }
+.blsv-manual .dt-select { width: 320px; max-width: 100%; min-width: 0; }
+.blsv-report th, .blsv-report td { vertical-align: top; }
+@media (max-width: 699px) {
+  .blsv-manual { grid-template-columns: minmax(0, 1fr); }
+  .blsv-manual .dt-select { width: 100%; }
+}
 .blsv-entries summary { cursor: pointer; font-weight: 700; }
 .blsv-entries[open] summary { margin-bottom: 12px; }
 

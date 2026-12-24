@@ -52,6 +52,9 @@ public sealed class Group
 
     /// <summary>Enthält das in verein360 hinterlegte Spartenkennzeichen für die BLSV-Bestandserhebung.</summary>
     public string? SportDivisionCode { get; set; }
+
+    /// <summary>Kennzeichnet eine Abteilung, die für die BLSV-Bestandserhebung gemeldet wird.</summary>
+    public bool IsClubAssociationRelevant { get; set; } = true;
 }
 
 /// <summary>Ordnet eine Person einer Gruppe zu und begrenzt importierte Zugehörigkeiten zeitlich.</summary>

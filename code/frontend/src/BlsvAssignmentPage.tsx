@@ -204,7 +204,7 @@ export default function BlsvAssignmentPage({
           <h2>Zuordnungsliste importieren<span className="dt-dot">.</span></h2>
           <p className="dt-muted">Importieren Sie die BLSV-Zuordnungsliste als Semikolon-getrennte CSV-Datei mit den Spalten
             „Sportart/Disziplin“, „Fachsportart im Sportverband“ und „SFV-Nummer“. Danach gleicht das System die aktiven,
-            als für die Verbandsmeldung relevant markierten Gruppen automatisch ab; bestehende Kennzeichen bleiben unverändert.</p>
+            als für Verbandsmeldung relevante Gruppen automatisch ab; bestehende Kennzeichen bleiben unverändert.</p>
           <form className="blsv-import-form" onSubmit={(event) => void importCsv(event)}>
             <label className="dt-field">
               <span className="dt-field__label">CSV-Datei</span>

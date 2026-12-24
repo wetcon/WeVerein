@@ -132,7 +132,7 @@ test('Gruppe als verbandsmeldungsrelevant markieren und wieder entfernen', async
   await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
   await expect(page.getByRole('columnheader', { name: 'Verbandsmeldung', exact: true })).toBeVisible()
   await page.getByLabel('Gruppenname').fill('Vorstandschaft')
-  const relevant = page.getByRole('checkbox', { name: 'Abteilung ist für die Verbandsmeldung relevant' })
+  const relevant = page.getByRole('checkbox', { name: 'Relevant für Verbandsmeldung' })
   await relevant.uncheck()
   await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
   const row = page.getByRole('row', { name: /Vorstandschaft/ })

@@ -1337,7 +1337,7 @@ function AdministrationPage({
                     {!editingGroup?.isMainGroup && <>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.isActive} onChange={(event) => setGroupDraft({ ...groupDraft, isActive: event.target.checked })} />Gruppe ist aktiv</label>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.showInAdmissionForm} onChange={(event) => setGroupDraft({ ...groupDraft, showInAdmissionForm: event.target.checked })} />Im Aufnahmeformular anbieten</label>
-                      <label className="dt-check"><input type="checkbox" checked={groupDraft.isClubAssociationRelevant} onChange={(event) => setGroupDraft({ ...groupDraft, isClubAssociationRelevant: event.target.checked })} />Abteilung ist für die Verbandsmeldung relevant</label>
+                      <label className="dt-check"><input type="checkbox" checked={groupDraft.isClubAssociationRelevant} onChange={(event) => setGroupDraft({ ...groupDraft, isClubAssociationRelevant: event.target.checked })} />Relevant für Verbandsmeldung</label>
                     </>}
                     <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>{editingGroup?.isMainGroup ? 'Beitragsgruppe speichern' : editingGroupId ? 'Gruppe speichern' : 'Gruppe anlegen'}</button>{editingGroupId && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit()}>Abbrechen</button>}</div>
                   </form>

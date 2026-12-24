@@ -6,6 +6,12 @@ nicht von Hand bearbeitet werden.
 
 ## Unveröffentlicht
 
+### Sonstiges
+
+- Release-Workflow auf vollständige Versionstags begrenzen (#4)
+
+## v1.0 – 24.12.2026
+
 ### Neue Funktionen
 
 - Erste öffentliche Version von WeVerein 1.0.22 [skip version]

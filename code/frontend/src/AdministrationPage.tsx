@@ -437,7 +437,7 @@ function AdministrationPage({
           requestJson<CustomField[]>('/api/custom-fields'),
           canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
           loadSmtpSettings(setSmtpLoadError),
-          requestJson<LocationItem[]>('/api/locations'),
+          requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
         ])
       setOrganization(nextOrganization)
       setOrganizationDraft(organizationDraftFrom(nextOrganization))
@@ -484,7 +484,7 @@ function AdministrationPage({
             requestJson<CustomField[]>('/api/custom-fields'),
             canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
             loadSmtpSettings(setSmtpLoadError),
-            requestJson<LocationItem[]>('/api/locations'),
+            requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
           ])
         if (!active) return
         setOrganization(nextOrganization)

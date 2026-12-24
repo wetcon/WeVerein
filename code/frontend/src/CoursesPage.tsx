@@ -500,10 +500,11 @@ export default function CoursesPage({
               <label className="dt-field"><span className="dt-field__label">Titel *</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <div className="event-form-grid">
                 <label className="dt-field"><span className="dt-field__label">Kategorie</span><input className="dt-input" maxLength={100} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></label>
-                <label className="dt-field" htmlFor="course-location"><span className="dt-field__label">Ort</span>
+                <div className="dt-field">
+                  <label className="dt-field__label" htmlFor="course-location">Ort</label>
                   <LocationInput id="course-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
                   <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
-                </label>
+                </div>
                 <label className="dt-field"><span className="dt-field__label">Mitgliederpreis *</span><input className="dt-input" type="number" min="0" step="0.01" required value={draft.memberPrice} onChange={(event) => setDraft({ ...draft, memberPrice: event.target.value })} /></label>
                 <label className="dt-field"><span className="dt-field__label">Externenpreis *</span><input className="dt-input" type="number" min="0" step="0.01" required value={draft.externalPrice} onChange={(event) => setDraft({ ...draft, externalPrice: event.target.value })} /></label>
                 <label className="dt-field"><span className="dt-field__label">Währung</span><input className="dt-input" maxLength={3} required value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase() })} /></label>

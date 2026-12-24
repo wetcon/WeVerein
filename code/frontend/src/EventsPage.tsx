@@ -389,10 +389,11 @@ export default function EventsPage({
                   })} />{group.name}
                 </label>)}
               </fieldset>}
-              <label className="dt-field" htmlFor="event-location"><span className="dt-field__label">Ort</span>
+              <div className="dt-field">
+                <label className="dt-field__label" htmlFor="event-location">Ort</label>
                 <LocationInput id="event-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
                 <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
-              </label>
+              </div>
               <label className="dt-field"><span className="dt-field__label">Kapazität</span><input className="dt-input" type="number" min={1} value={draft.capacity} onChange={(event) => setDraft({ ...draft, capacity: event.target.value })} /></label>
             </div>
           </div>

@@ -404,10 +404,11 @@ export default function MeetingsPage({
                   })} />{group.name}
                 </label>)}
               </fieldset>}
-              <label className="dt-field" htmlFor="meeting-location"><span className="dt-field__label">Ort</span>
+              <div className="dt-field">
+                <label className="dt-field__label" htmlFor="meeting-location">Ort</label>
                 <LocationInput id="meeting-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
                 <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
-              </label>
+              </div>
             </div>
           </div>
           <div className="dt-modal__foot">

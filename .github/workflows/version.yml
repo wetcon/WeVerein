@@ -1,48 +1,77 @@
-name: Versionsnummer
+name: Version und Änderungsprotokoll
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    # Der Versions-PR ändert ausschließlich diese Dateien, auch nach Squash.
+    paths-ignore:
+      - CHANGELOG.md
+      - code/backend/WeVerein.Api/Properties/AssemblyInfo.cs
 
 concurrency:
   group: version-main
   cancel-in-progress: false
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  increment-patch:
-    name: Patch-Version erhöhen
-    if: ${{ !contains(github.event.head_commit.message, '[skip version]') }}
+  propose:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      number: ${{ steps.pr.outputs.pull-request-number }}
     steps:
-      - name: Repository auschecken
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Patch-Version erhöhen und committen
-        shell: bash
+          persist-credentials: false
+      - name: Nächste Patchversion bestimmen
+        id: version
         run: |
           set -euo pipefail
-          file="code/backend/WeVerein.Api/Properties/AssemblyInfo.cs"
-          current=$(sed -nE 's/^.*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)".*$/\1/p' "$file")
-          if [ -z "$current" ]; then
-            echo "Versionsnummer nicht in $file gefunden." >&2
-            exit 1
-          fi
-          IFS='.' read -r major minor patch <<< "$current"
-          next="${major}.${minor}.$((patch + 1))"
+          file=code/backend/WeVerein.Api/Properties/AssemblyInfo.cs
+          # Ein neuerer Push hat seinen eigenen Lauf.
+          if [[ $(git rev-parse HEAD) != "$GITHUB_SHA" ]]; then exit 0; fi
+          current=$(sed -nE 's/^.*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)";.*$/\1/p' "$file")
+          [[ $current =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo '::error::Ungültige Version'; exit 1; }
+          next="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((10#${BASH_REMATCH[3]} + 1))"
           sed -i -E "s/(public const string Version = \")[0-9]+\.[0-9]+\.[0-9]+(\";)/\1${next}\2/" "$file"
-          if ! grep -q "public const string Version = \"${next}\";" "$file"; then
-            echo "Versionsnummer konnte nicht auf $next gesetzt werden." >&2
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$file"
-          git commit -m "chore: Versionsnummer auf ${next} erhöhen [skip version]"
-          git push origin HEAD:main
+          grep -Fq "public const string Version = \"$next\";" "$file"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+      - name: Änderungsprotokoll erzeugen
+        if: steps.version.outputs.next != ''
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: -v
+        env:
+          OUTPUT: CHANGELOG.md
+      - name: Versions-PR erstellen oder aktualisieren
+        if: steps.version.outputs.next != ''
+        id: pr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          base: main
+          branch: automation/version
+          add-paths: |
+            code/backend/WeVerein.Api/Properties/AssemblyInfo.cs
+            CHANGELOG.md
+          commit-message: 'chore: Version ${{ steps.version.outputs.next }} und Änderungsprotokoll aktualisieren'
+          title: 'chore: Version ${{ steps.version.outputs.next }} und Änderungsprotokoll aktualisieren'
+          body: Automatisch aus main erzeugt. Nach bestandenen Tests manuell zusammenführen. Weitere Änderungen auf main aktualisieren diesen Vorschlag.
+
+  tests:
+    needs: propose
+    if: needs.propose.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # Ereignisse des GITHUB_TOKEN starten nicht zuverlässig eine weitere PR-CI.
+      - name: Tests explizit auf dem Versionsbranch starten
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref automation/version

@@ -24,7 +24,6 @@ Der Ordner `installer/` enthält alle Dateien, die verteilt werden. `scripts/New
 | Paket | Herkunft der Images |
 |---|---|
 | `WeVerein-Installer-<Version>-Offline.zip` | Ordner `images/` im Paket, geladen mit `docker load` |
-| `WeVerein-Installer-<Version>.zip` | GitHub Container Registry |
 
 Das Release veröffentlicht derzeit ausschließlich das Offline-Paket mit den mitgelieferten Images; Docker-Images werden nicht in eine Registry hochgeladen. Der Installer verwendet Archive unter `images/` (`*.tar`, `*.tar.gz`) vorrangig und greift dann nicht auf die Registry zu. Er prüft, ob die Archive beide Images der Version enthalten. Paket lokal bauen, Ausgabe unter `release/`:
 
@@ -44,7 +43,7 @@ Das Diagramm zeigt den Ablauf von `.github/workflows/release.yml`. Veröffentlic
 
 ```mermaid
 flowchart TD
-    Start(["Start auf main oder Tag v‹Version›"]) --> Version{"Version gültig und<br/>noch nicht veröffentlicht?"}
+    Start(["Tag v‹Version› setzen"]) --> Version{"Commit auf main, Version gültig<br/>und noch nicht veröffentlicht?"}
     Version -- nein --> Abbruch(["Abbruch ohne Veröffentlichung"])
     Version -- ja --> Tests{"Tests aus ci.yml<br/>bestanden?"}
     Tests -- nein --> Abbruch
@@ -54,8 +53,8 @@ flowchart TD
     Pruefung -- ja --> Release(["GitHub-Release mit Offline-Paket"])
 ```
 
-1. Änderungen auf `main` übernehmen und warten, bis `version.yml` die Patchversion erhöht hat.
-2. In GitHub unter **Actions → Release → Run workflow** den Workflow auf `main` starten. Er liest die Version aus `AssemblyInfo.cs` und legt den Tag `v<Version>` an. Alternativ löst ein selbst gesetzter Tag den Workflow aus; er muss zur Version passen.
+1. Den Pull Request für Version und Änderungsprotokoll nach bestandenen Prüfungen zusammenführen. Die gewünschte Version in `code/backend/WeVerein.Api/Properties/AssemblyInfo.cs` am freizugebenden Commit kontrollieren.
+2. Als Repository-Administrator den Tag `v<Version>` auf den geprüften Commit der Hauptlinie von `main` setzen und einzeln pushen. Vorher die Commit-ID prüfen: Die Regeln verhindern nachträgliche Änderungen und Löschungen von Versionstags. Der Tag startet `release.yml`. Der Workflow prüft die Hauptlinie und gleicht die Version mit dem Tag ab.
 3. Das Release enthält das Offline-Paket `WeVerein-Installer-<Version>-Offline.zip` samt Prüfsumme. Docker-Images werden derzeit nicht nach ghcr.io hochgeladen.
 
 `tests/installer/Test-Installer.ps1` prüft mit lokal vorhandenen Images Installation, Anmeldung, Sicherung, Aktualisierung, Rücknahme und Deinstallation, jeweils ohne und mit HTTPS:

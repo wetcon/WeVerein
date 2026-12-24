@@ -452,7 +452,15 @@ public sealed class AuthenticationTests
         Assert.Equal("no-store", list.Headers.CacheControl?.ToString());
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/course-payment-runs/{Guid.NewGuid()}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/course-payment-runs", planned)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await manager.FindByIdAsync(administratorId.ToString());
+            Assert.True((await manager.RemoveClaimAsync(administrator!, new Claim("permission", "finance.read"))).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
         await AddPermissionsAsync("finance.write");
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
         var created = await client.PostAsJsonAsync("/api/course-payment-runs", planned);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var run = await created.Content.ReadFromJsonAsync<CoursePaymentRunResponse>();

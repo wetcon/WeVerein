@@ -168,6 +168,8 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("communications.write")));
     options.AddPolicy("FinanceRead", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("finance.read")));
+    options.AddPolicy("FinanceReadOrWrite", policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new AnyPermissionRequirement("finance.read", "finance.write")));
     options.AddPolicy("FinanceWrite", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("finance.write")));
     options.AddPolicy("AdministrationRead", policy =>

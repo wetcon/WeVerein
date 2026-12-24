@@ -247,9 +247,9 @@ public sealed class CourseParticipantsController(ICourseService courses) : Contr
 [Route("api/course-payment-runs")]
 public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : ControllerBase
 {
-    /// <summary>Listet die Kursläufe der Organisation für Konten mit Kurs- und Finanzleserecht.</summary>
+    /// <summary>Listet die Kursläufe der Organisation für Konten mit Kurs- und Finanzberechtigung.</summary>
     [Authorize(Policy = "CoursesRead")]
-    [Authorize(Policy = "FinanceRead")]
+    [Authorize(Policy = "FinanceReadOrWrite")]
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CoursePaymentRunSummaryResponse>>> List(CancellationToken cancellationToken)
     {
@@ -258,9 +258,9 @@ public sealed class CoursePaymentRunsController(ICoursePaymentService runs) : Co
         return Ok(await runs.ListAsync(organizationId, cancellationToken));
     }
 
-    /// <summary>Liefert einen Kurslauf mit Vorschau und Exportblockern für Konten mit Kurs- und Finanzleserecht.</summary>
+    /// <summary>Liefert einen Kurslauf mit Vorschau und Exportblockern für Konten mit Kurs- und Finanzberechtigung.</summary>
     [Authorize(Policy = "CoursesRead")]
-    [Authorize(Policy = "FinanceRead")]
+    [Authorize(Policy = "FinanceReadOrWrite")]
     [HttpGet("{runId:guid}")]
     public async Task<ActionResult<CoursePaymentRunResponse>> Get(Guid runId, CancellationToken cancellationToken)
     {

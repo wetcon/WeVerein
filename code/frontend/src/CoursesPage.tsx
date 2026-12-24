@@ -165,7 +165,7 @@ export default function CoursesPage({
   const canRead = permissions.includes('courses.read')
   const canFinanceRead = permissions.includes('finance.read')
   const canFinanceWrite = permissions.includes('finance.write')
-  const canViewRuns = canRead && canFinanceRead
+  const canViewRuns = canRead && (canFinanceRead || canFinanceWrite)
   const canManageRuns = canWrite && canFinanceWrite
   const [section, setSection] = useState<CoursesSection>(() => {
     const value = new URLSearchParams(window.location.search).get('kursabschnitt')
@@ -485,7 +485,7 @@ export default function CoursesPage({
         {loadError && <p className="dt-error" role="alert">{loadError}</p>}
         {section !== 'program' && <nav className="member-app__subnav" aria-label="Kursbereiche">
           {(['program', 'participants', 'runs', 'emailLogs'] as CoursesSection[]).filter((item) =>
-            item === 'program' || (canRead && (item !== 'runs' || canFinanceRead))).map((item) => (
+            item === 'program' || (canRead && (item !== 'runs' || canFinanceRead || canFinanceWrite))).map((item) => (
             <button key={item} type="button" className={`dt-btn ${section === item ? 'dt-btn--primary' : 'dt-btn--secondary'}`}
               aria-current={section === item ? 'page' : undefined} onClick={() => openSection(item)}>
               {item === 'program' ? 'Kursprogramm' : item === 'participants' ? 'Teilnehmer' : item === 'runs' ? 'Kursläufe' : 'Email Logs'}
@@ -646,8 +646,8 @@ export default function CoursesPage({
           </ul>}
         </section>}
 
-        {section === 'runs' && canRead && !canFinanceRead && <section className="dt-card" aria-label="Kursläufe">
-          <p role="alert">Für die Anzeige der Kursläufe ist das Recht Finanzen lesen erforderlich.</p>
+        {section === 'runs' && canRead && !canViewRuns && <section className="dt-card" aria-label="Kursläufe">
+          <p role="alert">Für die Anzeige der Kursläufe ist das Recht Finanzen lesen oder Finanzen bearbeiten erforderlich.</p>
         </section>}
 
         {section === 'runs' && canViewRuns && <>

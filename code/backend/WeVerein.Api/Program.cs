@@ -90,6 +90,8 @@ builder.Services.AddScoped<IContributionRunService, ContributionRunService>();
 builder.Services.AddScoped<IMemberXmlExportService>(services =>
     new MemberXmlExportService(services.GetRequiredService<WeVereinDbContext>()));
 builder.Services.AddScoped<IBlsvExportService, BlsvExportService>();
+builder.Services.AddScoped<IBlsvDivisionAssignmentService, BlsvDivisionAssignmentService>();
+builder.Services.AddScoped<IMemberStatisticService, MemberStatisticService>();
 builder.Services.AddSingleton<ISmtpSettingsProtector, DataProtectionSmtpSettingsProtector>();
 builder.Services.AddScoped<ISmtpSettingsService, SmtpSettingsService>();
 builder.Services.AddScoped<IEmailTemplateService, EmailTemplateService>();

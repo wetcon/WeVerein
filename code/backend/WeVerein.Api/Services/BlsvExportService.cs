@@ -83,7 +83,8 @@ public sealed class BlsvExportService(WeVereinDbContext db) : IBlsvExportService
             .ToArray();
 
         var groups = await db.Groups.AsNoTracking()
-            .Where(item => item.OrganizationId == organizationId && item.IsActive && !item.IsDeleted && !item.IsMainGroup)
+            .Where(item => item.OrganizationId == organizationId && item.IsActive && !item.IsDeleted &&
+                           !item.IsMainGroup && item.IsClubAssociationRelevant)
             .ToListAsync(cancellationToken);
         var codes = groups.Where(item => !string.IsNullOrWhiteSpace(item.SportDivisionCode))
             .ToDictionary(item => item.GroupId, item => item.SportDivisionCode!);

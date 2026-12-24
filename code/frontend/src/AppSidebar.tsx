@@ -1,4 +1,5 @@
 import AdministrationNavigation, { type AdministrationSection } from './AdministrationNavigation'
+import AssociationsNavigation from './AssociationsNavigation'
 import CommunicationNavigation, { type CommunicationSection } from './CommunicationNavigation'
 import CoursesNavigation from './CoursesNavigation'
 import FinanceNavigation from './FinanceNavigation'
@@ -96,6 +97,7 @@ export default function AppSidebar({
         permissions={permissions}
         onNavigateContributionRuns={onNavigateContributionRuns}
       />
+      <AssociationsNavigation permissions={permissions} />
       <AdministrationNavigation
         active={administrationSection}
         permissions={permissions}

@@ -492,7 +492,8 @@ public sealed partial class AdministrationService(
             IsActive = request.IsActive ?? true,
             ContributionGroupId = selectedContributions.FirstOrDefault()?.ContributionGroupId,
             ShowInAdmissionForm = request.ShowInAdmissionForm ?? false,
-            SportDivisionCode = Normalize(request.SportDivisionCode)
+            SportDivisionCode = Normalize(request.SportDivisionCode),
+            IsClubAssociationRelevant = request.IsClubAssociationRelevant ?? true
         };
         db.Groups.Add(group);
         foreach (var contribution in selectedContributions)
@@ -534,7 +535,8 @@ public sealed partial class AdministrationService(
         {
             if (request.Name is not null || request.Description is not null ||
                 request.ParentGroupId is not null || request.ClearParentGroup || request.IsActive is not null ||
-                request.ShowInAdmissionForm == true || Normalize(request.SportDivisionCode) is not null)
+                request.ShowInAdmissionForm == true || Normalize(request.SportDivisionCode) is not null ||
+                request.IsClubAssociationRelevant == true)
             {
                 throw new InvalidOperationException(
                     "Die Gruppe Hauptverein bildet die Vereinsmitgliedschaft ab und kann nicht geändert werden.");
@@ -569,6 +571,7 @@ public sealed partial class AdministrationService(
         if (request.IsActive is not null) group.IsActive = request.IsActive.Value;
         if (request.ShowInAdmissionForm is not null) group.ShowInAdmissionForm = request.ShowInAdmissionForm.Value;
         if (request.SportDivisionCode is not null) group.SportDivisionCode = Normalize(request.SportDivisionCode);
+        if (request.IsClubAssociationRelevant is not null) group.IsClubAssociationRelevant = request.IsClubAssociationRelevant.Value;
         List<Guid>? contributionGroupSelection = request.ContributionGroupIds is not null
             ? request.ContributionGroupIds.ToList()
             : request.ClearContributionGroup
@@ -727,6 +730,55 @@ public sealed partial class AdministrationService(
             }
         }
         AddAudit(organizationId, actorId, "GroupAssignment", assignment.GroupAssignmentId, "GroupAssignmentCreated");
+        await db.SaveChangesAsync(cancellationToken);
+        return ToResponse(assignment);
+    }
+
+    /// <summary>Setzt das reguläre Ende einer Gruppenzuordnung und erhält ihren Zeitraum für historische Auswertungen.</summary>
+    public async Task<GroupAssignmentResponse?> EndGroupAssignmentAsync(
+        Guid organizationId,
+        Guid actorId,
+        Guid groupId,
+        Guid assignmentId,
+        DateOnly? validUntil,
+        CancellationToken cancellationToken)
+    {
+        if (validUntil is null)
+            throw new ArgumentException("Bitte geben Sie ein Enddatum für die Gruppenzuordnung an.");
+        var assignment = await db.GroupAssignments.SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.GroupId == groupId &&
+            item.GroupAssignmentId == assignmentId,
+            cancellationToken);
+        if (assignment is null) return null;
+
+        if (await db.Groups.AnyAsync(item =>
+                item.OrganizationId == organizationId && item.GroupId == groupId &&
+                item.IsMainGroup,
+                cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Die Zugehörigkeit zum Hauptverein kann nur durch einen Austritt beendet werden.");
+        }
+        if (assignment.ValidFrom is { } start && validUntil.Value < start)
+            throw new ArgumentException("Das Ende der Gruppenzuordnung darf nicht vor dem Beginn liegen.");
+        if (assignment.ValidUntil is not null)
+            throw new InvalidOperationException("Die Gruppenzuordnung ist bereits beendet.");
+
+        assignment.ValidUntil = validUntil.Value;
+        if (assignment.MemberId is { } memberId)
+        {
+            await GroupContributionSync.EndForGroupAsync(
+                db, organizationId, memberId, groupId, validUntil.Value, removeFuture: false, cancellationToken);
+            var member = await db.Members.SingleOrDefaultAsync(item =>
+                item.OrganizationId == organizationId && item.MemberId == memberId,
+                cancellationToken);
+            if (member is not null)
+            {
+                var groupIds = JsonSerializer.Deserialize<Guid[]>(member.GroupIds) ?? [];
+                member.GroupIds = JsonSerializer.Serialize(groupIds.Where(id => id != groupId).ToArray());
+            }
+        }
+        AddAudit(organizationId, actorId, "GroupAssignment", assignment.GroupAssignmentId, "GroupAssignmentEnded");
         await db.SaveChangesAsync(cancellationToken);
         return ToResponse(assignment);
     }
@@ -1448,7 +1500,8 @@ public sealed partial class AdministrationService(
             linkedContributions?.Select(item => item.Name).ToArray(),
             group.ShowInAdmissionForm,
             group.SportDivisionCode,
-            group.IsMainGroup ? null : BlsvSportDivisions.Suggest(group.Name));
+            group.IsMainGroup ? null : BlsvSportDivisions.Suggest(group.Name),
+            group.IsClubAssociationRelevant);
 
     private static GroupAssignmentResponse ToResponse(GroupAssignment assignment, string? personName = null, string? personDetail = null) =>
         new(

@@ -106,6 +106,9 @@ public sealed class GroupRequest
 
     /// <summary>Setzt das BLSV-Spartenkennzeichen; ein leerer Text entfernt es, null lässt es unverändert.</summary>
     public string? SportDivisionCode { get; init; }
+
+    /// <summary>Legt fest, ob die Abteilung für die BLSV-Bestandserhebung gemeldet wird.</summary>
+    public bool? IsClubAssociationRelevant { get; init; }
 }
 
 public sealed record GroupResponse(
@@ -121,7 +124,8 @@ public sealed record GroupResponse(
     IReadOnlyList<string>? ContributionGroupNames = null,
     bool ShowInAdmissionForm = false,
     string? SportDivisionCode = null,
-    string? SuggestedSportDivisionCode = null);
+    string? SuggestedSportDivisionCode = null,
+    bool IsClubAssociationRelevant = true);
 
 public sealed record GroupAssignmentRequest(
     string PersonType,
@@ -129,6 +133,9 @@ public sealed record GroupAssignmentRequest(
     DateOnly? ValidFrom = null,
     DateOnly? ValidUntil = null,
     Guid? ContributionGroupId = null);
+/// <summary>Beendet eine Gruppenzuordnung regulär zum angegebenen Datum.</summary>
+public sealed record GroupAssignmentEndRequest(DateOnly? ValidUntil);
+
 /// <summary>Beschreibt eine Gruppenzuordnung einschließlich ihres optionalen Gültigkeitszeitraums.</summary>
 public sealed record GroupAssignmentResponse(Guid GroupAssignmentId, Guid GroupId, string PersonType, Guid PersonId, DateOnly? ValidFrom = null, DateOnly? ValidUntil = null, string? PersonName = null, string? PersonDetail = null);
 

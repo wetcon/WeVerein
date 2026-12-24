@@ -2,7 +2,7 @@
 
 ## Meta
 - **Stand:** 2026-12-24
-- **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
+- **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
 
 ## Worum geht es hier?
 WeVerein besteht aus zwei Bereichen. Die **Vereinsverwaltung** ist für Administrierende und Vereinsämter. Der **Mitgliederbereich** ist die persönliche App für Mitglieder. Beide Bereiche sind über den Kopf der Anmeldeseite erreichbar und trennen ihre Sitzungen voneinander.
@@ -18,13 +18,15 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 
 - **Dashboard:** Kennzahlen, aktuelle Änderungen, Handlungsbedarf wie offene Anträge sowie persönlich auswählbare Widgets.
 - **Mitglieder:** Mitglieder suchen, filtern, anlegen, bearbeiten, austreten lassen oder endgültig löschen. Im Profil stehen Stammdaten, Mitgliedschaften, Ehrungen, Finanzen und Zugang. Die Zahlungshistorie zeigt Beiträge, SEPA-Ereignisse und – mit Finanz- und Kurs-Leserecht – ausgeführte Kurs-Einzüge.
-- **BLSV-Bestandserhebung:** In der Mitgliederliste erstellt diese Aktion die Excel-Datei für verein360. Hinterlegen Sie vorher unter **Administration**, **Gruppen** je Sparte das Kürzel aus verein360. Der Dialog nennt Mitglieder, bei denen noch Angaben oder eine Gruppe mit Kürzel fehlen.
+- **BLSV-Bestandserhebung:** In der Mitgliederliste und unter **Verbände → BLSV → Export** erstellt diese Aktion die Excel-Datei für verein360. Hinterlegen Sie vorher unter **Administration**, **Gruppen** je Sparte das Kürzel aus verein360 und markieren Sie die Abteilungen, die für die Verbandsmeldung relevant sind, oder nutzen Sie **Verbände → BLSV → Zuordnen der Gruppen auf Basis der Liste**: Dort importieren Sie die BLSV-Zuordnungsliste als CSV, lassen aktive, relevante Gruppen automatisch abgleichen und ergänzen offene Gruppen manuell. Der Dialog nennt Mitglieder, bei denen noch Angaben oder eine Gruppe mit Kürzel fehlen.
+- **Mitgliederstatistiken:** Unter **Verbände → Mitgliederstatistiken** Statistikvorlagen mit Altersstufen, Altersberechnung und optionaler Geschlechteraufschlüsselung pflegen; Auswertungen für einen Stichtag und den Gesamtverein oder ausgewählte Gruppen erstellen, als Tabelle und Balkendiagramm ansehen, als CSV exportieren und bestätigt löschen. Gespeicherte Auswertungen bleiben unverändert. Reguläre Gruppenzugehörigkeiten werden in **Administration → Gruppen → Zuordnungen** mit „Beenden“ samt Zeitraum erhalten; „Zuordnung entfernen“ bleibt die ausdrückliche Korrektur einer irrtümlichen Erfassung.
 - **Online-Aufnahme:** Aufnahmeformular konfigurieren und veröffentlichen, Link und iframe-Einbettungscode kopieren, Aufnahmeanträge prüfen und als Mitglied übernehmen.
 - **Adressen und Kommunikation:** Kontakte pflegen, E-Mail-Vorlagen, Serien-E-Mails, automatisierte Geburtstags- und Jubiläumsnachrichten sowie Email Logs.
 - **Termine, Sitzungen und Aufgaben:** Termine mit Zu- und Absage, Einladungen mit Kalenderanhang, Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Anlagen, Aufgaben mit Zuständigkeit und Kommentaren, Videomeeting-Verweise und Email Logs.
 - **Kurse:** Kursprogramm mit Terminen, Preisen, Zusatzfragen, Kursleitung und Einbettungscode, Teilnehmerdatenbank, gebündelte Kursläufe mit SEPA-Datei sowie Email Logs.
 - **Mitglieder App:** Dateiverwaltung mit Gruppenfreigaben, Chat-Moderation und Abstimmungen.
 - **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
+- **Verbände:** BLSV-Bestandserhebung exportieren oder die BLSV-Zuordnungsliste importieren und Gruppen den Sparten zuordnen (benötigt Mitgliederlese-, Administrationslese- und für Schreibaktionen Administrationsschreibrecht).
 - **Buchhaltung und Finanzen:** Beitragslauf für SEPA-Lastschriften vorbereiten, exportieren, Einzug bestätigen und Rückgaben erfassen.
 - **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität.
 

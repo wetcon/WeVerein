@@ -456,6 +456,30 @@ public sealed class GroupsController(AdministrationService administration) : Con
         return await Assign(groupId, request, cancellationToken);
     }
 
+    /// <summary>Beendet eine Gruppenzuordnung regulär zum angegebenen Datum und erhält ihren Zeitraum.</summary>
+    [HttpPatch("{groupId:guid}/assignments/{assignmentId:guid}/end")]
+    [Authorize(Policy = "AdministrationWrite")]
+    public async Task<ActionResult<GroupAssignmentResponse>> EndAssignment(
+        Guid groupId, Guid assignmentId, GroupAssignmentEndRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            var ended = await administration.EndGroupAssignmentAsync(
+                organizationId, actorId, groupId, assignmentId, request.ValidUntil, cancellationToken);
+            return ended is null ? NotFound() : Ok(ended);
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(request), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = 409, Title = exception.Message });
+        }
+    }
+
     [HttpDelete("{groupId:guid}/assignments/{assignmentId:guid}")]
     [Authorize(Policy = "AdministrationWrite")]
     public async Task<IActionResult> RemoveAssignment(

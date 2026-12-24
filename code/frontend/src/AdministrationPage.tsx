@@ -69,6 +69,7 @@ type Group = {
   showInAdmissionForm: boolean
   sportDivisionCode: string | null
   suggestedSportDivisionCode: string | null
+  isClubAssociationRelevant: boolean
 }
 
 type ContributionGroupSummary = {
@@ -372,6 +373,7 @@ function AdministrationPage({
     parentGroupId: '',
     isActive: true,
     showInAdmissionForm: false,
+    isClubAssociationRelevant: true,
     sportDivisionCode: '',
     contributionGroupId: '',
     contributionGroupIds: [] as string[],
@@ -386,6 +388,8 @@ function AdministrationPage({
   const [memberOptions, setMemberOptions] = useState<Member[]>([])
   const [selectedPersonId, setSelectedPersonId] = useState('')
   const [assignmentValidFrom, setAssignmentValidFrom] = useState(localToday)
+  const [endingAssignment, setEndingAssignment] = useState<GroupAssignment | null>(null)
+  const [assignmentValidUntil, setAssignmentValidUntil] = useState(localToday)
   const [fieldDraft, setFieldDraft] = useState({
     entityType: 'Member',
     label: '',
@@ -805,6 +809,7 @@ function AdministrationPage({
       parentGroupId: group?.parentGroupId ?? '',
       isActive: group?.isActive ?? true,
       showInAdmissionForm: group?.showInAdmissionForm ?? false,
+      isClubAssociationRelevant: group?.isClubAssociationRelevant ?? true,
       sportDivisionCode: group?.sportDivisionCode ?? '',
       contributionGroupId: group?.contributionGroupId ?? '',
       contributionGroupIds: group?.contributionGroupIds ?? (group?.contributionGroupId ? [group.contributionGroupId] : []),
@@ -834,6 +839,7 @@ function AdministrationPage({
             clearParentGroup: !groupDraft.parentGroupId,
             isActive: groupDraft.isActive,
             showInAdmissionForm: groupDraft.showInAdmissionForm,
+            isClubAssociationRelevant: groupDraft.isClubAssociationRelevant,
             sportDivisionCode: groupDraft.sportDivisionCode,
             ...(editingGroupId ? { contributionGroupIds: groupDraft.contributionGroupIds } : {}),
           }
@@ -917,6 +923,27 @@ function AdministrationPage({
       await reloadAssignments(selectedGroupId)
     } catch (requestError) {
       showError(requestError, 'Die Person konnte der Gruppe nicht zugeordnet werden.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** Beendet eine Gruppenzuordnung regulär zum gewählten Datum und erhält den Zeitraum. */
+  async function endAssignment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!endingAssignment) return
+    setSaving(true)
+    setError('')
+    try {
+      await requestJson<void>(
+        `/api/groups/${endingAssignment.groupId}/assignments/${endingAssignment.groupAssignmentId}/end`,
+        { ...jsonBody({ validUntil: assignmentValidUntil }), method: 'PATCH' },
+      )
+      setNotice('Die Gruppenzuordnung wurde beendet.')
+      setEndingAssignment(null)
+      await reloadAssignments(endingAssignment.groupId)
+    } catch (requestError) {
+      showError(requestError, 'Die Gruppenzuordnung konnte nicht beendet werden.')
     } finally {
       setSaving(false)
     }
@@ -1310,6 +1337,7 @@ function AdministrationPage({
                     {!editingGroup?.isMainGroup && <>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.isActive} onChange={(event) => setGroupDraft({ ...groupDraft, isActive: event.target.checked })} />Gruppe ist aktiv</label>
                       <label className="dt-check"><input type="checkbox" checked={groupDraft.showInAdmissionForm} onChange={(event) => setGroupDraft({ ...groupDraft, showInAdmissionForm: event.target.checked })} />Im Aufnahmeformular anbieten</label>
+                      <label className="dt-check"><input type="checkbox" checked={groupDraft.isClubAssociationRelevant} onChange={(event) => setGroupDraft({ ...groupDraft, isClubAssociationRelevant: event.target.checked })} />Relevant für Verbandsmeldung</label>
                     </>}
                     <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>{editingGroup?.isMainGroup ? 'Beitragsgruppe speichern' : editingGroupId ? 'Gruppe speichern' : 'Gruppe anlegen'}</button>{editingGroupId && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit()}>Abbrechen</button>}</div>
                   </form>
@@ -1318,10 +1346,10 @@ function AdministrationPage({
               })()}
               <section className="dt-tablecard">
                 <div className="dt-tablecard__head"><span>Gruppen</span><span>{groups.length} Gruppen</span></div>
-                <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
-                  {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
+                <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>Verbandsmeldung</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
+                  {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.isMainGroup ? 'Nein' : group.isClubAssociationRelevant ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
                     {canWrite && <td className="admin-actions">{group.isMainGroup ? <><span className="dt-muted">Folgt der Mitgliedschaft</span>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Beitragsgruppe festlegen</button></> : <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button><button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button></>}</td>}</tr>)}
-                  {groups.length === 0 && <tr><td colSpan={canWrite ? 9 : 8}>Keine Gruppen angelegt.</td></tr>}
+                  {groups.length === 0 && <tr><td colSpan={canWrite ? 10 : 9}>Keine Gruppen angelegt.</td></tr>}
                 </tbody></table></div>
               </section>
               {selectedGroupId && (() => {
@@ -1361,7 +1389,7 @@ function AdministrationPage({
                       const detail = assignment.personDetail
                       return <tr key={assignment.groupAssignmentId}><td>{assignment.personType === 'Member' ? 'Mitglied' : 'Administrierende'}</td><td>{assignment.personType === 'Member' && canReadMembers
                         ? <button className="member-link" type="button" onClick={() => onOpenMember(assignment.personId)}>{name}</button>
-                        : <span>{name}</span>}{detail && <span className="dt-muted"> · {detail}</span>}{assignment.validFrom && ` · gültig ab ${assignment.validFrom}`}{assignment.validUntil && ` bis ${assignment.validUntil}`}</td>{canWrite && <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => void removeAssignment(assignment)}>Zuordnung entfernen</button></td>}</tr>
+                        : <span>{name}</span>}{detail && <span className="dt-muted"> · {detail}</span>}{assignment.validFrom && ` · gültig ab ${assignment.validFrom}`}{assignment.validUntil && ` bis ${assignment.validUntil}`}</td>{canWrite && !isMainGroup && <td className="admin-actions">{!assignment.validUntil && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setAssignmentValidUntil(localToday()); setEndingAssignment(assignment) }}>Beenden</button>}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => void removeAssignment(assignment)}>Zuordnung entfernen</button></td>}{canWrite && isMainGroup && <td className="dt-muted">Folgt der Mitgliedschaft</td>}</tr>
                     })}
                     {groupAssignments.length === 0 && <tr><td colSpan={canWrite ? 3 : 2}>Keine Zuordnungen vorhanden.</td></tr>}
                   </tbody></table></div>
@@ -1453,6 +1481,24 @@ function AdministrationPage({
             <header className="dt-modal__head"><h2 id="revoke-invitation-title">Einladung zurückziehen</h2><button className="dt-modal__close" type="button" aria-label="Schließen" onClick={() => setRevokeInvitation(null)}>Schließen</button></header>
             <div className="dt-modal__body"><p>Die Einladung an {revokeInvitation.email} wird ungültig.</p></div>
             <footer className="dt-modal__foot"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => setRevokeInvitation(null)}>Abbrechen</button><button className="dt-btn dt-btn--danger" type="button" disabled={saving} onClick={() => void confirmInvitationRevocation()}>Einladung zurückziehen</button></footer>
+          </section>
+        </div>
+      )}
+
+      {endingAssignment && (
+        <div className="dt-backdrop" onClick={() => setEndingAssignment(null)}>
+          <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="end-assignment-title" onClick={(event) => event.stopPropagation()}>
+            <header className="dt-modal__head"><h2 id="end-assignment-title">Gruppenzuordnung beenden</h2><button className="dt-modal__close" type="button" aria-label="Schließen" onClick={() => setEndingAssignment(null)}>Schließen</button></header>
+            <form onSubmit={(event) => void endAssignment(event)}>
+              <div className="dt-modal__body">
+                <p>Die Zuordnung bleibt mit ihrem Zeitraum für historische Auswertungen erhalten und endet am gewählten Datum.</p>
+                <label className="dt-field"><span className="dt-field__label">Enddatum</span>
+                  <input className="dt-input" type="date" required value={assignmentValidUntil} onChange={(event) => setAssignmentValidUntil(event.target.value)} />
+                </label>
+                {error && <p className="dt-error" role="alert">{error}</p>}
+              </div>
+              <footer className="dt-modal__foot"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => setEndingAssignment(null)}>Abbrechen</button><button className="dt-btn dt-btn--primary" type="submit" disabled={saving || !assignmentValidUntil}>Zuordnung beenden</button></footer>
+            </form>
           </section>
         </div>
       )}

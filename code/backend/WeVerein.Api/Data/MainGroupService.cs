@@ -40,7 +40,8 @@ public static class MainGroupService
             Name = MainGroupName,
             Description = "Vereinsmitgliedschaft; die Zugehörigkeit folgt dem Eintritts- und Austrittsdatum.",
             IsActive = true,
-            IsMainGroup = true
+            IsMainGroup = true,
+            IsClubAssociationRelevant = false
         };
         db.Groups.Add(group);
         return group;

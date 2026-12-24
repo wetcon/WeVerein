@@ -86,6 +86,24 @@ public sealed class BlsvExportTests
         Assert.IsType<FileContentResult>(await fixture.Controller.Export(default));
     }
 
+    /// <summary>Ignoriert nicht als verbandsmeldungsrelevant markierte Gruppen bei Kennzeichen und Warnungen.</summary>
+    [Fact]
+    public async Task ExportIgnoresNonRelevantGroups()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var member = fixture.AddMember("Mia", "Beispiel", "w");
+        fixture.Assign(member, fixture.AddGroup("Fußball", "09"));
+        var ignored = fixture.AddGroup("Vorstandschaft", null);
+        ignored.IsClubAssociationRelevant = false;
+        fixture.Assign(member, ignored);
+        await fixture.Db.SaveChangesAsync();
+        var preview = await fixture.Service.PreviewAsync(fixture.OrganizationId, default);
+        Assert.Empty(preview.GroupsWithoutCode);
+        Assert.Empty(preview.Issues);
+        var file = Assert.IsType<FileContentResult>(await fixture.Controller.Export(default));
+        Assert.Equal(["|Beispiel|Mia||w|03.03.1945|09"], ReadRows(file.FileContents).Skip(1).ToArray());
+    }
+
     /// <summary>Benennt fehlende Pflichtangaben und lehnt eine Meldung ohne Mitglieder ab.</summary>
     [Fact]
     public async Task ExportReportsMissingMandatoryFields()

@@ -4,6 +4,8 @@ import './App.css'
 import AdministrationPage from './AdministrationPage'
 import AppVersion from './AppVersion'
 import type { AdministrationSection } from './AdministrationNavigation'
+import BlsvAssignmentPage from './BlsvAssignmentPage'
+import MemberStatisticsPage from './MemberStatisticsPage'
 import MembersPage from './MembersPage'
 import ContactsPage from './ContactsPage'
 import EmailCommunicationPage from './EmailCommunicationPage'
@@ -43,7 +45,7 @@ type View =
   | { kind: 'signedOut' }
   | { kind: 'signedIn'; session: Session }
   | { kind: 'error' }
-type ActivePage = 'dashboard' | 'members' | 'administration' | 'contacts' | 'communications' | 'events' | 'eventEmailLogs' | 'meetings' | 'polls' | 'videoMeetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'contributions' | 'contributionRuns' | 'groups' | 'courses'
+type ActivePage = 'dashboard' | 'members' | 'administration' | 'contacts' | 'communications' | 'events' | 'eventEmailLogs' | 'meetings' | 'polls' | 'videoMeetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'contributions' | 'contributionRuns' | 'groups' | 'courses' | 'associations' | 'statistics'
 
 /** Ermittelt die aktuelle Hauptseite aus dem Bereichsparameter der URL. */
 function pageFromLocation(): ActivePage {
@@ -64,6 +66,8 @@ function pageFromLocation(): ActivePage {
           : target === 'beitraege' || target === 'contributions' ? 'contributions'
             : target === 'sepa-laeufe' || target === 'contribution-runs' ? 'contributionRuns'
               : target === 'kurse' || target === 'courses' ? 'courses'
+              : target === 'verbaende' || target === 'associations' ? 'associations'
+              : target === 'mitgliederstatistiken' || target === 'statistics' ? 'statistics'
               : target === 'gruppen' || target === 'groups' ? 'groups' : 'dashboard'
 }
 
@@ -395,7 +399,7 @@ function AdministrationApp() {
     if (options?.integrationSection) setIntegrationSection(options.integrationSection)
     const url = new URL(window.location.href)
     if (page === 'dashboard') url.searchParams.delete('bereich')
-    else url.searchParams.set('bereich', page === 'members' ? 'mitglieder' : page === 'contacts' ? 'adressen' : page === 'communications' ? 'kommunikation' : page === 'events' ? 'termine' : page === 'eventEmailLogs' ? 'termin-email-logs' : page === 'meetings' ? 'sitzungen' : page === 'polls' ? 'abstimmungen' : page === 'videoMeetings' ? 'videomeeting' : page === 'chat' ? 'chat' : page === 'tasks' ? 'aufgaben' : page === 'files' ? 'dateien' : page === 'integrations' ? 'online-aufnahme' : page === 'contributions' ? 'beitraege' : page === 'contributionRuns' ? 'sepa-laeufe' : page === 'groups' ? 'gruppen' : 'administration')
+    else url.searchParams.set('bereich', page === 'members' ? 'mitglieder' : page === 'contacts' ? 'adressen' : page === 'communications' ? 'kommunikation' : page === 'events' ? 'termine' : page === 'eventEmailLogs' ? 'termin-email-logs' : page === 'meetings' ? 'sitzungen' : page === 'polls' ? 'abstimmungen' : page === 'videoMeetings' ? 'videomeeting' : page === 'chat' ? 'chat' : page === 'tasks' ? 'aufgaben' : page === 'files' ? 'dateien' : page === 'integrations' ? 'online-aufnahme' : page === 'contributions' ? 'beitraege' : page === 'contributionRuns' ? 'sepa-laeufe' : page === 'groups' ? 'gruppen' : page === 'associations' ? 'verbaende' : page === 'statistics' ? 'mitgliederstatistiken' : 'administration')
     if (page === 'communications') url.searchParams.set('abschnitt', options?.communicationSection ?? communicationSection)
     else if (page === 'integrations') url.searchParams.set('abschnitt', options?.integrationSection ?? integrationSection)
     else url.searchParams.delete('abschnitt')
@@ -459,6 +463,48 @@ function AdministrationApp() {
       permissions={view.session.permissions}
       busy={busy}
       onLogout={() => void logout()}
+    />
+  }
+
+  if (activePage === 'associations' && canReadMembers && canReadAdministration) {
+    return <BlsvAssignmentPage
+      email={view.session.email}
+      organizationName={view.session.organizationName}
+      organizationLogoUrl={view.session.organizationLogoUrl}
+      organizationLogoError={view.session.organizationLogoError}
+      permissions={view.session.permissions}
+      busy={busy}
+      onLogout={() => void logout()}
+      onNavigateMembers={() => navigate('members')}
+      onNavigateContacts={() => navigate('contacts')}
+      onNavigateCommunication={(section) => navigate('communications', { communicationSection: section })}
+      onNavigateEvents={() => navigate('events')}
+      onNavigateMeetings={() => navigate('meetings')}
+      onNavigateContributions={() => navigate('contributions')}
+      onNavigateContributionRuns={() => navigate('contributionRuns')}
+      onNavigateGroups={() => navigate('groups')}
+      onNavigateAdministration={(section) => navigate('administration', { section })}
+    />
+  }
+
+  if (activePage === 'statistics' && canReadMembers) {
+    return <MemberStatisticsPage
+      email={view.session.email}
+      organizationName={view.session.organizationName}
+      organizationLogoUrl={view.session.organizationLogoUrl}
+      organizationLogoError={view.session.organizationLogoError}
+      permissions={view.session.permissions}
+      busy={busy}
+      onLogout={() => void logout()}
+      onNavigateMembers={() => navigate('members')}
+      onNavigateContacts={() => navigate('contacts')}
+      onNavigateCommunication={(section) => navigate('communications', { communicationSection: section })}
+      onNavigateEvents={() => navigate('events')}
+      onNavigateMeetings={() => navigate('meetings')}
+      onNavigateContributions={() => navigate('contributions')}
+      onNavigateContributionRuns={() => navigate('contributionRuns')}
+      onNavigateGroups={() => navigate('groups')}
+      onNavigateAdministration={(section) => navigate('administration', { section })}
     />
   }
 

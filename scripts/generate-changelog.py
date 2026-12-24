@@ -129,8 +129,7 @@ def main():
         all_entries.extend(entries)
 
     if not all_entries:
-        print('Keine Einträge in den PR-Zusammenfassungen gefunden', file=sys.stderr)
-        sys.exit(1)
+        print('::warning::Keine Einträge in den PR-Zusammenfassungen gefunden – erzeuge leeren Abschnitt', file=sys.stderr)
 
     # Generate new version section
     new_section = generate_version_section(version, all_entries)

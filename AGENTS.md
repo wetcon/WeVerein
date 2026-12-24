@@ -5,10 +5,10 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
 - Jede Klasse und jede Methode erhält unabhängig von ihrer Sichtbarkeit eine kurze Beschreibung ihrer Aufgabe und Funktion. Die Beschreibung soll informativ sein und nicht nur den Namen wiederholen.
 - In C# XML-Dokumentationskommentare mit `/// <summary>...</summary>` verwenden; in TypeScript JSDoc-Kommentare mit `/** ... */` verwenden.
 
-# Commits und Änderungsprotokoll
-- Jede Commit-Nachricht beginnt mit einem Präfix, damit `git-cliff` sie im [CHANGELOG.md](CHANGELOG.md) richtig gruppiert:
+# Pull Requests und Änderungsprotokoll
+- Jeder Pull Request enthält im PR-Text eine **Zusammenfassung** mit den enthaltenen Änderungen. Jede Zeile beginnt mit einem Bindestrich, einem Marker und Doppelpunkt:
 
-  | Präfix | Gruppe im Änderungsprotokoll |
+  | Marker | Gruppe im Änderungsprotokoll |
   |---|---|
   | `feat:` | Neue Funktionen |
   | `fix:` | Fehlerbehebungen |
@@ -18,12 +18,20 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
   | `test:` | Tests |
   | `ci:`, `build:`, `chore:` | Wartung |
 
-  Commits ohne Präfix landen unter „Sonstiges“ und gehen nicht verloren. `Merge`-Commits und `docs(changelog):` werden ausgeblendet.
-- Die Betreffzeile beschreibt die Änderung in einem Satz aus Anwendersicht, zum Beispiel `feat: Mitglieder nach fehlender Bankverbindung filtern`. Sie erscheint unverändert im Änderungsprotokoll.
+  Beispiel:
+  ```markdown
+  ## Zusammenfassung
+
+  - feat: Mitglieder nach fehlender Bankverbindung filtern
+  - fix: Fehler beim Speichern der Filter korrigieren
+  - docs: Mitgliederfilter im Benutzerhandbuch ergänzen
+  ```
+
+- Die Vorlage in [PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) wird automatisch eingefügt.
 - Änderungen an `main` erfolgen über Pull Requests. Vor dem Merge müssen Backend, Frontend und UI-Tests auf dem aktuellen Stand erfolgreich sein und alle Diskussionen geklärt sein.
-- `CHANGELOG.md` wird **nicht von Hand bearbeitet**. Der [Versionsworkflow](.github/workflows/version.yml) schlägt die nächste Patchversion und das mit `git-cliff` erzeugte Protokoll in einem gemeinsamen Pull Request vor. Den Branch `automation/version` ausschließlich dem Workflow überlassen.
-- Die Regeln dazu stehen in [cliff.toml](cliff.toml). Neue Gruppen oder Ausblendungen werden dort gepflegt, nicht im Workflow.
-- Eine Version entsteht durch einen Tag `v<Anwendungsversion>` auf dem Stand von `AppVersionInfo.Version` in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs). Commits danach erscheinen unter „Unveröffentlicht“, bis der nächste Tag gesetzt ist.
+- `CHANGELOG.md` wird **nicht von Hand bearbeitet**. Der [Versionsworkflow](.github/workflows/version.yml) schlägt die nächste Patchversion und das aus den PR-Zusammenfassungen erzeugte Protokoll in einem gemeinsamen Pull Request vor. Den Branch `automation/version` ausschließlich dem Workflow überlassen.
+- Die Marker und Gruppen werden im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py) gepflegt.
+- Eine Version entsteht durch einen Tag `v<Anwendungsversion>` auf dem Stand von `AppVersionInfo.Version` in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs). PRs nach dem letzten Tag erscheinen unter „Unveröffentlicht“, bis der nächste Tag gesetzt ist.
 
 # Zeichensatz
 - Alle Dateien werden als **UTF-8 ohne BOM** gespeichert: Quellcode, Konfiguration, Specs, Ideen, Dokumentation, Testdaten und Commits.

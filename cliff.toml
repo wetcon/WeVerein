@@ -1,12 +1,13 @@
-# Konfiguration für git-cliff.
-# Der Workflow .github/workflows/version.yml erstellt CHANGELOG.md für den Versions-PR.
+# Konfiguration für git-cliff (derzeit nicht aktiv).
+# Das Änderungsprotokoll wird aus PR-Zusammenfassungen erzeugt (scripts/generate-changelog.py).
+# Diese Datei bleibt für eine mögliche spätere Verwendung erhalten.
 
 [changelog]
 header = """
 # Änderungsprotokoll
 
 Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
-Diese Datei wird durch `git-cliff` aus den Commits auf `main` erzeugt und darf
+Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
 """

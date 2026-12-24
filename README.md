@@ -194,7 +194,7 @@ Ausführliche Hinweise zu Konfiguration, Datenbanksicherung und Tests stehen in 
 | `docker-compose.yml` | Lokaler Docker-Start des Backends |
 | `docker-compose.tests.yml` | Separater Stack für UI-Tests |
 | `CHANGELOG.md` | Automatisch erzeugtes Änderungsprotokoll |
-| `cliff.toml` | Regeln, nach denen `CHANGELOG.md` aus den Commits entsteht |
+| `cliff.toml` | Regeln für `git-cliff` (derzeit nicht aktiv; CHANGELOG.md wird aus PR-Zusammenfassungen erzeugt) |
 
 ## Lizenz
 
@@ -206,11 +206,11 @@ Die Software wird als Quellcode auf GitHub bereitgestellt. wetcon IT Solutions s
 
 Änderungen an `main` erfordern einen aktuellen Pull Request mit erfolgreichen Prüfungen **Backend-Tests**, **Frontend prüfen** und **UI-Tests**. Vor dem Merge alle Diskussionen abschließen. Ein zusätzliches Review ist freiwillig.
 
-Der [Versionsworkflow](.github/workflows/version.yml) erstellt nach Änderungen auf `main` einen gemeinsamen Pull Request für die nächste Patchversion und das mit `git-cliff` erzeugte [Änderungsprotokoll](CHANGELOG.md). Solange der PR offen ist, aktualisieren weitere Änderungen denselben Vorschlag. Der Workflow startet die Tests für den reservierten Branch `automation/version` ausdrücklich. Nach bestandenen Prüfungen den PR manuell zusammenführen. Änderungen ausschließlich an `AssemblyInfo.cs` und `CHANGELOG.md` lösen keinen neuen Vorschlag aus. Die Datei `CHANGELOG.md` wird nicht von Hand bearbeitet.
+Der [Versionsworkflow](.github/workflows/version.yml) erstellt nach Änderungen auf `main` einen gemeinsamen Pull Request für die nächste Patchversion und das aus den PR-Zusammenfassungen erzeugte [Änderungsprotokoll](CHANGELOG.md). Solange der PR offen ist, aktualisieren weitere Änderungen denselben Vorschlag. Der Workflow startet die Tests für den reservierten Branch `automation/version` ausdrücklich. Nach bestandenen Prüfungen den PR manuell zusammenführen. Änderungen ausschließlich an `AssemblyInfo.cs` und `CHANGELOG.md` lösen keinen neuen Vorschlag aus. Die Datei `CHANGELOG.md` wird nicht von Hand bearbeitet.
 
-- Gruppiert wird nach dem Präfix der Commit-Betreffzeile (`feat`, `fix`, `docs`, `refactor`, …); Commits ohne Präfix erscheinen unter „Sonstiges“. Die Präfixe sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung und alle Ausblendungen in [cliff.toml](cliff.toml).
-- Jeder Tag `v<Version>` schließt einen Abschnitt ab. Commits seit dem letzten Tag stehen unter „Unveröffentlicht“. Die Anwendungsversion steht in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs); der Tag muss dazu passen.
-- Lokal erzeugen, ohne GitHub: `docker run --rm -v "${PWD}:/repo" -w /repo orhunp/git-cliff:latest --output /repo/CHANGELOG.md`
+- Gruppiert wird nach den Markern in der PR-Zusammenfassung (`feat:`, `fix:`, `docs:`, `refactor:`, …). Die Marker sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py).
+- Jeder Tag `v<Version>` schließt einen Abschnitt ab. PRs seit dem letzten Tag stehen unter „Unveröffentlicht“. Die Anwendungsversion steht in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs); der Tag muss dazu passen.
+- Lokal erzeugen: `python3 scripts/generate-changelog.py <version> CHANGELOG.md < prs.json`
 
 ## Prüfungen
 

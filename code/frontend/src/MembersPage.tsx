@@ -1223,7 +1223,7 @@ function MembersPage({
                                 {contributionGroups.filter((group) => group.scope === 'Group').map((group) => <option key={group.contributionGroupId} value={group.contributionGroupId}>{group.name}</option>)}
                               </select>
                             </label>
-                            <button className="dt-btn dt-btn--secondary" type="submit" disabled={saving || !groupToAssign || !groupValidFrom}>Gruppe zuordnen</button>
+                            <button className="dt-btn dt-btn--primary" type="submit" disabled={saving || !groupToAssign || !groupValidFrom}>Gruppe zuordnen</button>
                           </form>}
                           <h3>Mitgliedschaftshistorie</h3>
                           {profile.memberships.length === 0

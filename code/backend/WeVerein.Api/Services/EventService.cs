@@ -53,12 +53,12 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     public async Task<EventResponse> CreateEventAsync(
         Guid organizationId, Guid actorId, EventRequest request, CancellationToken cancellationToken)
     {
-        var (title, description, startsAt, endsAt, visibility, targetGroups, capacity) =
+        var (title, description, startsAt, endsAt, visibility, targetGroups, capacity, locationId, locationText) =
             await NormalizeAndValidateAsync(organizationId, request, cancellationToken);
         var item = new Event
         {
             EventId = Guid.NewGuid(), OrganizationId = organizationId, Title = title, Description = description,
-            StartsAt = startsAt, EndsAt = endsAt, LocationId = request.LocationId, Visibility = visibility,
+            StartsAt = startsAt, EndsAt = endsAt, LocationId = locationId, LocationText = locationText, Visibility = visibility,
             TargetGroupIds = JsonSerializer.Serialize(targetGroups), Capacity = capacity, OrganizerId = actorId
         };
         db.Events.Add(item);
@@ -77,14 +77,15 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         var item = await db.Events.Include(entry => entry.Location)
             .SingleOrDefaultAsync(entry => entry.OrganizationId == organizationId && entry.EventId == eventId, cancellationToken);
         if (item is null) return null;
-        var (title, description, startsAt, endsAt, visibility, targetGroups, capacity) =
+        var (title, description, startsAt, endsAt, visibility, targetGroups, capacity, locationId, locationText) =
             await NormalizeAndValidateAsync(organizationId, request, cancellationToken);
         var changed = new List<string>();
         if (item.Title != title) { item.Title = title; changed.Add("Title"); }
         if (item.Description != description) { item.Description = description; changed.Add("Description"); }
         if (item.StartsAt != startsAt) { item.StartsAt = startsAt; changed.Add("StartsAt"); }
         if (item.EndsAt != endsAt) { item.EndsAt = endsAt; changed.Add("EndsAt"); }
-        if (item.LocationId != request.LocationId) { item.LocationId = request.LocationId; changed.Add("LocationId"); }
+        if (item.LocationId != locationId) { item.LocationId = locationId; changed.Add("LocationId"); }
+        if (item.LocationText != locationText) { item.LocationText = locationText; changed.Add("LocationName"); }
         if (item.Visibility != visibility) { item.Visibility = visibility; changed.Add("Visibility"); }
         var serializedGroups = JsonSerializer.Serialize(targetGroups);
         if (item.TargetGroupIds != serializedGroups) { item.TargetGroupIds = serializedGroups; changed.Add("TargetGroupIds"); }
@@ -252,7 +253,8 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
 
     /// <summary>Normalisiert einen Termin und prüft Sichtbarkeitsgruppen sowie Ort.</summary>
     private async Task<(string Title, string? Description, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
-        string Visibility, IReadOnlyList<Guid> TargetGroupIds, int? Capacity)> NormalizeAndValidateAsync(
+        string Visibility, IReadOnlyList<Guid> TargetGroupIds, int? Capacity, Guid? LocationId, string? LocationText)>
+        NormalizeAndValidateAsync(
         Guid organizationId, EventRequest request, CancellationToken cancellationToken)
     {
         var title = request.Title?.Trim() ?? "";
@@ -267,9 +269,8 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         if (visibility is not ("Public" or "Internal" or "Group"))
             throw new ArgumentException("Visibility must be Public, Internal or Group.");
         if (request.Capacity is <= 0) throw new ArgumentException("Capacity must be positive.");
-        if (request.LocationId is { } locationId &&
-            !await db.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == locationId, cancellationToken))
-            throw new ArgumentException("The selected location is not available in this organization.");
+        var (locationId, locationText) = await ResolveLocationAsync(
+            organizationId, request.LocationId, request.LocationName, cancellationToken);
         var targetGroupIds = visibility == "Group"
             ? (request.TargetGroupIds ?? []).Where(id => id != Guid.Empty).Distinct().ToArray()
             : [];
@@ -280,7 +281,32 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
                 !group.IsDeleted && targetGroupIds.Contains(group.GroupId), cancellationToken);
             if (validCount != targetGroupIds.Length) throw new ArgumentException("One or more target groups are not available in this organization.");
         }
-        return (title, description, startsAt, endsAt, visibility, targetGroupIds, request.Capacity);
+        return (title, description, startsAt, endsAt, visibility, targetGroupIds, request.Capacity, locationId, locationText);
+    }
+
+    /// <summary>Löst einen eingegebenen Ortsnamen gegen die zentralen Orte der Organisation auf oder speichert ihn als abweichenden Text.</summary>
+    private async Task<(Guid? LocationId, string? LocationText)> ResolveLocationAsync(
+        Guid organizationId, Guid? locationId, string? locationName, CancellationToken cancellationToken)
+    {
+        if (locationName is not null)
+        {
+            var text = locationName.Trim();
+            if (text.Length > 200) throw new ArgumentException("LocationName cannot exceed 200 characters.");
+            if (text.Length == 0) return (null, null);
+            var normalized = text.ToLower();
+            var match = await db.Locations.AsNoTracking().Where(item =>
+                    item.OrganizationId == organizationId && item.Name.ToLower() == normalized)
+                .OrderBy(item => item.LocationId)
+                .Select(item => new { item.LocationId, item.Name }).FirstOrDefaultAsync(cancellationToken);
+            return match is null ? (null, text) : (match.LocationId, null);
+        }
+        if (locationId is { } id)
+        {
+            if (!await db.Locations.AnyAsync(item => item.OrganizationId == organizationId && item.LocationId == id, cancellationToken))
+                throw new ArgumentException("The selected location is not available in this organization.");
+            return (id, null);
+        }
+        return (null, null);
     }
 
     /// <summary>Lädt bestätigte und abgesagte Teilnahmeanzahlen je Termin.</summary>
@@ -326,7 +352,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
                 ? row.course.Title
                 : $"{row.course.Title} – {row.session.Title.Trim()}";
             return new MemberEventResponse(row.session.CourseSessionId, title, row.course.Description,
-                row.session.StartsAt, row.session.EndsAt, location?.Name, location?.Address,
+                row.session.StartsAt, row.session.EndsAt, location?.Name ?? row.course.LocationText, location?.Address,
                 null, 0, 0, "Internal", "Confirmed", "Course");
         }).ToList();
     }
@@ -393,7 +419,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     {
         var count = counts.GetValueOrDefault(item.EventId);
         return new EventResponse(item.EventId, item.Title, item.StartsAt, item.EndsAt, item.Description,
-            item.LocationId, item.Location?.Name, item.Visibility, ReadGroupIds(item.TargetGroupIds),
+            item.LocationId, item.Location?.Name ?? item.LocationText, item.Visibility, ReadGroupIds(item.TargetGroupIds),
             item.Capacity, item.OrganizerId, count.Confirmed, count.Declined);
     }
 
@@ -403,7 +429,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     {
         var count = counts.GetValueOrDefault(item.EventId);
         return new MemberEventResponse(item.EventId, item.Title, item.Description, item.StartsAt, item.EndsAt,
-            item.Location?.Name, item.Location?.Address, item.Capacity, count.Confirmed, count.Declined,
+            item.Location?.Name ?? item.LocationText, item.Location?.Address, item.Capacity, count.Confirmed, count.Declined,
             item.Visibility, ownStatus, "Event");
     }
 

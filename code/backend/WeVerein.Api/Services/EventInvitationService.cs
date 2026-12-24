@@ -206,12 +206,11 @@ public sealed class EventInvitationService(
         builder.Append($"SUMMARY:{EscapeCalendar(eventItem.Title)}\r\n");
         if (!string.IsNullOrWhiteSpace(eventItem.Description))
             builder.Append($"DESCRIPTION:{EscapeCalendar(eventItem.Description)}\r\n");
-        if (eventItem.Location is not null)
-        {
-            var location = string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
-                .Where(part => !string.IsNullOrWhiteSpace(part)));
-            if (location.Length > 0) builder.Append($"LOCATION:{EscapeCalendar(location)}\r\n");
-        }
+        var location = eventItem.Location is not null
+            ? string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
+                .Where(part => !string.IsNullOrWhiteSpace(part)))
+            : eventItem.LocationText;
+        if (!string.IsNullOrWhiteSpace(location)) builder.Append($"LOCATION:{EscapeCalendar(location)}\r\n");
         builder.Append("STATUS:CONFIRMED\r\n");
         builder.Append("END:VEVENT\r\n");
         builder.Append("END:VCALENDAR\r\n");
@@ -223,10 +222,11 @@ public sealed class EventInvitationService(
     {
         var startsAt = FormatLocal(eventItem.StartsAt, timeZoneId);
         var endsAt = FormatLocal(eventItem.EndsAt, timeZoneId);
-        var location = eventItem.Location is null
-            ? "Kein Ort angegeben"
-            : string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
-                .Where(part => !string.IsNullOrWhiteSpace(part)));
+        var locationText = eventItem.Location is not null
+            ? string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
+                .Where(part => !string.IsNullOrWhiteSpace(part)))
+            : eventItem.LocationText;
+        var location = string.IsNullOrWhiteSpace(locationText) ? "Kein Ort angegeben" : locationText;
         return $"Sie sind eingeladen: {eventItem.Title}\r\n\r\n" +
             $"Beginn: {startsAt}\r\nEnde: {endsAt}\r\nOrt: {location}\r\n\r\n" +
             $"Im Mitgliederbereich können Sie zu- oder absagen:\r\n{link}\r\n\r\n" +

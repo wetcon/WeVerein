@@ -50,6 +50,11 @@ public sealed class CourseTests
         Assert.Contains(leaderId, course.LeaderAdministratorIds);
         Assert.Single(course.FormFields);
         Assert.Equal("T-Shirt", course.FormFields[0].Label);
+        var overrideCourse = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start.AddDays(2), null, title: "Kurs Freiluft", locationName: "Sportplatz Nord"),
+            CancellationToken.None);
+        Assert.Null(overrideCourse.LocationId);
+        Assert.Equal("Sportplatz Nord", overrideCourse.LocationName);
 
         var published = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId,
             new CourseRequest { IsPublished = true }, CancellationToken.None);
@@ -62,7 +67,7 @@ public sealed class CourseTests
         var otherCourses = await service.ListCoursesAsync(organizationId, otherLeaderId, CancellationToken.None);
         Assert.Equal(second.CourseId, Assert.Single(otherCourses).CourseId);
         var actorCourses = await service.ListCoursesAsync(organizationId, actorId, CancellationToken.None);
-        Assert.Equal(2, actorCourses.Count);
+        Assert.Equal(3, actorCourses.Count);
         Assert.True(await service.HasCourseAccessAsync(organizationId, leaderId, CancellationToken.None));
         Assert.False(await service.HasCourseAccessAsync(organizationId, Guid.NewGuid(), CancellationToken.None));
 
@@ -629,13 +634,15 @@ public sealed class CourseTests
     private static CourseRequest ValidCourseRequest(
         DateTimeOffset start, Guid? leaderId, string title = "Kurs Programm", bool isPublished = false,
         int minParticipants = 1, int maxParticipants = 5, decimal cancellationFee = 10m, string? category = null,
-        IReadOnlyList<CourseSessionRequest>? sessions = null, Guid? locationId = null, bool requiresProof = true) =>
+        IReadOnlyList<CourseSessionRequest>? sessions = null, Guid? locationId = null, bool requiresProof = true,
+        string? locationName = null) =>
         new()
         {
             Title = title,
             Description = "Beschreibung",
             Category = category ?? "Allgemein",
             LocationId = locationId,
+            LocationName = locationName,
             MemberPrice = 60m,
             ExternalPrice = 80m,
             Currency = "EUR",

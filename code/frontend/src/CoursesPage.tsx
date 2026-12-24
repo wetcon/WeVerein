@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import EmailLogsPanel from './EmailLogsPanel'
+import LocationInput from './LocationInput'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 import type { CoursesSection } from './CoursesNavigation'
@@ -17,7 +18,7 @@ type Course = {
   confirmedCount: number; waitlistCount: number; createdAt: string; updatedAt: string
 }
 type Leader = { administratorId: string; name: string; email: string }
-type LocationItem = { locationId: string; name: string }
+type LocationItem = { locationId: string; name: string; isActive: boolean }
 type Enrollment = {
   courseEnrollmentId: string; courseId: string; courseTitle: string; memberId: string | null
   participantId: string | null; participantName: string; companyName: string | null; email: string | null
@@ -49,7 +50,7 @@ type CoursePaymentRunSummary = {
   itemCount: number; includedCount: number; skippedCount: number; totalAmount: number; paymentFileId: string | null; fileName: string | null
 }
 type CourseDraft = {
-  courseId?: string; title: string; description: string; category: string; locationId: string
+  courseId?: string; title: string; description: string; category: string; locationName: string
   memberPrice: string; externalPrice: string; currency: string; minParticipants: string; maxParticipants: string
   registrationDeadline: string; cancellationFee: string; requiresParticipationProof: boolean; isPublished: boolean
   sessions: { courseSessionId?: string; title: string; startsAt: string; endsAt: string }[]
@@ -105,6 +106,16 @@ function futureLocal(hours: number) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
+/** Verschiebt einen lokalen datetime-local-Wert um die angegebene Stundenzahl. */
+function addHoursLocal(value: string, hours: number) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const shifted = new Date(date.getTime() + hours * 3_600_000)
+  const offset = shifted.getTimezoneOffset() * 60_000
+  return new Date(shifted.getTime() - offset).toISOString().slice(0, 16)
+}
+
 /** Formatiert einen Zeitpunkt in deutscher Datums- und Zeitdarstellung. */
 function displayDateTime(value: string | null) {
   return value ? new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '–'
@@ -121,7 +132,7 @@ function emptyDraft(): CourseDraft {
   const start = futureLocal(72)
   const end = futureLocal(74)
   return {
-    title: '', description: '', category: '', locationId: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
+    title: '', description: '', category: '', locationName: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',
     requiresParticipationProof: true, isPublished: false,
     sessions: [{ title: '', startsAt: start, endsAt: end }], leaderIds: [], formFields: [],
@@ -132,7 +143,7 @@ function emptyDraft(): CourseDraft {
 function draftFromCourse(course: Course): CourseDraft {
   return {
     courseId: course.courseId, title: course.title, description: course.description ?? '',
-    category: course.category ?? '', locationId: course.locationId ?? '', memberPrice: String(course.memberPrice),
+    category: course.category ?? '', locationName: course.locationName ?? '', memberPrice: String(course.memberPrice),
     externalPrice: String(course.externalPrice), currency: course.currency,
     minParticipants: String(course.minParticipants), maxParticipants: String(course.maxParticipants),
     registrationDeadline: toLocalInput(course.registrationDeadline), cancellationFee: String(course.cancellationFee),
@@ -154,6 +165,8 @@ export default function CoursesPage({
   const canRead = permissions.includes('courses.read')
   const canFinanceRead = permissions.includes('finance.read')
   const canFinanceWrite = permissions.includes('finance.write')
+  const canViewRuns = canRead && (canFinanceRead || canFinanceWrite)
+  const canManageRuns = canWrite && canFinanceWrite
   const [section, setSection] = useState<CoursesSection>(() => {
     const value = new URLSearchParams(window.location.search).get('kursabschnitt')
     return value === 'participants' || value === 'runs' || value === 'emailLogs' ? value : 'program'
@@ -234,7 +247,7 @@ export default function CoursesPage({
   function buildCoursePayload(value: CourseDraft) {
     return {
       title: value.title, description: value.description, category: value.category || null,
-      locationId: value.locationId || null, memberPrice: Number(value.memberPrice),
+      locationName: value.locationName.trim(), memberPrice: Number(value.memberPrice),
       externalPrice: Number(value.externalPrice), currency: value.currency,
       minParticipants: Number(value.minParticipants), maxParticipants: Number(value.maxParticipants),
       registrationDeadline: new Date(value.registrationDeadline).toISOString(),
@@ -361,8 +374,9 @@ export default function CoursesPage({
 
   useEffect(() => {
     if (section === 'participants' && canRead) void loadParticipants('')
-    if (section === 'runs' && canRead) void loadRuns(null)
-  }, [section, canRead, loadParticipants, loadRuns])
+    if (section === 'runs' && canViewRuns) void loadRuns(null)
+    if (section === 'runs' && !canViewRuns) { setRuns([]); setSelectedRun(null) }
+  }, [section, canRead, canViewRuns, loadParticipants, loadRuns])
 
   /** Öffnet einen Kurslauf mit allen Positionen. */
   async function openRun(runId: string) {
@@ -470,7 +484,8 @@ export default function CoursesPage({
         {error && <p className="dt-error" role="alert">{error}</p>}
         {loadError && <p className="dt-error" role="alert">{loadError}</p>}
         {section !== 'program' && <nav className="member-app__subnav" aria-label="Kursbereiche">
-          {(['program', 'participants', 'runs', 'emailLogs'] as CoursesSection[]).filter((item) => item === 'program' || canRead).map((item) => (
+          {(['program', 'participants', 'runs', 'emailLogs'] as CoursesSection[]).filter((item) =>
+            item === 'program' || (canRead && (item !== 'runs' || canFinanceRead || canFinanceWrite))).map((item) => (
             <button key={item} type="button" className={`dt-btn ${section === item ? 'dt-btn--primary' : 'dt-btn--secondary'}`}
               aria-current={section === item ? 'page' : undefined} onClick={() => openSection(item)}>
               {item === 'program' ? 'Kursprogramm' : item === 'participants' ? 'Teilnehmer' : item === 'runs' ? 'Kursläufe' : 'Email Logs'}
@@ -485,9 +500,11 @@ export default function CoursesPage({
               <label className="dt-field"><span className="dt-field__label">Titel *</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <div className="event-form-grid">
                 <label className="dt-field"><span className="dt-field__label">Kategorie</span><input className="dt-input" maxLength={100} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></label>
-                <label className="dt-field"><span className="dt-field__label">Ort</span><select className="dt-select" value={draft.locationId} onChange={(event) => setDraft({ ...draft, locationId: event.target.value })}>
-                  <option value="">Kein Ort</option>{locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.name}</option>)}
-                </select></label>
+                <div className="dt-field">
+                  <label className="dt-field__label" htmlFor="course-location">Ort</label>
+                  <LocationInput id="course-location" value={draft.locationName} locations={locations} onChange={(value) => setDraft({ ...draft, locationName: value })} />
+                  <span className="dt-field__note">Vorschläge aus der zentralen Ortsverwaltung; eigene Eingabe möglich.</span>
+                </div>
                 <label className="dt-field"><span className="dt-field__label">Mitgliederpreis *</span><input className="dt-input" type="number" min="0" step="0.01" required value={draft.memberPrice} onChange={(event) => setDraft({ ...draft, memberPrice: event.target.value })} /></label>
                 <label className="dt-field"><span className="dt-field__label">Externenpreis *</span><input className="dt-input" type="number" min="0" step="0.01" required value={draft.externalPrice} onChange={(event) => setDraft({ ...draft, externalPrice: event.target.value })} /></label>
                 <label className="dt-field"><span className="dt-field__label">Währung</span><input className="dt-input" maxLength={3} required value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase() })} /></label>
@@ -502,7 +519,10 @@ export default function CoursesPage({
               <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kurstermine *</legend>
                 {draft.sessions.map((session, index) => <div className="course-session-row" key={session.courseSessionId ?? index}>
                   <label className="dt-field"><span className="dt-field__label">Termin {index + 1} Titel</span><input className="dt-input" maxLength={200} value={session.title} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) })} /></label>
-                  <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={session.startsAt} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, startsAt: event.target.value } : item) })} /></label>
+                  <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={session.startsAt} onChange={(event) => {
+                    const startsAt = event.target.value
+                    setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, startsAt, endsAt: item.endsAt || addHoursLocal(startsAt, 1) } : item) })
+                  }} /></label>
                   <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={session.endsAt} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, endsAt: event.target.value } : item) })} /></label>
                   {draft.sessions.length > 1 && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, sessions: draft.sessions.filter((_, itemIndex) => itemIndex !== index) })}>Termin entfernen</button>}
                 </div>)}
@@ -627,8 +647,12 @@ export default function CoursesPage({
           </ul>}
         </section>}
 
-        {section === 'runs' && canRead && <>
-          {canWrite && <section className="dt-card" aria-label="Kurslauf anlegen">
+        {section === 'runs' && canRead && !canViewRuns && <section className="dt-card" aria-label="Kursläufe">
+          <p role="alert">Für die Anzeige der Kursläufe ist das Recht Finanzen lesen oder Finanzen bearbeiten erforderlich.</p>
+        </section>}
+
+        {section === 'runs' && canViewRuns && <>
+          {canManageRuns && <section className="dt-card" aria-label="Kurslauf anlegen">
             <h2>Kurslauf vorbereiten</h2>
             <p>Ein Kurslauf bündelt die offenen Gebühren aller bestätigten Kursanmeldungen. Mitglieder verwenden ihre hinterlegte Bankverbindung und ihr SEPA-Mandat; Externe haben ihre SEPA-Verbindung bei der Buchung angegeben.</p>
             <form className="dt-form member-search" onSubmit={(event) => void createRun(event)}>
@@ -654,12 +678,12 @@ export default function CoursesPage({
             <h2>Kurslauf vom {displayDateTime(selectedRun.createdAt)}</h2>
             <p>Status: <strong>{statusLabels[selectedRun.status] ?? selectedRun.status}</strong> · Geplantes Einzugsdatum: {selectedRun.plannedCollectionDate ? new Intl.DateTimeFormat('de-DE').format(new Date(`${selectedRun.plannedCollectionDate}T00:00:00`)) : '–'}</p>
             {selectedRun.exportBlockers.length > 0 && selectedRun.status === 'Draft' && <div className="dt-error" role="alert">Vor dem Export zu klären: {selectedRun.exportBlockers.join(' ')}</div>}
+            {!canFinanceWrite && <p className="dt-muted">Für das Anlegen, Erzeugen, Bestätigen, Zurückgeben oder Löschen von Kursläufen ist das Recht Finanzen bearbeiten erforderlich.</p>}
             <div className="profile-actions">
-              {canWrite && selectedRun.status === 'Draft' && <button className="dt-btn dt-btn--primary" type="button" disabled={saving || !canFinanceWrite || selectedRun.exportBlockers.length > 0} onClick={() => askExportRun(selectedRun)}>SEPA-Datei erzeugen</button>}
-              {canWrite && selectedRun.status === 'Draft' && !canFinanceWrite && <span className="dt-muted">Für die SEPA-Datei ist das Recht Finanzen bearbeiten erforderlich.</span>}
-              {canWrite && selectedRun.status === 'Exported' && <button className="dt-btn dt-btn--primary" type="button" disabled={saving} onClick={() => askConfirmCollection(selectedRun)}>Einzug bestätigen</button>}
+              {canManageRuns && selectedRun.status === 'Draft' && <button className="dt-btn dt-btn--primary" type="button" disabled={saving || selectedRun.exportBlockers.length > 0} onClick={() => askExportRun(selectedRun)}>SEPA-Datei erzeugen</button>}
+              {canManageRuns && selectedRun.status === 'Exported' && <button className="dt-btn dt-btn--primary" type="button" disabled={saving} onClick={() => askConfirmCollection(selectedRun)}>Einzug bestätigen</button>}
               {selectedRun.paymentFile && canFinanceRead && <a className="dt-btn dt-btn--secondary" href={`/api/payment-files/${encodeURIComponent(selectedRun.paymentFile.paymentFileId)}/download`}>SEPA-Datei herunterladen</a>}
-              {canWrite && selectedRun.status === 'Draft' && <button className="dt-btn dt-btn--danger" type="button" disabled={saving} onClick={() => setConfirmation({
+              {canManageRuns && selectedRun.status === 'Draft' && <button className="dt-btn dt-btn--danger" type="button" disabled={saving} onClick={() => setConfirmation({
                 title: 'Kurslauf löschen',
                 text: 'Der vorbereitete Kurslauf wird gelöscht. Die offenen Kursgebühren bleiben erhalten.',
                 action: async () => { await api<void>(`/api/course-payment-runs/${encodeURIComponent(selectedRun.coursePaymentRunId)}`, { method: 'DELETE' }); setSelectedRun(null); await loadRuns(null); setNotice('Der Kurslauf wurde gelöscht.') },
@@ -672,10 +696,10 @@ export default function CoursesPage({
                 <td>{item.courseTitle}</td><td>{item.participantName}</td><td>{item.payerName}{item.mandateReference && <><br /><span className="dt-muted">Mandat {item.mandateReference}</span></>}</td>
                 <td>{money(item.amount)}</td><td>{item.included ? 'Ja' : `Nein – ${item.skipReason ?? 'nicht einziehbar'}`}</td>
                 <td>{statusLabels[item.paymentStatus] ?? item.paymentStatus}</td>
-                <td>{canWrite && (item.paymentStatus === 'Included' || item.paymentStatus === 'Paid') && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setReturnTarget(item.courseEnrollmentId); setReturnReason('') }}>Rückgabe</button>}</td>
+                <td>{canManageRuns && (item.paymentStatus === 'Included' || item.paymentStatus === 'Paid') && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setReturnTarget(item.courseEnrollmentId); setReturnReason('') }}>Rückgabe</button>}</td>
               </tr>)}</tbody>
             </table></div>
-            {returnTarget && <form className="dt-form" onSubmit={(event) => void returnEnrollment(event)}>
+            {returnTarget && canManageRuns && <form className="dt-form" onSubmit={(event) => void returnEnrollment(event)}>
               <h3>Rückgabe erfassen</h3>
               <label className="dt-field"><span className="dt-field__label">Grund *</span><input className="dt-input" required maxLength={500} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} /></label>
               <div className="profile-actions">

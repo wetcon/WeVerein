@@ -10,6 +10,7 @@ public sealed record CreateMeetingRequest
     public string? Visibility { get; init; }
     public IReadOnlyList<Guid>? TargetGroupIds { get; init; }
     public Guid? LocationId { get; init; }
+    public string? LocationName { get; init; }
     public int? Capacity { get; init; }
 }
 
@@ -25,6 +26,7 @@ public sealed record UpdateMeetingRequest
     public string? Visibility { get; init; }
     public IReadOnlyList<Guid>? TargetGroupIds { get; init; }
     public Guid? LocationId { get; init; }
+    public string? LocationName { get; init; }
     public int? Capacity { get; init; }
     public bool ClearLocation { get; init; }
     public bool ClearCapacity { get; init; }

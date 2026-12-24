@@ -420,6 +420,54 @@ public sealed class AuthenticationTests
         Assert.Equal("DE001234", Assert.Single(preview.Members).SourceValues[ibanIndex]);
     }
 
+    /// <summary>Verlangt für Kursläufe Kursberechtigungen sowie Finanzleserecht zum Anzeigen und Finanzschreibrecht für Aktionen.</summary>
+    [Fact]
+    public async Task CoursePaymentRunsRequireCourseAndFinancePermissions()
+    {
+        await using var factory = new TestApplication();
+        using var client = CreateClient(factory);
+        var administratorId = await SeedAdministratorAsync(factory);
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        var planned = new CreateCoursePaymentRunRequest { PlannedCollectionDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)) };
+
+        /// <summary>Ergänzt die angegebenen direkten Berechtigungen am Testkonto.</summary>
+        async Task AddPermissionsAsync(params string[] permissions)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await manager.FindByIdAsync(administratorId.ToString());
+            foreach (var permission in permissions)
+                Assert.True((await manager.AddClaimAsync(administrator!, new Claim("permission", permission))).Succeeded);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/course-payment-runs", planned)).StatusCode);
+        await AddPermissionsAsync("courses.read", "courses.write");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/course-payment-runs/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/course-payment-runs", planned)).StatusCode);
+        await AddPermissionsAsync("finance.read");
+        var list = await client.GetAsync("/api/course-payment-runs");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal("no-store", list.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/course-payment-runs/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/course-payment-runs", planned)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await manager.FindByIdAsync(administratorId.ToString());
+            Assert.True((await manager.RemoveClaimAsync(administrator!, new Claim("permission", "finance.read"))).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
+        await AddPermissionsAsync("finance.write");
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/course-payment-runs")).StatusCode);
+        var created = await client.PostAsJsonAsync("/api/course-payment-runs", planned);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var run = await created.Content.ReadFromJsonAsync<CoursePaymentRunResponse>();
+        Assert.NotNull(run);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/course-payment-runs/{run!.CoursePaymentRunId}")).StatusCode);
+    }
+
     /// <summary>Erlaubt den Export aller Kontaktfelder ausschließlich mit dem Kontaktleserecht.</summary>
     [Fact]
     public async Task ContactExportRequiresContactsReadAndIncludesAreaFields()

@@ -69,6 +69,17 @@ public sealed class EventsTests
         Assert.Contains("Title", updateAudit.ChangeSummary);
         Assert.Contains("Capacity", updateAudit.ChangeSummary);
         Assert.Contains("Visibility", updateAudit.ChangeSummary);
+
+        var matched = await locationService.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Vereinsabend", start.AddDays(1), start.AddDays(1).AddHours(1)) { LocationName = "vereinsheim" },
+            CancellationToken.None);
+        Assert.Equal(location.LocationId, matched.LocationId);
+        Assert.Equal("Vereinsheim", matched.LocationName);
+        var overridden = await locationService.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Sommerfest", start.AddDays(2), start.AddDays(2).AddHours(1)) { LocationName = "Festwiese am See" },
+            CancellationToken.None);
+        Assert.Null(overridden.LocationId);
+        Assert.Equal("Festwiese am See", overridden.LocationName);
     }
 
     /// <summary>Begrenzt die Mitgliederansicht auf öffentliche, interne und zugeordnete Gruppenereignisse.</summary>

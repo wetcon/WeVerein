@@ -530,12 +530,6 @@ public sealed class ContributionRunService(
                 (item.ValidUntil == null || item.ValidUntil >= yearStart))
             .OrderBy(item => item.ValidFrom).ToListAsync(cancellationToken);
         List<ContributionGroupAssignment> assignments;
-        var departmentContributionGroups = await db.ContributionGroups.AsNoTracking()
-            .Where(item => item.OrganizationId == organizationId &&
-                           (item.GroupId == selectedGroup.GroupId ||
-                            item.ContributionGroupId == selectedGroup.ContributionGroupId))
-            .OrderBy(item => item.Name)
-            .ToListAsync(cancellationToken);
         if (selectedGroup.IsMainGroup)
         {
             var mainContributionIds = await db.ContributionGroups.AsNoTracking().Where(item =>
@@ -543,39 +537,6 @@ public sealed class ContributionRunService(
                 .Select(item => item.ContributionGroupId).ToListAsync(cancellationToken);
             assignments = allAssignments.Where(item => item.GroupId == selectedGroup.GroupId ||
                     (item.GroupId == null && mainContributionIds.Contains(item.ContributionGroupId))).ToList();
-            if (departmentContributionGroups.Count > 0)
-            {
-                var groupMembers = await db.GroupAssignments.AsNoTracking().Where(item =>
-                        item.OrganizationId == organizationId && item.GroupId == selectedGroup.GroupId &&
-                        item.MemberId != null &&
-                        (item.ValidFrom == null || item.ValidFrom <= yearEnd) &&
-                        (item.ValidUntil == null || item.ValidUntil >= yearStart))
-                    .ToListAsync(cancellationToken);
-                foreach (var contributionGroup in departmentContributionGroups)
-                {
-                    var coveredMemberIds = assignments
-                        .Where(item => item.ContributionGroupId == contributionGroup.ContributionGroupId)
-                        .Select(item => item.MemberId).ToHashSet();
-                    foreach (var groupMember in groupMembers)
-                    {
-                        var memberId = groupMember.MemberId!.Value;
-                        if (!coveredMemberIds.Add(memberId)) continue;
-                        assignments.Add(new ContributionGroupAssignment
-                        {
-                            ContributionGroupAssignmentId = Guid.Empty,
-                            OrganizationId = organizationId,
-                            MemberId = memberId,
-                            GroupId = selectedGroup.GroupId,
-                            ContributionGroupId = contributionGroup.ContributionGroupId,
-                            ValidFrom = groupMember.ValidFrom ?? yearStart,
-                            ValidUntil = groupMember.ValidUntil,
-                            AnnualAmountAtAssignment = contributionGroup.AnnualAmount,
-                            EntryRuleAtAssignment = contributionGroup.EntryRule,
-                            CurrencyAtAssignment = contributionGroup.Currency
-                        });
-                    }
-                }
-            }
         }
         else
         {

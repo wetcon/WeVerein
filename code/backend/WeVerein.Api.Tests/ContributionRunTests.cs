@@ -218,6 +218,47 @@ public sealed class ContributionRunTests
         Assert.Contains(run.Claims, item => item.MemberId == memberIds[2] && item.ContributionGroupName == "Zusatz B");
     }
 
+    /// <summary>Erzeugt im Hauptverein nur Forderungen für tatsächlich zugeordnete Beitragsgruppen und nicht für alle vorhandenen Tarife.</summary>
+    [Fact]
+    public async Task MainRunCreatesClaimsOnlyForAssignedContributionGroups()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateDatabase(connection);
+        await db.Database.MigrateAsync();
+        var (organizationId, actorId, memberIds) = await SeedAsync(db, 3);
+        var year = TestYear();
+        var main = AddRunGroup(db, organizationId, "Hauptverein", isMainGroup: true);
+        var normal = AddGroup(db, organizationId, "Normaltarif", 70m, scope: "Main");
+        var family = AddGroup(db, organizationId, "Familien", 120m, scope: "Main");
+        var couples = AddGroup(db, organizationId, "Ehepaare", 100m, scope: "Main");
+        normal.GroupId = main.GroupId;
+        family.GroupId = main.GroupId;
+        couples.GroupId = main.GroupId;
+        db.GroupAssignments.AddRange(memberIds.Select((memberId, index) => new GroupAssignment
+        {
+            GroupAssignmentId = Guid.NewGuid(), OrganizationId = organizationId,
+            GroupId = main.GroupId, MemberId = memberId,
+            ValidFrom = new DateOnly(year, 1, 1)
+        }));
+        AddAssignment(db, organizationId, memberIds[0], normal, year, main.GroupId);
+        AddAssignment(db, organizationId, memberIds[1], family, year, main.GroupId);
+        AddReadyPayer(db, organizationId, memberIds[0], 0);
+        AddReadyPayer(db, organizationId, memberIds[1], 1);
+        await db.SaveChangesAsync();
+        var service = new ContributionRunService(db, new FakeNotificationSender());
+
+        var run = await service.CreateAsync(organizationId, actorId,
+            new(main.GroupId, year, "PerPayer", CollectionDate(), null), default);
+
+        Assert.Equal(2, run.Claims.Count);
+        Assert.Equal(190m, run.TotalAmount);
+        Assert.Contains(run.Claims, item => item.MemberId == memberIds[0] && item.ContributionGroupName == "Normaltarif");
+        Assert.Contains(run.Claims, item => item.MemberId == memberIds[1] && item.ContributionGroupName == "Familien");
+        Assert.DoesNotContain(run.Claims, item => item.ContributionGroupName == "Ehepaare");
+        Assert.DoesNotContain(run.Claims, item => item.MemberId == memberIds[2]);
+    }
+
     /// <summary>Verhindert doppelte Einzüge, trennt Dateierstellung von Zahlungseingang und verlangt Freigabe nach Rückgabe.</summary>
     [Fact]
     public async Task ExportDoesNotMarkPaidAndReturnedClaimRequiresApprovalBeforeRetry()

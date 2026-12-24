@@ -41,14 +41,27 @@ jobs:
           sed -i -E "s/(public const string Version = \")[0-9]+\.[0-9]+\.[0-9]+(\";)/\1${next}\2/" "$file"
           grep -Fq "public const string Version = \"$next\";" "$file"
           echo "next=$next" >> "$GITHUB_OUTPUT"
-      - name: Änderungsprotokoll erzeugen
+      - name: Änderungsprotokoll aus PR-Zusammenfassungen erzeugen
         if: steps.version.outputs.next != ''
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
-        with:
-          config: cliff.toml
-          args: -v
         env:
-          OUTPUT: CHANGELOG.md
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Letzten Tag ermitteln, falls vorhanden
+          last_tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -z "$last_tag" ]; then
+            since="2020-01-01"
+          else
+            since=$(git log -1 --format=%ad --date=format:%Y-%m-%d "$last_tag")
+          fi
+          # Gemergte PRs seit dem letzten Tag abrufen und an das Skript übergeben
+          gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state merged \
+            --base main \
+            --json body \
+            --search "merged:>=$since" \
+            | python3 scripts/generate-changelog.py "${{ steps.version.outputs.next }}" CHANGELOG.md
       - name: Versions-PR erstellen oder aktualisieren
         if: steps.version.outputs.next != ''
         id: pr

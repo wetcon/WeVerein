@@ -1,7 +1,7 @@
 # Änderungsprotokoll
 
 Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
-Diese Datei wird durch `git-cliff` aus den Commits auf `main` erzeugt und darf
+Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
 ## Unveröffentlicht

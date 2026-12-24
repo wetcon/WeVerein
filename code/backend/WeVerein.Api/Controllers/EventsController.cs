@@ -157,7 +157,7 @@ public sealed class EventsController(IEventService events) : ControllerBase
 
 /// <summary>Verwaltet die mit Terminen verknüpfbaren Orte und Räume der Organisation.</summary>
 [ApiController]
-[Authorize(Policy = "MeetingsRead")]
+[Authorize(Policy = "LocationsRead")]
 [Route("api/locations")]
 public sealed class LocationsController(IEventService events) : ControllerBase
 {
@@ -171,7 +171,7 @@ public sealed class LocationsController(IEventService events) : ControllerBase
 
     /// <summary>Legt einen Ort mit erforderlichem Namen an.</summary>
     [HttpPost]
-    [Authorize(Policy = "MeetingsWrite")]
+    [Authorize(Policy = "LocationsWrite")]
     public async Task<ActionResult<LocationResponse>> Create(LocationRequest request, CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
@@ -190,7 +190,7 @@ public sealed class LocationsController(IEventService events) : ControllerBase
 
     /// <summary>Ändert die Angaben eines Ortes.</summary>
     [HttpPatch("{id:guid}")]
-    [Authorize(Policy = "MeetingsWrite")]
+    [Authorize(Policy = "LocationsWrite")]
     public async Task<ActionResult<LocationResponse>> Update(Guid id, LocationRequest request, CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();

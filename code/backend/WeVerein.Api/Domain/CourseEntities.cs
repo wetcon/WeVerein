@@ -9,6 +9,7 @@ public sealed class Course
     public string? Description { get; set; }
     public string? Category { get; set; }
     public Guid? LocationId { get; set; }
+    public string? LocationText { get; set; }
     public decimal MemberPrice { get; set; }
     public decimal ExternalPrice { get; set; }
     public required string Currency { get; set; }

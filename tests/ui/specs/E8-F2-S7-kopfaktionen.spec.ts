@@ -28,8 +28,11 @@ test('Profil- und Kopfaktionen wechseln den Bereich und melden nur das Mitglied 
     await expect(administration.locator('svg').first()).toBeVisible()
     await expect(logout.locator('svg').first()).toBeVisible()
     await portal.getByRole('button', { name: /^Kontaktdaten/ }).click()
-    await portal.evaluate(() => window.scrollTo(0, 600))
-    await expect.poll(() => portal.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(memberHeader.getByRole('heading', { name: 'Kontaktdaten' })).toBeVisible()
+    await expect.poll(async () => {
+      await portal.evaluate(() => window.scrollTo(0, 600))
+      return portal.evaluate(() => window.scrollY)
+    }).toBeGreaterThan(0)
     await expect(memberHeader.getByRole('button', { name: 'Zurück', exact: true })).toBeInViewport()
     await portal.goBack()
     await expect(memberHeader.getByRole('heading', { name: 'Profil' })).toBeFocused()

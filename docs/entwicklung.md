@@ -1,8 +1,8 @@
 # WeVerein entwickeln
 
 ## Meta
-- **Stand:** 2026-12-24
-- **Bezug:** `code/WeVerein.slnx`, `code/backend/WeVerein.Api/Program.cs`, `code/frontend/vite.config.ts`, `docker-compose.tests.yml`, `.github/workflows/ci.yml`
+- **Stand:** 2026-12-25
+- **Bezug:** `code/WeVerein.slnx`, `code/backend/WeVerein.Api/Program.cs`, `code/frontend/vite.config.ts`, `docker-compose.tests.yml`, `.github/workflows/ci.yml`, `data/fc-musterstadt.db`, `data/fc-musterstadt.md`
 
 > **Geltungsbereich:** Aufbau der Anwendung, Konfiguration und isolierte Integrationstests. Die Startbefehle stehen im [Schnellstart](../README.md#schnellstart).
 
@@ -17,3 +17,7 @@
 Beim ersten Entwicklungsstart erzeugt das Backend die SQLite-Datei und wendet die EF-Core-Migrationen an. Für eine andere Entwicklungsdatenbank vor dem Start `ConnectionStrings__Database` setzen, etwa auf `Data Source=C:/Temp/weverein-dev.db;Foreign Keys=True`. Automatische Sicherungen sind im lokalen Standardprofil abgeschaltet. Vor einer Schemaänderung eine wiederherstellbare Kopie erstellen.
 
 Die [CI](../.github/workflows/ci.yml) prüft Backend, Frontend und Browser getrennt. Der [Test-Stack](../docker-compose.tests.yml) verwendet die Umgebung `Testing`, ein eigenes Volume und eine separate SQLite-Datei. `Security/UiTestDatabaseGuard.cs` beschränkt die Testendpunkte auf den vorgesehenen Datenbankpfad. Nur diesen Stack für Playwright verwenden. Vor `npm test` unter `tests/ui/` muss `http://localhost:8082/api/testdata/ready` erfolgreich antworten. Beim Aufräumen ausschließlich das zugehörige Compose-Projekt und dessen Testvolume entfernen.
+
+## Beispieldatenbank
+
+Im Ordner `data/` liegt die Beispieldatenbank `fc-musterstadt.db` für den Verein FC Musterstadt. Für Entwicklung und manuelle Prüfungen vor dem Start eine Kopie anlegen und `ConnectionStrings__Database` darauf setzen, zum Beispiel auf `Data Source=C:/Temp/fc-musterstadt.db;Foreign Keys=True`. Die Zugangsdaten für Administrationskonten und Mitgliederbereich stehen in [fc-musterstadt.md](../data/fc-musterstadt.md). Die eingecheckte Datei `data/fc-musterstadt.db` nicht direkt beschreiben, damit sie als Beispieldatenbank unverändert bleibt.

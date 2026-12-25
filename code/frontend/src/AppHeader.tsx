@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import { HELP_URL, MEMBER_APP_HELP_URL } from './help'
 import NavigationIcon from './NavigationIcon'
 import { InstallAppButton } from './Pwa'
 
@@ -18,6 +19,9 @@ export default function AppHeader({ area, headerRef }: AppHeaderProps) {
           {member ? 'Zur Administration' : 'Zum Mitgliederbereich'}
         </a>
         <InstallAppButton />
+        <a className="dt-btn dt-btn--secondary" href={member ? MEMBER_APP_HELP_URL : HELP_URL} target="_blank" rel="noopener noreferrer">
+          <NavigationIcon name="help" />Hilfe
+        </a>
       </div>
     </div>
   </header>

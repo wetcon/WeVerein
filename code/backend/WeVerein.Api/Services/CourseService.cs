@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -15,7 +16,8 @@ namespace WeVerein.Api.Services;
 /// <summary>Implementiert Kursprogramm, Anmeldungen, Warteliste, Nachweise, Teilnehmer und Double-Opt-in.</summary>
 public sealed class CourseService(
     WeVereinDbContext db,
-    IEmailSender emailSender) : ICourseService
+    IEmailSender emailSender,
+    ISmtpSettingsService? smtpSettings = null) : ICourseService
 {
     private static readonly string[] FormFieldTypes = ["Text", "Textarea", "Checkbox", "Date", "Email"];
     private static readonly string[] ActiveSpotStatuses = ["Confirmed", "PendingConfirmation", "Offered"];
@@ -128,11 +130,15 @@ public sealed class CourseService(
     public async Task<CourseResponse?> UpdateCourseAsync(
         Guid organizationId, Guid actorId, Guid courseId, CourseRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         var course = await db.Courses.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CourseId == courseId, cancellationToken);
         if (course is null) return null;
+        await db.Entry(course).ReloadAsync(cancellationToken);
         var wasPublished = course.IsPublished;
         await ApplyCourseRequestAsync(organizationId, course, request, false, cancellationToken);
+        if (course.MaxParticipants < await CountActiveSpotsAsync(organizationId, courseId, cancellationToken))
+            throw new ArgumentException("Die Höchstteilnehmerzahl darf nicht unter der Zahl der reservierten Plätze liegen.");
         course.UpdatedAt = DateTimeOffset.UtcNow;
         var action = !wasPublished && course.IsPublished ? "CoursePublished" : "CourseUpdated";
         db.AuditEntries.Add(new AuditEntry
@@ -143,6 +149,7 @@ public sealed class CourseService(
             OccurredAt = course.UpdatedAt
         });
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await BuildCourseResponseAsync(course, cancellationToken);
     }
 
@@ -184,22 +191,32 @@ public sealed class CourseService(
     public async Task<CourseEnrollmentAdminResponse?> CancelEnrollmentAsync(
         Guid organizationId, Guid actorId, Guid courseId, Guid enrollmentId, CancellationToken cancellationToken)
     {
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         var course = await db.Courses.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CourseId == courseId, cancellationToken);
         if (course is null) return null;
+        await db.Entry(course).ReloadAsync(cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CourseId == courseId && item.CourseEnrollmentId == enrollmentId,
             cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
         if (enrollment.Status == "Cancelled") throw new InvalidOperationException("Die Anmeldung ist bereits storniert.");
         var wasHoldingSpot = ActiveSpotStatuses.Contains(enrollment.Status, StringComparer.Ordinal);
-        await CancelEnrollmentInternalAsync(course, enrollment, DateTimeOffset.UtcNow, true, cancellationToken);
+        await CancelEnrollmentInternalAsync(course, enrollment, DateTimeOffset.UtcNow, cancellationToken);
         db.AuditEntries.Add(new AuditEntry
         {
             AuditEntryId = Guid.NewGuid(), OrganizationId = organizationId, AdministratorId = actorId,
             EntityType = "CourseEnrollment", EntityId = enrollmentId, Action = "CourseEnrollmentCancelled",
             ChangeSummary = $"Kursanmeldung für „{course.Title}“ storniert.", OccurredAt = DateTimeOffset.UtcNow
         });
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
+        await SendCancellationEmailAsync(course, enrollment, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (wasHoldingSpot) await PromoteWaitlistAsync(course, DateTimeOffset.UtcNow, cancellationToken);
         var responses = await LoadEnrollmentResponsesAsync(course, cancellationToken);
@@ -210,6 +227,7 @@ public sealed class CourseService(
     public async Task<CourseEnrollmentAdminResponse?> MarkEnrollmentPaidAsync(
         Guid organizationId, Guid actorId, Guid courseId, Guid enrollmentId, CancellationToken cancellationToken)
     {
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         var course = await db.Courses.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CourseId == courseId, cancellationToken);
         if (course is null) return null;
@@ -217,6 +235,8 @@ public sealed class CourseService(
             item.OrganizationId == organizationId && item.CourseId == courseId && item.CourseEnrollmentId == enrollmentId,
             cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
+        await EnsureNotInExportedRunAsync(enrollment, cancellationToken);
         if (enrollment.Status is "Waitlisted" or "Offered" or "PendingConfirmation" ||
             (enrollment.Status == "Cancelled" && enrollment.CancellationFee <= 0))
             throw new InvalidOperationException("Nur bestätigte oder abgerechnete Anmeldungen können als bezahlt markiert werden.");
@@ -230,6 +250,7 @@ public sealed class CourseService(
             ChangeSummary = $"Kursgebühr für „{course.Title}“ manuell als bezahlt erfasst.", OccurredAt = now
         });
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         var responses = await LoadEnrollmentResponsesAsync(course, cancellationToken);
         return responses.FirstOrDefault(item => item.CourseEnrollmentId == enrollmentId);
     }
@@ -425,10 +446,12 @@ public sealed class CourseService(
         Guid organizationId, PublicCourseEnrollmentRequest request, string? fallbackBaseUrl,
         CancellationToken cancellationToken)
     {
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         var course = await db.Courses.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CourseId == request.CourseId && item.IsPublished,
             cancellationToken);
         if (course is null) return null;
+        await db.Entry(course).ReloadAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
         if (course.RegistrationDeadline <= now)
             throw new ArgumentException("Die Anmeldefrist für diesen Kurs ist abgelaufen.");
@@ -498,7 +521,9 @@ public sealed class CourseService(
         };
         var active = await CountActiveSpotsAsync(organizationId, course.CourseId, cancellationToken);
         string confirmationStatus;
-        if (active < course.MaxParticipants)
+        var waiting = await db.CourseWaitlistEntries.AnyAsync(item => item.OrganizationId == organizationId &&
+            item.CourseId == course.CourseId && item.Status == "Waiting", cancellationToken);
+        if (active < course.MaxParticipants && !waiting)
         {
             var (rawToken, hash) = CreateToken();
             enrollment.Status = "PendingConfirmation";
@@ -508,9 +533,15 @@ public sealed class CourseService(
             var link = $"{baseUrl}/?kursbestaetigung={Uri.EscapeDataString(rawToken)}";
             var body = $"Guten Tag {displayName},\r\n\r\nbitte bestätigen Sie Ihre Anmeldung für den Kurs „{course.Title}“.\r\n" +
                 $"Der Link ist eine Stunde gültig: {link}\r\n\r\nMit freundlichen Grüßen\r\n{await OrganizationNameAsync(organizationId, cancellationToken)}";
+            db.CourseEnrollments.Add(enrollment);
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
             confirmationStatus = await SendCourseEmailAsync(organizationId, email!, "Bitte bestätigen Sie Ihre Kursanmeldung",
                 body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
-            db.CourseEnrollments.Add(enrollment);
             await db.SaveChangesAsync(cancellationToken);
             return new PublicCourseEnrollmentResponse(enrollment.CourseEnrollmentId, enrollment.Status,
                 "Bitte bestätigen Sie Ihre Anmeldung über den Link in der E-Mail. Der Platz ist eine Stunde reserviert.",
@@ -526,6 +557,12 @@ public sealed class CourseService(
         var waitlistBody = $"Guten Tag {displayName},\r\n\r\n der Kurs „{course.Title}“ ist derzeit ausgebucht. " +
             "Sie wurden auf die Warteliste aufgenommen und erhalten eine Nachricht, sobald ein Platz frei wird.\r\n\r\n" +
             $"Mit freundlichen Grüßen\r\n{await OrganizationNameAsync(organizationId, cancellationToken)}";
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
         confirmationStatus = await SendCourseEmailAsync(organizationId, email!, "Kursanmeldung auf der Warteliste",
             waitlistBody, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -540,9 +577,14 @@ public sealed class CourseService(
         var raw = token?.Trim();
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var hash = HashToken(raw);
+        var organizationId = await db.CourseEnrollments.AsNoTracking().Where(item => item.ConfirmationTokenHash == hash)
+            .Select(item => (Guid?)item.OrganizationId).SingleOrDefaultAsync(cancellationToken);
+        if (organizationId is null) return null;
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId.Value, cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
             item.ConfirmationTokenHash == hash, cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
         var course = await db.Courses.AsNoTracking().SingleAsync(item => item.CourseId == enrollment.CourseId, cancellationToken);
         var organizationName = await OrganizationNameAsync(enrollment.OrganizationId, cancellationToken);
         if (enrollment.Status == "Confirmed")
@@ -562,6 +604,11 @@ public sealed class CourseService(
                 item.CourseEnrollmentId == enrollment.CourseEnrollmentId, cancellationToken);
             if (entry is not null) entry.Status = "Expired";
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
             if (heldSpot)
             {
                 var trackedCourse = await db.Courses.SingleAsync(item => item.CourseId == enrollment.CourseId, cancellationToken);
@@ -570,7 +617,7 @@ public sealed class CourseService(
             return new PublicCourseConfirmationResponse(false, "Expired",
                 "Der Bestätigungslink ist abgelaufen. Der reservierte Platz wurde freigegeben.", course.Title, organizationName);
         }
-        return await ConfirmEnrollmentAsync(enrollment, course, now, organizationName, cancellationToken);
+        return await ConfirmEnrollmentAsync(enrollment, course, now, organizationName, transaction, cancellationToken);
     }
 
     /// <summary>Listet buchbare veröffentlichte Kurse für die Mitglieder-App.</summary>
@@ -616,10 +663,12 @@ public sealed class CourseService(
         Guid memberAccountId, MemberCourseEnrollmentRequest request, CancellationToken cancellationToken)
     {
         var (account, member) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
         var course = await db.Courses.SingleOrDefaultAsync(item =>
             item.OrganizationId == account.OrganizationId && item.CourseId == request.CourseId && item.IsPublished,
             cancellationToken);
         if (course is null) throw new ArgumentException("Der gewählte Kurs ist nicht verfügbar.");
+        await db.Entry(course).ReloadAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
         if (course.RegistrationDeadline <= now)
             throw new ArgumentException("Die Anmeldefrist für diesen Kurs ist abgelaufen.");
@@ -669,7 +718,9 @@ public sealed class CourseService(
             Answers = JsonSerializer.Serialize(answers), PaymentStatus = "Open", CreatedAt = now
         };
         var active = await CountActiveSpotsAsync(account.OrganizationId, course.CourseId, cancellationToken);
-        if (active < course.MaxParticipants)
+        var waiting = await db.CourseWaitlistEntries.AnyAsync(item => item.OrganizationId == account.OrganizationId &&
+            item.CourseId == course.CourseId && item.Status == "Waiting", cancellationToken);
+        if (active < course.MaxParticipants && !waiting)
         {
             enrollment.Status = "Confirmed";
             enrollment.ConfirmedAt = now;
@@ -685,6 +736,12 @@ public sealed class CourseService(
             });
         }
         db.CourseEnrollments.Add(enrollment);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
         if (!string.IsNullOrWhiteSpace(member.PrimaryEmail))
         {
             var subject = enrollment.Status == "Confirmed" ? "Kursanmeldung bestätigt" : "Kursanmeldung auf der Warteliste";
@@ -705,14 +762,24 @@ public sealed class CourseService(
         Guid memberAccountId, Guid enrollmentId, CancellationToken cancellationToken)
     {
         var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
             item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId &&
             item.CourseEnrollmentId == enrollmentId, cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
         if (enrollment.Status == "Cancelled") throw new InvalidOperationException("Die Buchung ist bereits storniert.");
         var course = await db.Courses.SingleAsync(item => item.CourseId == enrollment.CourseId, cancellationToken);
+        await db.Entry(course).ReloadAsync(cancellationToken);
         var wasHoldingSpot = ActiveSpotStatuses.Contains(enrollment.Status, StringComparer.Ordinal);
-        await CancelEnrollmentInternalAsync(course, enrollment, DateTimeOffset.UtcNow, true, cancellationToken);
+        await CancelEnrollmentInternalAsync(course, enrollment, DateTimeOffset.UtcNow, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
+        await SendCancellationEmailAsync(course, enrollment, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (wasHoldingSpot) await PromoteWaitlistAsync(course, DateTimeOffset.UtcNow, cancellationToken);
         return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
@@ -723,10 +790,12 @@ public sealed class CourseService(
         Guid memberAccountId, Guid enrollmentId, CancellationToken cancellationToken)
     {
         var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
             item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId &&
             item.CourseEnrollmentId == enrollmentId, cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
         if (enrollment.Status == "Confirmed") return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
         if (enrollment.Status != "Offered")
             throw new InvalidOperationException("Für diese Buchung liegt kein zu bestätigender Platz vor.");
@@ -744,10 +813,15 @@ public sealed class CourseService(
                 item.CourseEnrollmentId == enrollment.CourseEnrollmentId, cancellationToken);
             if (entry is not null) entry.Status = "Expired";
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
             await PromoteWaitlistAsync(course, now, cancellationToken);
             throw new InvalidOperationException("Die Frist zum Bestätigen des Platzes ist abgelaufen.");
         }
-        await ConfirmEnrollmentAsync(enrollment, course, now, organizationName, cancellationToken);
+        await ConfirmEnrollmentAsync(enrollment, course, now, organizationName, transaction, cancellationToken);
         return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
     }
 
@@ -755,44 +829,46 @@ public sealed class CourseService(
     public async Task<int> ProcessBackgroundAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var changes = 0;
-        var expiredPending = await db.CourseEnrollments.Where(item =>
-            item.Status == "PendingConfirmation" &&
-            ((item.ConfirmationTokenExpiresAt != null && item.ConfirmationTokenExpiresAt <= now) ||
-             (item.ConfirmationTokenExpiresAt == null && item.CreatedAt <= now.AddHours(-1))))
-            .ToListAsync(cancellationToken);
         var coursesToPromote = new HashSet<Guid>();
-        foreach (var enrollment in expiredPending)
+        var organizations = await db.CourseEnrollments.AsNoTracking()
+            .Where(item => item.Status == "PendingConfirmation" || item.Status == "Offered")
+            .Select(item => item.OrganizationId).Distinct().ToListAsync(cancellationToken);
+        foreach (var organizationId in organizations)
         {
-            enrollment.Status = "Cancelled";
-            enrollment.CancelledAt = now;
-            enrollment.PaymentStatus = "Cancelled";
-            enrollment.ConfirmationTokenHash = null;
-            enrollment.ConfirmationTokenExpiresAt = null;
-            coursesToPromote.Add(enrollment.CourseId);
-            changes++;
+            await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
+            var expired = await db.CourseEnrollments.Where(item => item.OrganizationId == organizationId &&
+                ((item.Status == "PendingConfirmation" &&
+                  ((item.ConfirmationTokenExpiresAt != null && item.ConfirmationTokenExpiresAt <= now) ||
+                   (item.ConfirmationTokenExpiresAt == null && item.CreatedAt <= now.AddHours(-1)))) ||
+                 (item.Status == "Offered" && item.OfferExpiresAt != null && item.OfferExpiresAt <= now)))
+                .ToListAsync(cancellationToken);
+            foreach (var enrollment in expired)
+            {
+                await db.Entry(enrollment).ReloadAsync(cancellationToken);
+                enrollment.Status = "Cancelled";
+                enrollment.CancelledAt = now;
+                enrollment.PaymentStatus = "Cancelled";
+                enrollment.ConfirmationTokenHash = null;
+                enrollment.ConfirmationTokenExpiresAt = null;
+                var entry = await db.CourseWaitlistEntries.SingleOrDefaultAsync(item =>
+                    item.CourseEnrollmentId == enrollment.CourseEnrollmentId, cancellationToken);
+                if (entry is not null) entry.Status = "Expired";
+                coursesToPromote.Add(enrollment.CourseId);
+                changes++;
+            }
+            if (expired.Count > 0) await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
-        var expiredOffers = await db.CourseEnrollments.Where(item =>
-            item.Status == "Offered" && item.OfferExpiresAt != null && item.OfferExpiresAt <= now)
-            .ToListAsync(cancellationToken);
-        foreach (var enrollment in expiredOffers)
-        {
-            enrollment.Status = "Cancelled";
-            enrollment.CancelledAt = now;
-            enrollment.PaymentStatus = "Cancelled";
-            enrollment.ConfirmationTokenHash = null;
-            enrollment.ConfirmationTokenExpiresAt = null;
-            var entry = await db.CourseWaitlistEntries.SingleOrDefaultAsync(item =>
-                item.CourseEnrollmentId == enrollment.CourseEnrollmentId, cancellationToken);
-            if (entry is not null) entry.Status = "Expired";
-            coursesToPromote.Add(enrollment.CourseId);
-            changes++;
-        }
-        if (expiredPending.Count > 0 || expiredOffers.Count > 0)
-            await db.SaveChangesAsync(cancellationToken);
+        var waitingCourseIds = await db.CourseWaitlistEntries.AsNoTracking()
+            .Where(item => item.Status == "Waiting").Select(item => item.CourseId).Distinct().ToListAsync(cancellationToken);
+        coursesToPromote.UnionWith(waitingCourseIds);
         foreach (var courseId in coursesToPromote)
         {
             var course = await db.Courses.SingleOrDefaultAsync(item => item.CourseId == courseId, cancellationToken);
-            if (course is not null) await PromoteWaitlistAsync(course, now, cancellationToken);
+            if (course is null) continue;
+            var sessions = await LoadSessionsAsync(course.OrganizationId, courseId, cancellationToken);
+            if (sessions.Count > 0 && sessions.Max(item => item.EndsAt) > now)
+                await PromoteWaitlistAsync(course, now, cancellationToken);
         }
         var endedCourses = await db.CourseSessions.AsNoTracking()
             .GroupBy(item => new { item.OrganizationId, item.CourseId })
@@ -818,6 +894,14 @@ public sealed class CourseService(
                 if (participantCourseIds.Any(courseId => !endedCourseIds.Contains(courseId))) continue;
                 var requiresProof = endedCoursesInfo.Any(course =>
                     participantCourseIds.Contains(course.CourseId) && course.RequiresParticipationProof);
+                var enrollments = await db.CourseEnrollments.Where(item =>
+                    item.OrganizationId == participant.OrganizationId && item.ParticipantId == participant.ParticipantId)
+                    .ToListAsync(cancellationToken);
+                foreach (var enrollment in enrollments)
+                {
+                    if (string.Equals(enrollment.PayerEmail, participant.Email, StringComparison.OrdinalIgnoreCase))
+                        enrollment.PayerEmail = null;
+                }
                 participant.ContactDeletedAt = now;
                 participant.Email = null;
                 participant.Phone = null;
@@ -1162,12 +1246,14 @@ public sealed class CourseService(
                 : member?.Address is null ? null
                     : FormatAddress(member.Address.Street, member.Address.PostalCode, member.Address.City);
             var amountDue = enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment;
+            var hidePayer = participant?.ContactDeletedAt is not null;
             result.Add(new CourseEnrollmentAdminResponse(
                 enrollment.CourseEnrollmentId, course.CourseId, course.Title, enrollment.MemberId,
                 enrollment.ParticipantId, name, company, email, phone, address, enrollment.Status,
                 enrollment.PriceAtEnrollment, enrollment.CancellationFee, amountDue, enrollment.Currency,
-                enrollment.PaymentStatus, enrollment.PaidAt, enrollment.PayerName, enrollment.PayerEmail,
-                enrollment.PayerInvoiceAddress, !string.IsNullOrWhiteSpace(enrollment.PayerMandateReference),
+                enrollment.PaymentStatus, enrollment.PaidAt, hidePayer ? null : enrollment.PayerName,
+                hidePayer ? null : enrollment.PayerEmail, hidePayer ? null : enrollment.PayerInvoiceAddress,
+                !string.IsNullOrWhiteSpace(enrollment.PayerMandateReference),
                 ParseAnswers(enrollment.Answers), enrollment.CreatedAt, enrollment.ConfirmedAt, enrollment.CancelledAt,
                 enrollment.OfferExpiresAt, participant?.ContactDeletedAt,
                 positions.TryGetValue(enrollment.CourseEnrollmentId, out var position) ? position : null));
@@ -1192,10 +1278,11 @@ public sealed class CourseService(
             enrollment.ConfirmedAt, enrollment.CancelledAt, sessions, ParseAnswers(enrollment.Answers));
     }
 
-    /// <summary>Storniert eine Anmeldung, löscht Reservierungstoken, sendet die Bestätigung und berechnet den Stornobetrag.</summary>
+    /// <summary>Storniert eine Anmeldung, löscht Reservierungstoken und berechnet den Stornobetrag.</summary>
     private async Task CancelEnrollmentInternalAsync(
-        Course course, CourseEnrollment enrollment, DateTimeOffset now, bool sendEmail, CancellationToken cancellationToken)
+        Course course, CourseEnrollment enrollment, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await EnsureNotInExportedRunAsync(enrollment, cancellationToken);
         var wasConfirmed = enrollment.Status == "Confirmed";
         var wasOffered = enrollment.Status == "Offered";
         var wasWaitlisted = enrollment.Status == "Waitlisted";
@@ -1217,26 +1304,35 @@ public sealed class CourseService(
         {
             // Das Mandat bleibt für mögliche Stornogebühren erhalten; die Anmeldung selbst trägt keine Reservierung mehr.
         }
-        if (sendEmail)
-        {
-            var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(email))
-            {
-                var feeLine = enrollment.CancellationFee > 0
-                    ? $"Stornobetrag: {FormatMoney(enrollment.CancellationFee, enrollment.Currency)}\r\n"
-                    : "";
-                var body = $"Guten Tag {name},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ wurde storniert.\r\n" +
-                    feeLine + "\r\n" + await OrganizationNameAsync(course.OrganizationId, cancellationToken);
-                await SendCourseEmailAsync(course.OrganizationId, email!, "Stornobestätigung Kursanmeldung",
-                    body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
-            }
-        }
+    }
+
+    /// <summary>Versendet die Bestätigung einer bereits gespeicherten Stornierung.</summary>
+    private async Task SendCancellationEmailAsync(Course course, CourseEnrollment enrollment, CancellationToken cancellationToken)
+    {
+        var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
+        if (string.IsNullOrWhiteSpace(email)) return;
+        var feeLine = enrollment.CancellationFee > 0
+            ? $"Stornobetrag: {FormatMoney(enrollment.CancellationFee, enrollment.Currency)}\r\n"
+            : "";
+        var body = $"Guten Tag {name},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ wurde storniert.\r\n" +
+            feeLine + "\r\n" + await OrganizationNameAsync(course.OrganizationId, cancellationToken);
+        await SendCourseEmailAsync(course.OrganizationId, email, "Stornobestätigung Kursanmeldung",
+            body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+    }
+
+    /// <summary>Verhindert Änderungen an Positionen, deren exportierte Lastschrift noch nicht abgeschlossen ist.</summary>
+    private async Task EnsureNotInExportedRunAsync(CourseEnrollment enrollment, CancellationToken cancellationToken)
+    {
+        if (enrollment.CoursePaymentRunId is { } runId && await db.CoursePaymentRuns.AnyAsync(item =>
+                item.OrganizationId == enrollment.OrganizationId && item.CoursePaymentRunId == runId &&
+                item.Status == "Exported", cancellationToken))
+            throw new InvalidOperationException("Die Kursgebühr ist in einer exportierten Lastschrift enthalten. Bitte schließen Sie zuerst den Kurslauf ab.");
     }
 
     /// <summary>Bestätigt eine Anmeldung, verknüpft die Warteliste als nachgerückt und sendet die Bestätigungsmail.</summary>
     private async Task<PublicCourseConfirmationResponse> ConfirmEnrollmentAsync(
         CourseEnrollment enrollment, Course course, DateTimeOffset now, string organizationName,
-        CancellationToken cancellationToken)
+        IDbContextTransaction? transaction, CancellationToken cancellationToken)
     {
         enrollment.Status = "Confirmed";
         enrollment.ConfirmedAt = now;
@@ -1246,6 +1342,12 @@ public sealed class CourseService(
         var entry = await db.CourseWaitlistEntries.SingleOrDefaultAsync(item =>
             item.CourseEnrollmentId == enrollment.CourseEnrollmentId, cancellationToken);
         if (entry is not null) entry.Status = "Promoted";
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
         var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
         if (!string.IsNullOrWhiteSpace(email))
         {
@@ -1264,21 +1366,29 @@ public sealed class CourseService(
     {
         while (true)
         {
+            await using var transaction = await OrganizationWriteLock.BeginAsync(db, course.OrganizationId, cancellationToken);
+            var sessions = await LoadSessionsAsync(course.OrganizationId, course.CourseId, cancellationToken);
+            if (sessions.Count == 0 || sessions.Max(item => item.EndsAt) <= now) break;
             var active = await CountActiveSpotsAsync(course.OrganizationId, course.CourseId, cancellationToken);
-            if (active >= course.MaxParticipants) break;
+            var capacity = await db.Courses.AsNoTracking().Where(item => item.OrganizationId == course.OrganizationId &&
+                item.CourseId == course.CourseId).Select(item => (int?)item.MaxParticipants).SingleOrDefaultAsync(cancellationToken);
+            if (capacity is null || active >= capacity.Value) break;
             var next = await db.CourseWaitlistEntries.Where(item =>
                     item.OrganizationId == course.OrganizationId && item.CourseId == course.CourseId &&
                     item.Status == "Waiting")
                 .OrderBy(item => item.CreatedAt).ThenBy(item => item.CourseWaitlistEntryId)
                 .FirstOrDefaultAsync(cancellationToken);
             if (next is null) break;
+            await db.Entry(next).ReloadAsync(cancellationToken);
             var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
                 item.OrganizationId == course.OrganizationId && item.CourseId == course.CourseId &&
                 item.CourseEnrollmentId == next.CourseEnrollmentId, cancellationToken);
+            if (enrollment is not null) await db.Entry(enrollment).ReloadAsync(cancellationToken);
             if (enrollment is null || enrollment.Status != "Waitlisted")
             {
                 next.Status = "Cancelled";
                 await db.SaveChangesAsync(cancellationToken);
+                if (transaction is not null) await transaction.CommitAsync(cancellationToken);
                 continue;
             }
             var (rawToken, hash) = CreateToken();
@@ -1291,17 +1401,27 @@ public sealed class CourseService(
             next.OfferedAt = now;
             next.OfferExpiresAt = now.AddHours(24);
             var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
+            string? body = null;
             if (!string.IsNullOrWhiteSpace(email))
             {
                 var baseUrl = await ResolvePublicBaseUrlAsync(course.OrganizationId, null, cancellationToken);
                 var link = $"{baseUrl}/?kursbestaetigung={Uri.EscapeDataString(rawToken)}";
-                var body = $"Guten Tag {name},\r\n\r\nfür den Kurs „{course.Title}“ ist ein Platz frei geworden. " +
+                body = $"Guten Tag {name},\r\n\r\nfür den Kurs „{course.Title}“ ist ein Platz frei geworden. " +
                     $"Bitte bestätigen Sie den Platz innerhalb von 24 Stunden: {link}\r\n\r\n" +
                     await OrganizationNameAsync(course.OrganizationId, cancellationToken);
-                await SendCourseEmailAsync(course.OrganizationId, email!, "Nachrücken: Platz im Kurs verfügbar",
-                    body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
             }
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
+            if (body is not null)
+            {
+                await SendCourseEmailAsync(course.OrganizationId, email!, "Nachrücken: Platz im Kurs verfügbar",
+                    body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
     }
 
@@ -1415,14 +1535,19 @@ public sealed class CourseService(
         return string.IsNullOrWhiteSpace(locationText) ? null : locationText;
     }
 
-    /// <summary>Liest die konfigurierte öffentliche Basisadresse oder verwendet die Anfrage-Adresse als Rückfall.</summary>
+    /// <summary>Löst die öffentliche Basisadresse aus den effektiven SMTP-Einstellungen oder der Anfrage auf.</summary>
     private async Task<string> ResolvePublicBaseUrlAsync(
         Guid organizationId, string? fallbackBaseUrl, CancellationToken cancellationToken)
     {
-        var configured = await db.OrganizationSmtpSettings.AsNoTracking().Where(item =>
-                item.OrganizationId == organizationId).Select(item => item.PublicBaseUrl).SingleOrDefaultAsync(cancellationToken);
+        var configured = smtpSettings is null
+            ? await db.OrganizationSmtpSettings.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId).Select(item => item.PublicBaseUrl).SingleOrDefaultAsync(cancellationToken)
+            : (await smtpSettings.GetAsync(organizationId, cancellationToken)).PublicBaseUrl;
         var value = !string.IsNullOrWhiteSpace(configured) ? configured : fallbackBaseUrl;
-        return string.IsNullOrWhiteSpace(value) ? "http://localhost:5173" : value.TrimEnd('/');
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new InvalidOperationException("Für Kursbestätigungen ist eine gültige öffentliche Basisadresse erforderlich.");
+        return value!.TrimEnd('/');
     }
 
     /// <summary>Liefert den Vereinsnamen für E-Mail-Texte.</summary>

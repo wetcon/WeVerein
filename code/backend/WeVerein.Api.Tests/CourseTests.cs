@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Controllers;
 using WeVerein.Api.Data;
@@ -215,7 +217,7 @@ public sealed class CourseTests
         SeedOrganization(db, organizationId, "Testverein");
         SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
         var sender = new TestSender();
-        var service = new CourseService(db, sender);
+        var service = new CourseService(db, sender, CreateSmtpSettings(db));
         var start = DateTimeOffset.UtcNow.AddDays(10);
         var course = await service.CreateCourseAsync(organizationId, actorId,
             ValidCourseRequest(start, null, isPublished: true, maxParticipants: 1, category: "Gesundheit"), CancellationToken.None);
@@ -270,7 +272,7 @@ public sealed class CourseTests
         Assert.NotNull(offered.OfferExpiresAt);
         Assert.InRange(offered.OfferExpiresAt!.Value, promotedAt.AddHours(24).AddMinutes(-1), promotedAt.AddHours(24).AddMinutes(1));
         Assert.Contains(sender.Messages, message => message.Subject.Contains("Nachrücken", StringComparison.Ordinal) &&
-            message.Body.Contains("kursbestaetigung=", StringComparison.Ordinal));
+            message.Body.Contains("https://kurse.example/?kursbestaetigung=", StringComparison.Ordinal));
 
         var offerMessage = sender.Messages.Last(message => message.Subject.Contains("Nachrücken", StringComparison.Ordinal));
         var token = ExtractToken(offerMessage.Body);
@@ -310,11 +312,59 @@ public sealed class CourseTests
         Assert.Equal("CoursesRead", policy);
     }
 
+    /// <summary>Verhindert Bestätigungslinks ohne öffentliche Basisadresse.</summary>
+    [Fact]
+    public async Task PublicConfirmationRequiresPublicBaseUrlWhenNoRequestFallbackExists()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true), CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "extern@example.invalid"), null, CancellationToken.None));
+        Assert.Empty(sender.Messages);
+        Assert.Empty(await db.CourseEnrollments.AsNoTracking().ToListAsync());
+    }
+
+    /// <summary>Prüft, dass bei einem Datenbankfehler keine Bestätigung einer nicht gespeicherten Anmeldung versendet wird.</summary>
+    [Fact]
+    public async Task PublicEnrollmentDoesNotSendConfirmationWhenSavingFails()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true), CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_enrollment BEFORE INSERT ON CourseEnrollments BEGIN SELECT RAISE(ABORT, 'rejected'); END;");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "extern@example.invalid"), "https://verein.example", CancellationToken.None));
+        Assert.Empty(sender.Messages);
+        Assert.Empty(await db.CourseEnrollments.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Participants.AsNoTracking().ToListAsync());
+    }
+
     /// <summary>Prüft Mitgliedspreis, hinterlegtes Mandat, externen Pflicht-SEPA, Kurslauf-Export, Einzug, Rückgabe und Zahlungshistorie.</summary>
     [Fact]
     public async Task MemberAndExternalCourseFeesFlowThroughBundledRunAndMemberPaymentHistory()
     {
-        await using var db = CreateDatabase();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
         var organizationId = Guid.NewGuid();
         var actorId = Guid.NewGuid();
         var memberId = Guid.NewGuid();
@@ -398,6 +448,15 @@ public sealed class CourseTests
         Assert.Equal("Included", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
             item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId)).PaymentStatus);
 
+        await Assert.ThrowsAsync<InvalidOperationException>(() => courses.CancelEnrollmentAsync(organizationId, actorId,
+            course.CourseId, memberEnrollment.CourseEnrollmentId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => courses.CancelMemberEnrollmentAsync(accountId,
+            memberEnrollment.CourseEnrollmentId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => courses.MarkEnrollmentPaidAsync(organizationId, actorId,
+            course.CourseId, memberEnrollment.CourseEnrollmentId, CancellationToken.None));
+        Assert.Equal("Included", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId)).PaymentStatus);
+
         var collected = await runs.ConfirmCollectionAsync(organizationId, actorId, run.CoursePaymentRunId,
             new ConfirmCoursePaymentCollectionRequest { Confirmed = true }, CancellationToken.None);
         Assert.Equal("Collected", collected!.Status);
@@ -412,13 +471,20 @@ public sealed class CourseTests
         Assert.Equal("Course", courseCharge.Source);
         Assert.Equal(60m, courseCharge.Amount);
 
+        var cancelledAfterCollection = await courses.CancelMemberEnrollmentAsync(accountId,
+            memberEnrollment.CourseEnrollmentId, CancellationToken.None);
+        Assert.Equal("Cancelled", cancelledAfterCollection!.Status);
+        Assert.Equal("Paid", cancelledAfterCollection.PaymentStatus);
+        var runAfterCancellation = await runs.GetAsync(organizationId, run.CoursePaymentRunId, CancellationToken.None);
+        Assert.Equal(60m, runAfterCancellation!.Items.Single(item => item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId).Amount);
+
         var returned = await runs.ReturnEnrollmentAsync(organizationId, actorId, run.CoursePaymentRunId,
             memberEnrollment.CourseEnrollmentId, new ReturnCoursePaymentRequest { Reason = "Kontowechsel" }, CancellationToken.None);
         Assert.Equal("Failed", returned!.Items.Single(item => item.CourseEnrollmentId == memberEnrollment.CourseEnrollmentId).PaymentStatus);
         var historyAfterReturn = await new MemberPortalService(db).GetPaymentHistoryAsync(accountId, CancellationToken.None);
         Assert.Equal(2, historyAfterReturn.Payments.Count);
         Assert.Contains(historyAfterReturn.Payments, item => item.Kind == "Return" && item.Source == "Course" &&
-            item.Reason == "Kontowechsel" && item.ContributionGroupName == "Kurs Programm");
+            item.Reason == "Kontowechsel" && item.Amount == 60m && item.ContributionGroupName == "Kurs Programm");
 
         var storedMember = await db.Members.AsNoTracking().SingleAsync(item => item.MemberId == memberId);
         Assert.Equal("Mina", storedMember.FirstName);
@@ -426,6 +492,81 @@ public sealed class CourseTests
             .GetPaymentFileAsync(organizationId, exported.PaymentFile!.PaymentFileId, CancellationToken.None);
         Assert.NotNull(exportedFile);
         Assert.Equal(paymentFile.FileName, exportedFile!.FileName);
+    }
+
+    /// <summary>Prüft die Sperre exportierter Gebühren bei unterschiedlichen Stornobeträgen und einer Rückgabe.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(15, false)]
+    [InlineData(15, true)]
+    public async Task ExportedCourseFeeCannotBeChangedBeforeRunIsClosed(int cancellationFee, bool returnBeforeCollection)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein",
+            """{"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"Testverein"}""");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var sender = new TestSender();
+        var courses = new CourseService(db, sender);
+        var course = await courses.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, cancellationFee: cancellationFee),
+            CancellationToken.None);
+        var enrollment = await courses.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "extern@example.invalid"), "https://verein.example", CancellationToken.None);
+        await courses.ConfirmPublicEnrollmentAsync(ExtractToken(sender.Messages[0].Body), CancellationToken.None);
+        var runs = new CoursePaymentService(db);
+        var run = await runs.CreateAsync(organizationId, actorId,
+            new CreateCoursePaymentRunRequest { PlannedCollectionDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)) }, CancellationToken.None);
+        await using var staleDb = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await staleDb.CourseEnrollments.SingleAsync(item => item.CourseEnrollmentId == enrollment!.CourseEnrollmentId);
+        await staleDb.CoursePaymentRuns.SingleAsync(item => item.CoursePaymentRunId == run.CoursePaymentRunId);
+        var exported = await runs.ExportAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ExportCoursePaymentRunRequest { Confirmed = true }, CancellationToken.None);
+        var file = await db.PaymentFiles.AsNoTracking().SingleAsync(item => item.PaymentFileId == exported!.PaymentFile!.PaymentFileId);
+        var originalBytes = file.FileData.ToArray();
+
+        var staleCourses = new CourseService(staleDb, new TestSender());
+        var staleRuns = new CoursePaymentService(staleDb);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => staleRuns.ExportAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ExportCoursePaymentRunRequest { Confirmed = true }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => staleRuns.DeleteAsync(organizationId, actorId,
+            run.CoursePaymentRunId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => staleCourses.CancelEnrollmentAsync(organizationId, actorId,
+            course.CourseId, enrollment!.CourseEnrollmentId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => staleCourses.MarkEnrollmentPaidAsync(organizationId, actorId,
+            course.CourseId, enrollment!.CourseEnrollmentId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => courses.CancelEnrollmentAsync(organizationId, actorId,
+            course.CourseId, enrollment!.CourseEnrollmentId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => courses.MarkEnrollmentPaidAsync(organizationId, actorId,
+            course.CourseId, enrollment!.CourseEnrollmentId, CancellationToken.None));
+        if (returnBeforeCollection)
+        {
+            await runs.ReturnEnrollmentAsync(organizationId, actorId, run.CoursePaymentRunId, enrollment!.CourseEnrollmentId,
+                new ReturnCoursePaymentRequest { Reason = "Rückgabe" }, CancellationToken.None);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => courses.CancelEnrollmentAsync(organizationId, actorId,
+                course.CourseId, enrollment.CourseEnrollmentId, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => courses.MarkEnrollmentPaidAsync(organizationId, actorId,
+                course.CourseId, enrollment.CourseEnrollmentId, CancellationToken.None));
+        }
+        await runs.ConfirmCollectionAsync(organizationId, actorId, run.CoursePaymentRunId,
+            new ConfirmCoursePaymentCollectionRequest { Confirmed = true }, CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => staleRuns.ConfirmCollectionAsync(organizationId, actorId,
+            run.CoursePaymentRunId, new ConfirmCoursePaymentCollectionRequest { Confirmed = true }, CancellationToken.None));
+        Assert.Equal(originalBytes, (await db.PaymentFiles.AsNoTracking().SingleAsync(item => item.PaymentFileId == file.PaymentFileId)).FileData);
+        var events = await db.CoursePaymentEvents.AsNoTracking().Where(item => item.CourseEnrollmentId == enrollment!.CourseEnrollmentId).ToListAsync();
+        Assert.Equal(80m, Assert.Single(events).Amount);
+        Assert.Equal(returnBeforeCollection ? "Return" : "Charge", events[0].Kind);
+        if (!returnBeforeCollection)
+        {
+            var cancelled = await courses.CancelEnrollmentAsync(organizationId, actorId, course.CourseId,
+                enrollment!.CourseEnrollmentId, CancellationToken.None);
+            Assert.Equal("Paid", cancelled!.PaymentStatus);
+            Assert.Equal(cancellationFee, cancelled.CancellationFee);
+        }
     }
 
     /// <summary>Prüft, dass ein Mitglied für die Kursgebühr das Mandat und Konto seines zugeordneten Zahlers verwendet.</summary>
@@ -560,7 +701,7 @@ public sealed class CourseTests
         var memberOne = await SeedMemberWithAccountAsync(db, organizationId, "Eins", "eins@example.invalid");
         var memberTwo = await SeedMemberWithAccountAsync(db, organizationId, "Zwei", "zwei@example.invalid");
         var sender = new TestSender();
-        var service = new CourseService(db, sender);
+        var service = new CourseService(db, sender, CreateSmtpSettings(db));
         var course = await service.CreateCourseAsync(organizationId, actorId,
             ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 1,
                 cancellationFee: 15m), CancellationToken.None);
@@ -675,6 +816,178 @@ public sealed class CourseTests
         Assert.Contains("Paula Nachweis", System.Text.Encoding.UTF8.GetString(export!.Data));
     }
 
+    /// <summary>Prüft die Kontaktlöschung einer tatsächlichen Selbstzahlerbuchung in Datenbank, Teilnehmerliste und CSV.</summary>
+    [Fact]
+    public async Task FinishedSelfPayerCourseHidesContactCopiesButKeepsBillingData()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender);
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, requiresProof: false), CancellationToken.None);
+        var booking = await service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "eva@example.invalid"), "https://verein.example", CancellationToken.None);
+        await service.ConfirmPublicEnrollmentAsync(ExtractToken(sender.Messages[0].Body), CancellationToken.None);
+        await service.ProcessBackgroundAsync(DateTimeOffset.UtcNow.AddDays(11), CancellationToken.None);
+        var stored = await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == booking!.CourseEnrollmentId);
+        var participant = await db.Participants.AsNoTracking().SingleAsync(item => item.ParticipantId == stored.ParticipantId);
+        Assert.Null(participant.FirstName);
+        Assert.Null(participant.LastName);
+        Assert.Null(participant.Email);
+        Assert.Null(stored.PayerEmail);
+        Assert.Equal("Eva Extern", stored.PayerName);
+        Assert.Equal("DE89370400440532013000", stored.PayerIban);
+        var response = Assert.Single((await service.ListEnrollmentsAsync(organizationId, actorId, course.CourseId, CancellationToken.None))!);
+        Assert.Null(response.PayerName);
+        Assert.Null(response.PayerEmail);
+        Assert.Null(response.PayerInvoiceAddress);
+        var csv = System.Text.Encoding.UTF8.GetString((await service.ExportEnrollmentsAsync(organizationId, actorId, course.CourseId, CancellationToken.None))!.Data);
+        Assert.DoesNotContain("Eva Extern", csv);
+        Assert.DoesNotContain("eva@example.invalid", csv);
+        Assert.DoesNotContain("Straße 1", csv);
+    }
+
+    /// <summary>Prüft parallele öffentliche Buchungen und Mitgliedsdubletten mit unabhängigen SQLite-Verbindungen.</summary>
+    [Fact]
+    public async Task ConcurrentBookingsRespectCapacityAndMemberUniqueness()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"weverein-course-{Guid.NewGuid():N}.db");
+        var options = new DbContextOptionsBuilder<WeVereinDbContext>()
+            .UseSqlite($"Data Source={path};Pooling=False;Default Timeout=30").Options;
+        try
+        {
+            await using var db = new WeVereinDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            var organizationId = Guid.NewGuid();
+            var actorId = Guid.NewGuid();
+            SeedOrganization(db, organizationId, "Testverein");
+            SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+            var member = await SeedMemberWithAccountAsync(db, organizationId, "Mia", "mia@example.invalid");
+            var service = new CourseService(db, new TestSender());
+            var course = await service.CreateCourseAsync(organizationId, actorId,
+                ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 1), CancellationToken.None);
+            var memberCourse = await service.CreateCourseAsync(organizationId, actorId,
+                ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 5), CancellationToken.None);
+
+            var bookings = await Task.WhenAll(Enumerable.Range(0, 4).Select(index => Task.Run(async () =>
+            {
+                await using var context = new WeVereinDbContext(options);
+                return await new CourseService(context, new TestSender()).SubmitPublicEnrollmentAsync(organizationId,
+                    ValidPublicRequest(course.CourseId, $"person{index}@example.invalid"), "https://verein.example", CancellationToken.None);
+            })));
+            Assert.Single(bookings, item => item!.Status == "PendingConfirmation");
+            Assert.Equal(3, bookings.Count(item => item!.Status == "Waitlisted"));
+            var firstId = bookings.Single(booking => booking!.Status == "PendingConfirmation")!.CourseEnrollmentId;
+            var first = await db.CourseEnrollments.SingleAsync(item => item.CourseEnrollmentId == firstId);
+            first.Status = "Cancelled";
+            await db.SaveChangesAsync();
+            await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            {
+                await using var context = new WeVereinDbContext(options);
+                await new CourseService(context, new TestSender(), CreateSmtpSettings(context))
+                    .ProcessBackgroundAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+            })));
+            var states = await db.CourseEnrollments.AsNoTracking().Where(item => item.CourseId == course.CourseId).ToListAsync();
+            Assert.Single(states, item => item.Status == "Offered");
+            Assert.Equal(2, states.Count(item => item.Status == "Waitlisted"));
+
+            var memberResults = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            {
+                await using var context = new WeVereinDbContext(options);
+                try
+                {
+                    await new CourseService(context, new TestSender()).EnrollMemberAsync(member.AccountId,
+                        new MemberCourseEnrollmentRequest { CourseId = memberCourse.CourseId }, CancellationToken.None);
+                    return true;
+                }
+                catch (ArgumentException) { return false; }
+            })));
+            Assert.Single(memberResults, result => result);
+            Assert.Single(await db.CourseEnrollments.AsNoTracking().Where(item => item.CourseId == memberCourse.CourseId &&
+                item.MemberId == member.MemberId).ToListAsync());
+            var secondMember = await SeedMemberWithAccountAsync(db, organizationId, "Max", "max@example.invalid");
+            await service.EnrollMemberAsync(secondMember.AccountId, new MemberCourseEnrollmentRequest
+            {
+                CourseId = memberCourse.CourseId
+            }, CancellationToken.None);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateCourseAsync(organizationId, actorId,
+                memberCourse.CourseId, new CourseRequest { MaxParticipants = 1 }, CancellationToken.None));
+            Assert.Equal(5, await db.Courses.AsNoTracking().Where(item => item.CourseId == memberCourse.CourseId)
+                .Select(item => item.MaxParticipants).SingleAsync());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>Prüft die Wiederaufnahme einer Warteliste und ihren Vorrang vor neuen Buchungen.</summary>
+    [Fact]
+    public async Task BackgroundPromotesWaitingPeopleAfterInterruptedRelease()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender, CreateSmtpSettings(db));
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 1), CancellationToken.None);
+        var first = await service.SubmitPublicEnrollmentAsync(organizationId, ValidPublicRequest(course.CourseId, "eins@example.invalid"),
+            "https://verein.example", CancellationToken.None);
+        var second = await service.SubmitPublicEnrollmentAsync(organizationId, ValidPublicRequest(course.CourseId, "zwei@example.invalid"),
+            "https://verein.example", CancellationToken.None);
+        var original = await db.CourseEnrollments.SingleAsync(item => item.CourseEnrollmentId == first!.CourseEnrollmentId);
+        original.Status = "Cancelled";
+        await db.SaveChangesAsync();
+        var third = await service.SubmitPublicEnrollmentAsync(organizationId, ValidPublicRequest(course.CourseId, "drei@example.invalid"),
+            "https://verein.example", CancellationToken.None);
+        Assert.Equal("Waitlisted", third!.Status);
+        await service.ProcessBackgroundAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal("Offered", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == second!.CourseEnrollmentId)).Status);
+        Assert.Equal("Waitlisted", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == third.CourseEnrollmentId)).Status);
+    }
+
+    /// <summary>Prüft, dass Stornierungen nach Kursende kein neues Wartelistenangebot auslösen.</summary>
+    [Fact]
+    public async Task CancellationAfterCourseEndDoesNotPromoteWaitlist()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        var service = new CourseService(db, new TestSender(), CreateSmtpSettings(db));
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 1), CancellationToken.None);
+        var first = await service.SubmitPublicEnrollmentAsync(organizationId, ValidPublicRequest(course.CourseId, "eins@example.invalid"),
+            "https://verein.example", CancellationToken.None);
+        var second = await service.SubmitPublicEnrollmentAsync(organizationId, ValidPublicRequest(course.CourseId, "zwei@example.invalid"),
+            "https://verein.example", CancellationToken.None);
+        var session = await db.CourseSessions.SingleAsync(item => item.CourseId == course.CourseId);
+        session.StartsAt = DateTimeOffset.UtcNow.AddDays(-2);
+        session.EndsAt = DateTimeOffset.UtcNow.AddDays(-1);
+        await db.SaveChangesAsync();
+        await service.CancelEnrollmentAsync(organizationId, actorId, course.CourseId, first!.CourseEnrollmentId, CancellationToken.None);
+        await service.ProcessBackgroundAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal("Waitlisted", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == second!.CourseEnrollmentId)).Status);
+    }
+
     /// <summary>Prüft, dass ein Rollenverwalter die neuen Kursrechte zur Einführung selbst über Rollen vergeben und sich zuweisen kann.</summary>
     [Fact]
     public async Task RoleManagerCanAssignCoursePermissionsToRoleAndSelf()
@@ -700,6 +1013,22 @@ public sealed class CourseTests
     /// <summary>Erstellt eine isolierte In-Memory-Datenbank für die Kurstests.</summary>
     private static WeVereinDbContext CreateDatabase() =>
         new(new DbContextOptionsBuilder<WeVereinDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+
+    /// <summary>Erstellt SMTP-Einstellungen ausschließlich aus der Anwendungskonfiguration.</summary>
+    private static ISmtpSettingsService CreateSmtpSettings(WeVereinDbContext db) =>
+        new SmtpSettingsService(db, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Smtp:PublicBaseUrl"] = "https://kurse.example"
+        }).Build(), new TestSmtpProtector());
+
+    /// <summary>Ersetzt den SMTP-Passwortschutz in Tests ohne gespeichertes Passwort.</summary>
+    private sealed class TestSmtpProtector : ISmtpSettingsProtector
+    {
+        /// <summary>Gibt den Testwert unverändert zurück.</summary>
+        public string Protect(string password) => password;
+        /// <summary>Gibt den Testwert unverändert zurück.</summary>
+        public string Unprotect(string encryptedPassword) => encryptedPassword;
+    }
 
     /// <summary>Legt eine Organisation mit optionalen Einstellungen an.</summary>
     private static void SeedOrganization(WeVereinDbContext db, Guid organizationId, string name, string settings = "{}")

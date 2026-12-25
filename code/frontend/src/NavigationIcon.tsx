@@ -1,7 +1,7 @@
 type NavigationIconProps = {
   name: 'dashboard' | 'home' | 'wallet' | 'menu' | 'profile' | 'asc' | 'desc' | 'filter' | 'columns' | 'members' | 'exits' | 'import' | 'install' | 'administration' | 'organization' | 'administrators' | 'roles' | 'groups' | 'customFields' | 'audit' | 'login' | 'notifications' | 'recycle' | 'quality' | 'contacts' | 'contributions' | 'finance' | 'email' | 'calendar' | 'meetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'courses'
     | 'forum' | 'poll' | 'add' | 'back' | 'send' | 'flag' | 'lock' | 'unlock' | 'close' | 'refresh' | 'search' | 'save' | 'check'
-    | 'file' | 'image' | 'link' | 'more' | 'upload' | 'associations' | 'statistics'
+    | 'file' | 'image' | 'link' | 'more' | 'upload' | 'associations' | 'statistics' | 'share'
 }
 
 /** Zeigt das zur Navigation gehörende Symbol. */
@@ -61,6 +61,7 @@ function NavigationIcon({ name }: NavigationIconProps) {
       {name === 'integrations' && <><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1" /><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" /></>}
       {name === 'associations' && <><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-5h6v5M9 11h6" /></>}
       {name === 'statistics' && <><path d="M4 20V4M4 20h16M8 17v-6M12 17V7M16 17v-9M20 17v-4" /></>}
+      {name === 'share' && <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" /></>}
     </svg>
   )
 }

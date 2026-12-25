@@ -14,6 +14,7 @@ type Course = {
   locationId: string | null; locationName: string | null; memberPrice: number; externalPrice: number
   currency: string; minParticipants: number; maxParticipants: number; registrationDeadline: string
   cancellationFee: number; requiresParticipationProof: boolean; isPublished: boolean
+  leaderName: string | null
   sessions: Session[]; leaderAdministratorIds: string[]; leaderNames: string[]; formFields: FormField[]
   confirmedCount: number; waitlistCount: number; createdAt: string; updatedAt: string
 }
@@ -55,6 +56,7 @@ type CourseDraft = {
   courseId?: string; title: string; description: string; category: string; locationName: string
   memberPrice: string; externalPrice: string; currency: string; minParticipants: string; maxParticipants: string
   registrationDeadline: string; cancellationFee: string; requiresParticipationProof: boolean; isPublished: boolean
+  leaderName: string
   repeatCount: string; repeatInterval: RepeatInterval
   sessions: SessionDraft[]
   leaderIds: string[]; formFields: { key: string; label: string; type: string; required: boolean }[]
@@ -197,7 +199,7 @@ function emptyDraft(): CourseDraft {
   return {
     title: '', description: '', category: '', locationName: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',
-    requiresParticipationProof: true, isPublished: false,
+    requiresParticipationProof: true, isPublished: false, leaderName: '',
     repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: [{ title: '', startsAt: start, endsAt: end }], leaderIds: [], formFields: [],
   }
@@ -212,6 +214,7 @@ function draftFromCourse(course: Course): CourseDraft {
     minParticipants: String(course.minParticipants), maxParticipants: String(course.maxParticipants),
     registrationDeadline: toLocalInput(course.registrationDeadline), cancellationFee: String(course.cancellationFee),
     requiresParticipationProof: course.requiresParticipationProof, isPublished: course.isPublished,
+    leaderName: course.leaderName ?? '',
     repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: course.sessions.map((session) => ({
       courseSessionId: session.courseSessionId, title: session.title ?? '',
@@ -317,7 +320,7 @@ export default function CoursesPage({
       minParticipants: Number(value.minParticipants), maxParticipants: Number(value.maxParticipants),
       registrationDeadline: new Date(value.registrationDeadline).toISOString(),
       cancellationFee: Number(value.cancellationFee), requiresParticipationProof: value.requiresParticipationProof,
-      isPublished: value.isPublished,
+      isPublished: value.isPublished, leaderName: value.leaderName.trim(),
       sessions: value.sessions.map((session) => ({
         courseSessionId: session.courseSessionId ?? null, title: session.title || null,
         startsAt: new Date(session.startsAt).toISOString(), endsAt: new Date(session.endsAt).toISOString(),
@@ -623,13 +626,15 @@ export default function CoursesPage({
                 </div>)}
                 <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, sessions: [...draft.sessions, { title: '', startsAt: futureLocal(72), endsAt: futureLocal(74) }] })}>Termin hinzufügen</button>
               </fieldset>
-              {leaders.length > 0 && <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kursleitung</legend>
-                {leaders.map((leader) => <label className="dt-check" key={leader.administratorId}>
+              <label className="dt-field admin-field-wide"><span className="dt-field__label">Kursleitung</span><input className="dt-input" maxLength={200} placeholder="Frei wählbarer Name" value={draft.leaderName} onChange={(event) => setDraft({ ...draft, leaderName: event.target.value })} /></label>
+              <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kursleitung aus der Datenbank</legend>
+                <p className="dt-field__note">Nur aktive Konten mit Kurs-Leserecht werden angeboten.</p>
+                {leaders.length === 0 ? <p className="dt-muted">Keine aktiven Administrationskonten mit Kurs-Leserecht verfügbar.</p> : leaders.map((leader) => <label className="dt-check" key={leader.administratorId}>
                   <input type="checkbox" checked={draft.leaderIds.includes(leader.administratorId)}
                     onChange={(event) => setDraft({ ...draft, leaderIds: event.target.checked ? [...draft.leaderIds, leader.administratorId] : draft.leaderIds.filter((id) => id !== leader.administratorId) })} />
                   {leader.name} ({leader.email})
                 </label>)}
-              </fieldset>}
+              </fieldset>
               <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Zusatzfragen im Anmeldeformular</legend>
                 {draft.formFields.map((field, index) => <div className="course-field-row" key={`field-${index}`}>
                   <label className="dt-field"><span className="dt-field__label">Bezeichnung</span><input className="dt-input" required maxLength={200} value={field.label} onChange={(event) => setDraft({ ...draft, formFields: draft.formFields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) })} /></label>

@@ -141,6 +141,70 @@ public sealed class CourseTests
         Assert.Single(single!.Sessions);
     }
 
+    /// <summary>Prüft, dass Kursleitung als freier Name gespeichert und aus der Datenbank nur mit Kurs-Leserecht angeboten wird.</summary>
+    [Fact]
+    public async Task AvailableLeadersRequireCourseReadPermissionAndLeaderNameIsStored()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var readerId = Guid.NewGuid();
+        var roleReaderId = Guid.NewGuid();
+        var writerOnlyId = Guid.NewGuid();
+        var inactiveReaderId = Guid.NewGuid();
+        var otherOrganizationReaderId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        SeedAdministrator(db, organizationId, readerId, "Lea", "Leserecht", "lea@example.invalid");
+        SeedAdministrator(db, organizationId, roleReaderId, "Rita", "Rolle", "rita@example.invalid");
+        SeedAdministrator(db, organizationId, writerOnlyId, "Werner", "Schreibrecht", "werner@example.invalid");
+        SeedAdministrator(db, organizationId, inactiveReaderId, "Ina", "Inaktiv", "ina@example.invalid", "Inactive");
+        SeedOrganization(db, Guid.NewGuid(), "Anderer Verein");
+        var otherOrganizationId = db.Organizations.Local.Single(item => item.Name == "Anderer Verein").OrganizationId;
+        SeedAdministrator(db, otherOrganizationId, otherOrganizationReaderId, "Otto", "Anders", "otto@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        await GrantPermissionsAsync(db, organizationId, readerId, "courses.read");
+        await GrantPermissionsAsync(db, organizationId, writerOnlyId, "courses.write");
+        await GrantPermissionsAsync(db, organizationId, inactiveReaderId, "courses.read");
+        await GrantPermissionsAsync(db, otherOrganizationId, otherOrganizationReaderId, "courses.read");
+        var role = new OrganizationRole
+        {
+            RoleId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Kursleser",
+            Permissions = System.Text.Json.JsonSerializer.Serialize(new[] { "courses.read" })
+        };
+        db.OrganizationRoles.Add(role);
+        db.AdministratorRoleAssignments.Add(new AdministratorRoleAssignment
+        {
+            OrganizationId = organizationId, AdministratorId = roleReaderId, RoleId = role.RoleId
+        });
+        await db.SaveChangesAsync();
+        var service = new CourseService(db, new TestSender());
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+
+        var available = await service.ListAvailableLeadersAsync(organizationId, CancellationToken.None);
+        var availableIds = available.Select(item => item.AdministratorId).ToHashSet();
+        Assert.Contains(actorId, availableIds);
+        Assert.Contains(readerId, availableIds);
+        Assert.Contains(roleReaderId, availableIds);
+        Assert.DoesNotContain(writerOnlyId, availableIds);
+        Assert.DoesNotContain(inactiveReaderId, availableIds);
+        Assert.DoesNotContain(otherOrganizationReaderId, availableIds);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, readerId, leaderName: new string('x', 201)), CancellationToken.None));
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, readerId, title: "Kurs mit freier Leitung", leaderName: "  Externe Trainerin  "),
+            CancellationToken.None);
+        Assert.Equal("Externe Trainerin", course.LeaderName);
+        Assert.Equal(["Externe Trainerin", "Lea Leserecht"], course.LeaderNames);
+        Assert.Equal([readerId], course.LeaderAdministratorIds);
+
+        var cleared = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId,
+            new CourseRequest { LeaderName = "   " }, CancellationToken.None);
+        Assert.Null(cleared!.LeaderName);
+        Assert.Equal(["Lea Leserecht"], cleared.LeaderNames);
+    }
+
     /// <summary>Prüft Double-Opt-in mit einstündiger Reservierung, Warteliste, Nachrücken mit 24 Stunden und Katalogdaten ohne Namen.</summary>
     [Fact]
     public async Task PublicEnrollmentUsesDoubleOptInWaitlistPromotionAndExpiry()
@@ -698,7 +762,7 @@ public sealed class CourseTests
         DateTimeOffset start, Guid? leaderId, string title = "Kurs Programm", bool isPublished = false,
         int minParticipants = 1, int maxParticipants = 5, decimal cancellationFee = 10m, string? category = null,
         IReadOnlyList<CourseSessionRequest>? sessions = null, Guid? locationId = null, bool requiresProof = true,
-        string? locationName = null) =>
+        string? locationName = null, string? leaderName = null) =>
         new()
         {
             Title = title,
@@ -706,6 +770,7 @@ public sealed class CourseTests
             Category = category ?? "Allgemein",
             LocationId = locationId,
             LocationName = locationName,
+            LeaderName = leaderName,
             MemberPrice = 60m,
             ExternalPrice = 80m,
             Currency = "EUR",

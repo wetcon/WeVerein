@@ -248,6 +248,31 @@ function nextCourseSession(sessions: MemberCourseSession[], now: number) {
   return sessions.find((session) => Date.parse(session.endsAt) > now) ?? sessions[sessions.length - 1]
 }
 
+/** Prüft, ob der Browser Kalenderdateien über das System-Teilen-Menü teilen kann. */
+function supportsCalendarSharing() {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false
+  try {
+    return navigator.canShare({ files: [new File([''], 'termin.ics', { type: 'text/calendar' })] })
+  } catch {
+    return false
+  }
+}
+
+/** Lädt die iCalendar-Datei eines Termins samt Dateinamen aus der Antwort. */
+async function fetchCalendarFile(eventId: string) {
+  const response = await fetch(`/api/member-access/events/${encodeURIComponent(eventId)}/calendar.ics`, { cache: 'no-store' })
+  if (!response.ok) throw new Error(await portalError(response, 'Die Kalenderdatei konnte nicht geladen werden.'))
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  const plain = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+  let fileName = 'termin.ics'
+  try {
+    if (encoded) fileName = decodeURIComponent(encoded)
+    else if (plain) fileName = plain
+  } catch { fileName = plain ?? 'termin.ics' }
+  return { blob: await response.blob(), fileName }
+}
+
 /** Formatiert einen Beitrags- oder Mandatszeitraum ohne Verschiebung des Kalendertags. */
 function contributionDate(value: string) {
   return new Intl.DateTimeFormat('de-DE').format(new Date(`${value}T00:00:00`))
@@ -465,6 +490,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [confirmation, setConfirmation] = useState('')
   const [overview, setOverview] = useState<ContributionOverview | null>(null)
   const [eventList, setEventList] = useState<LoadState<PortalEvent[]>>({ status: 'loading' })
+  const [canShareCalendar] = useState(supportsCalendarSharing)
   const [meetings, setMeetings] = useState<PortalMeeting[]>([])
   const [profile, setProfile] = useState<PortalProfile | null>(null)
   const [profileForm, setProfileForm] = useState<PortalProfileForm | null>(null)
@@ -766,6 +792,46 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     } finally { setBusy(false) }
   }
 
+  /** Startet den Browser-Download einer geladenen Kalenderdatei. */
+  function downloadCalendarFile(blob: Blob, fileName: string) {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+
+  /** Lädt die Kalenderdatei eines Termins herunter oder öffnet sie im Kalenderprogramm. */
+  async function transferEventToCalendar(eventId: string) {
+    setError(''); setMessage('')
+    try {
+      const { blob, fileName } = await fetchCalendarFile(eventId)
+      downloadCalendarFile(blob, fileName)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Die Kalenderdatei konnte nicht geladen werden.')
+    }
+  }
+
+  /** Übergibt die Kalenderdatei eines Termins an das System-Teilen-Menü oder lädt sie als Rückfallweg herunter. */
+  async function shareEventToCalendar(eventId: string, title: string) {
+    setError(''); setMessage('')
+    try {
+      const { blob, fileName } = await fetchCalendarFile(eventId)
+      const file = new File([blob], fileName, { type: 'text/calendar' })
+      if (typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] })) {
+        downloadCalendarFile(blob, fileName)
+        return
+      }
+      await navigator.share({ files: [file], title })
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') return
+      setError(cause instanceof Error ? cause.message : 'Der Termin konnte nicht geteilt werden.')
+    }
+  }
+
   /** Speichert die freigegebenen eigenen Profilfelder. */
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -1020,6 +1086,14 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       {isCourseSession
         ? <span>Kursbuchung · Bestätigt</span>
         : <><span>Ihr Status: {portalParticipationLabel(item.myStatus)} · {item.confirmedCount} bestätigt</span>{renderParticipation(item)}</>}
+      <div className="member-calendar-actions">
+        <button className="dt-iconbtn" type="button" aria-label="In Kalender übertragen" title="In Kalender übertragen" onClick={() => void transferEventToCalendar(item.eventId)}>
+          <NavigationIcon name="calendar" />
+        </button>
+        {canShareCalendar && <button className="dt-iconbtn" type="button" aria-label="Teilen" title="Teilen" onClick={() => void shareEventToCalendar(item.eventId, item.title)}>
+          <NavigationIcon name="share" />
+        </button>}
+      </div>
     </li>
   }
 

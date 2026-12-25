@@ -180,8 +180,20 @@ export default function PublicCoursesPage({
               <span className={`dt-badge ${course.availableSpots > 0 ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{course.availableSpots > 0 ? `${course.availableSpots} freie Plätze` : 'Ausgebucht'}</span>
             </div>
             {course.description && <p>{course.description}</p>}
+            <section className="public-course__sessions" aria-labelledby={`course-sessions-${course.courseId}`}>
+              <h3 id={`course-sessions-${course.courseId}`}>Termine</h3>
+              <div className="dt-table-scroll">
+                <table className="dt-table public-course-session-table">
+                  <thead><tr><th scope="col">Termin</th><th scope="col">Beginn</th><th scope="col">Ende</th></tr></thead>
+                  <tbody>{course.sessions.map((session, index) => <tr key={session.courseSessionId}>
+                    <td>{session.title || `Termin ${index + 1}`}</td>
+                    <td>{dateTime(session.startsAt)}</td>
+                    <td>{dateTime(session.endsAt)}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            </section>
             <dl className="profile-details">
-              <div><dt>Termine</dt><dd>{course.sessions.map((session) => `${session.title ? `${session.title}: ` : ''}${dateTime(session.startsAt)} bis ${dateTime(session.endsAt)}`).join(' · ')}</dd></div>
               {course.locationName && <div><dt>Ort</dt><dd>{course.locationName}</dd></div>}
               <div><dt>Mitgliederpreis</dt><dd>{money(course.memberPrice, course.currency)}</dd></div>
               <div><dt>Externenpreis</dt><dd>{money(course.externalPrice, course.currency)}</dd></div>

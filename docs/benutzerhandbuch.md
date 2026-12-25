@@ -33,13 +33,13 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 ## Mitglieder-App
 Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.
 
-- **Termine:** Terminübersicht mit Zu- und Absage sowie der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
+- **Termine:** Terminübersicht mit Zu- und Absage sowie Aktion **In Kalender übertragen** für Termine und bestätigte Kurstermine (iCalendar-Datei `.ics`, bei unterstützten Browsern zusätzlich **Teilen**) und der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
 - **Beiträge:** Zahlungen und Forderungen, Beitragsgruppen, Zahlerübersicht sowie Bankverbindung und SEPA-Mandat.
 - **Austausch:** Chat, Forum, Abstimmungen und Dateien.
 - **Profil:** Kontaktdaten, Anträge, Mitgliederliste, Benachrichtigungen, Installation als App, Bereichswechsel und Abmeldung.
 
 ## Kurse
-Kurse werden in der Vereinsverwaltung unter **Kurse → Kursprogramm** angelegt und veröffentlicht. Über **Anzahl der Terminwiederholungen** und **Abstand** erzeugen Sie aus dem ersten Termin zusätzliche Termine (täglich, wöchentlich oder monatlich); der erste Termin bleibt die Vorlage, und die erzeugten Termine lassen sich anschließend einzeln ändern, löschen oder manuell ergänzen. Mitglieder buchen zum Mitgliederpreis in der App. Externe buchen über die öffentliche Kursansicht auf der Vereinswebseite zum Externenpreis. Die öffentliche Ansicht zeigt keine Teilnehmernamen und keine Warteliste.
+Kurse werden in der Vereinsverwaltung unter **Kurse → Kursprogramm** angelegt und veröffentlicht. Über **Anzahl der Terminwiederholungen** und **Abstand** erzeugen Sie aus dem ersten Termin zusätzliche Termine (täglich, wöchentlich oder monatlich); der erste Termin bleibt die Vorlage, und die erzeugten Termine lassen sich anschließend einzeln ändern, löschen oder manuell ergänzen. Die Kursleitung können Sie als freien Namen eintragen; zur Auswahl aus der Datenbank erscheinen nur aktive Administrationskonten mit Kurs-Leserecht. Mitglieder buchen zum Mitgliederpreis in der App. Externe buchen über die öffentliche Kursansicht auf der Vereinswebseite zum Externenpreis. Die öffentliche Ansicht zeigt keine Teilnehmernamen und keine Warteliste.
 
 ## Häufige Fragen
 ### Warum sehe ich einen Menüpunkt nicht?

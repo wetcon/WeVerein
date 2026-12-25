@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Controllers;
 using WeVerein.Api.Data;
@@ -255,6 +257,103 @@ public sealed class EventsTests
         Assert.Equal("Confirmed", courseItem.MyStatus);
         var waitlistedVisible = await service.GetMemberEventsAsync(waitlistedAccountId, CancellationToken.None);
         Assert.DoesNotContain(waitlistedVisible, item => item.Source == "Course");
+    }
+
+    /// <summary>Erzeugt Kalenderdateien nur für sichtbare Termine und bestätigte Kurstermine und liefert sie über den Mitglieder-Endpunkt aus.</summary>
+    [Fact]
+    public async Task MemberCalendarFileIsScopedToVisibleEventsAndCourseSessions()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid(); var accountId = Guid.NewGuid();
+        var hiddenGroup = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var location = new Location
+        {
+            LocationId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Gymnastikhalle", Address = "Turnweg 3"
+        };
+        var course = new Course
+        {
+            CourseId = Guid.NewGuid(), OrganizationId = organizationId, Title = "Pilates",
+            Description = "Gymnastik mit Musik", Category = "Gesundheit", LocationId = location.LocationId,
+            MemberPrice = 30m, ExternalPrice = 80m, Currency = "EUR", MinParticipants = 1, MaxParticipants = 5,
+            RegistrationDeadline = now.AddDays(5), CancellationFee = 0m, IsPublished = true,
+            CreatedAt = now, UpdatedAt = now
+        };
+        var sessionStart = new DateTimeOffset(2027, 7, 1, 17, 0, 0, TimeSpan.Zero);
+        var session = new CourseSession
+        {
+            CourseSessionId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = course.CourseId,
+            Title = "Einheit 1", StartsAt = sessionStart, EndsAt = sessionStart.AddHours(1)
+        };
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Members.Add(new Member { MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" });
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "m@example.invalid", NormalizedEmail = "M@EXAMPLE.INVALID"
+        });
+        db.Groups.Add(new Group { GroupId = hiddenGroup, OrganizationId = organizationId, Name = "Fußball" });
+        db.Locations.Add(location);
+        db.Courses.Add(course);
+        db.CourseSessions.Add(session);
+        db.CourseEnrollments.Add(new CourseEnrollment
+        {
+            CourseEnrollmentId = Guid.NewGuid(), OrganizationId = organizationId, CourseId = course.CourseId,
+            MemberId = memberId, Status = "Confirmed", PriceAtEnrollment = 30m, CancellationFee = 0m,
+            Currency = "EUR", PaymentStatus = "Open", CreatedAt = now
+        });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var start = new DateTimeOffset(2027, 6, 1, 18, 0, 0, TimeSpan.Zero);
+        var visibleEvent = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Jahresempfang, groß", start, start.AddHours(2))
+            {
+                Description = "Mitglieder; willkommen", LocationName = "Vereinsheim, Saal"
+            }, CancellationToken.None);
+        var hiddenEvent = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Geheimes Training", start.AddDays(1), start.AddDays(1).AddHours(1))
+            {
+                Visibility = "Group", TargetGroupIds = [hiddenGroup]
+            }, CancellationToken.None);
+
+        var eventCalendar = await service.GetMemberCalendarAsync(accountId, visibleEvent.EventId, CancellationToken.None);
+        Assert.NotNull(eventCalendar);
+        Assert.Equal("Jahresempfang, groß.ics", eventCalendar!.FileName);
+        var eventText = Encoding.UTF8.GetString(eventCalendar.Content);
+        Assert.Contains("BEGIN:VCALENDAR\r\n", eventText);
+        Assert.Contains("METHOD:PUBLISH\r\n", eventText);
+        Assert.Equal(1, eventText.Split("BEGIN:VEVENT").Length - 1);
+        Assert.Contains($"UID:{visibleEvent.EventId}@weverein\r\n", eventText);
+        Assert.Contains("DTSTART:20270601T180000Z\r\n", eventText);
+        Assert.Contains("DTEND:20270601T200000Z\r\n", eventText);
+        Assert.Contains("SUMMARY:Jahresempfang\\, groß\r\n", eventText);
+        Assert.Contains("DESCRIPTION:Mitglieder\\; willkommen\r\n", eventText);
+        Assert.Contains("LOCATION:Vereinsheim\\, Saal\r\n", eventText);
+        Assert.DoesNotContain("\n", eventText.Replace("\r\n", string.Empty));
+
+        Assert.Null(await service.GetMemberCalendarAsync(accountId, hiddenEvent.EventId, CancellationToken.None));
+        Assert.Null(await service.GetMemberCalendarAsync(accountId, Guid.NewGuid(), CancellationToken.None));
+
+        var courseCalendar = await service.GetMemberCalendarAsync(accountId, session.CourseSessionId, CancellationToken.None);
+        Assert.NotNull(courseCalendar);
+        Assert.Equal("Pilates – Einheit 1.ics", courseCalendar!.FileName);
+        var courseText = Encoding.UTF8.GetString(courseCalendar.Content);
+        Assert.Contains($"UID:{session.CourseSessionId}@weverein\r\n", courseText);
+        Assert.Contains("SUMMARY:Pilates – Einheit 1\r\n", courseText);
+        Assert.Contains("LOCATION:Gymnastikhalle\\, Turnweg 3\r\n", courseText);
+        Assert.Contains("METHOD:PUBLISH\r\n", courseText);
+
+        var controller = new MemberAccessController(null!, null!, service, null!, null!, NullLogger<MemberAccessController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = CreateHttpContext(organizationId, accountId) }
+        };
+        var file = Assert.IsType<FileContentResult>(await controller.EventCalendar(visibleEvent.EventId, CancellationToken.None));
+        Assert.Equal("text/calendar; charset=utf-8", file.ContentType);
+        Assert.Equal("Jahresempfang, groß.ics", file.FileDownloadName);
+        Assert.NotEmpty(file.FileContents);
+        Assert.IsType<NotFoundResult>(await controller.EventCalendar(hiddenEvent.EventId, CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await controller.EventCalendar(Guid.NewGuid(), CancellationToken.None));
     }
 
     /// <summary>Verlangt für Orte einen Namen und lehnt fremde Organisationen ab.</summary>

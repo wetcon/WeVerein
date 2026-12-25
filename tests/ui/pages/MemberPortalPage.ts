@@ -14,6 +14,7 @@ export async function openMemberPortal(
   adminPage: Page,
   email: string,
   section?: 'Termine' | 'Beiträge' | 'Profil',
+  prepareContext?: (context: BrowserContext) => Promise<void>,
 ): Promise<{ page: Page; context: BrowserContext }> {
   const memberId = memberIds[email]
   if (!memberId) throw new Error(`Unbekanntes UI-Testmitglied: ${email}`)
@@ -23,6 +24,7 @@ export async function openMemberPortal(
   expect(invitationResponse.ok(), 'Einladungstoken fehlt').toBeTruthy()
   const invitation = await invitationResponse.json() as { token: string }
   const context = await browser.newContext()
+  if (prepareContext) await prepareContext(context)
   const page = await context.newPage()
   await page.goto(new URL(`/#mitgliedseinladung=${invitation.token}`, adminPage.url()).toString())
   await page.getByLabel('Passwort', { exact: true }).fill(password)

@@ -1,5 +1,4 @@
 using System.Net.Mail;
-using System.Text;
 using System.Text.Json;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
@@ -87,8 +86,13 @@ public sealed class EventInvitationService(
             throw new SmtpConfigurationException("Die öffentliche Basis-URL ist ungültig.");
         var link = new Uri(baseUri, $"/?mitgliederbereich=1#termin={Uri.EscapeDataString(eventId.ToString())}");
         var timeZone = await OrganizationTimeZoneAsync(organizationId, cancellationToken);
-        var ics = BuildCalendar(eventItem);
-        var attachmentName = SanitizeFileName(eventItem.Title) + ".ics";
+        var location = eventItem.Location is not null
+            ? string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
+                .Where(part => !string.IsNullOrWhiteSpace(part)))
+            : eventItem.LocationText;
+        var ics = CalendarFile.Build(eventItem.EventId, eventItem.Title, eventItem.Description,
+            eventItem.StartsAt, eventItem.EndsAt, location, "REQUEST");
+        var attachmentName = CalendarFile.SanitizeFileName(eventItem.Title) + ".ics";
         var subject = $"Einladung: {eventItem.Title}";
         var body = BuildBody(eventItem, link, timeZone);
         var logs = new List<EmailLog>();
@@ -189,34 +193,6 @@ public sealed class EventInvitationService(
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>Erzeugt einen iCalendar-Anhang mit Titel, Zeiten und optionalem Ort.</summary>
-    private static byte[] BuildCalendar(Event eventItem)
-    {
-        var builder = new StringBuilder();
-        builder.Append("BEGIN:VCALENDAR\r\n");
-        builder.Append("VERSION:2.0\r\n");
-        builder.Append("PRODID:-//WeVerein//Termineinladung//DE\r\n");
-        builder.Append("CALSCALE:GREGORIAN\r\n");
-        builder.Append("METHOD:REQUEST\r\n");
-        builder.Append("BEGIN:VEVENT\r\n");
-        builder.Append($"UID:{eventItem.EventId}@weverein\r\n");
-        builder.Append($"DTSTAMP:{DateTimeOffset.UtcNow:yyyyMMdd'T'HHmmss'Z'}\r\n");
-        builder.Append($"DTSTART:{eventItem.StartsAt.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}\r\n");
-        builder.Append($"DTEND:{eventItem.EndsAt.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}\r\n");
-        builder.Append($"SUMMARY:{EscapeCalendar(eventItem.Title)}\r\n");
-        if (!string.IsNullOrWhiteSpace(eventItem.Description))
-            builder.Append($"DESCRIPTION:{EscapeCalendar(eventItem.Description)}\r\n");
-        var location = eventItem.Location is not null
-            ? string.Join(", ", new[] { eventItem.Location.Name, eventItem.Location.Address }
-                .Where(part => !string.IsNullOrWhiteSpace(part)))
-            : eventItem.LocationText;
-        if (!string.IsNullOrWhiteSpace(location)) builder.Append($"LOCATION:{EscapeCalendar(location)}\r\n");
-        builder.Append("STATUS:CONFIRMED\r\n");
-        builder.Append("END:VEVENT\r\n");
-        builder.Append("END:VCALENDAR\r\n");
-        return Encoding.UTF8.GetBytes(builder.ToString());
-    }
-
     /// <summary>Erzeugt den Klartext der Einladung mit Link in den Mitgliederbereich.</summary>
     private static string BuildBody(Event eventItem, Uri link, string timeZoneId)
     {
@@ -249,19 +225,6 @@ public sealed class EventInvitationService(
         {
             return value.UtcDateTime.ToString("dd.MM.yyyy HH:mm");
         }
-    }
-
-    /// <summary>Maskiert Sonderzeichen für iCalendar-Textwerte.</summary>
-    private static string EscapeCalendar(string value) =>
-        value.Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,")
-            .Replace("\r\n", "\\n").Replace("\n", "\\n").Replace("\r", "\\n");
-
-    /// <summary>Bereinigt einen Dateinamen für den Kalenderanhang.</summary>
-    private static string SanitizeFileName(string value)
-    {
-        var invalid = Path.GetInvalidFileNameChars().Concat(['/', '\\', '"']).ToHashSet();
-        var sanitized = new string(value.Select(character => invalid.Contains(character) ? '_' : character).ToArray()).Trim();
-        return sanitized.Length == 0 ? "termin" : sanitized;
     }
 
     /// <summary>Kürzt lange Fehlermeldungen auf die Protokollgrenze.</summary>

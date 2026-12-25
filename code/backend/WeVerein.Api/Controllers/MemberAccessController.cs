@@ -414,6 +414,19 @@ public sealed class MemberAccessController(
         return Ok(await events.GetMemberEventsAsync(accountId, cancellationToken));
     }
 
+    /// <summary>Liefert die iCalendar-Datei eines sichtbaren Termins oder bestätigten Kurstermins.</summary>
+    [Authorize(Policy = "MemberPortal")]
+    [HttpGet("events/{eventId:guid}/calendar.ics")]
+    public async Task<IActionResult> EventCalendar(Guid eventId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Forbid();
+        var calendar = await events.GetMemberCalendarAsync(accountId, eventId, cancellationToken);
+        if (calendar is null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(calendar.Content, "text/calendar; charset=utf-8", calendar.FileName);
+    }
+
     /// <summary>Speichert die Teilnahme oder Absage eines Mitglieds für einen sichtbaren Termin.</summary>
     [Authorize(Policy = "MemberPortal")]
     [HttpPut("events/{eventId:guid}/participation")]

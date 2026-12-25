@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Dispatch, FormEvent, SetStateAction } from 'react'
+import { MEMBER_APP_HELP_URL } from './help'
 import NavigationIcon from './NavigationIcon'
 import { exchangeChange, exchangeRequest, portalDatePart, portalDateTime } from './memberPortalFormat'
 import { MemberInitials } from './MemberPortalUi'
@@ -251,6 +252,7 @@ function Conversation({ room, memberId, timeZone, onBack, onRead }: { room: Room
       <MemberInitials name={room.name} />
       <div className="member-top__title"><h2 ref={heading} tabIndex={-1}>{room.name}</h2>
         <p>{room.roomType === 'Direct' ? 'Direktchat' : `${room.memberCount} ${room.memberCount === 1 ? 'Mitglied' : 'Mitglieder'}`}</p></div>
+      <a className="member-top__action" href={MEMBER_APP_HELP_URL} target="_blank" rel="noopener noreferrer" aria-label="Hilfe" title="Hilfe"><NavigationIcon name="help" /></a>
     </div>
     <div className="member-chat__history" role="region" aria-label="Nachrichtenverlauf" tabIndex={0} ref={history} onScroll={(event) => {
       const element = event.currentTarget

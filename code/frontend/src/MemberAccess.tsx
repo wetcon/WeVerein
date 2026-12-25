@@ -11,6 +11,7 @@ import PasswordReset from './PasswordReset'
 import MemberForum from './MemberForum'
 import MemberFiles from './MemberFiles'
 import { exchangeRequest, portalDatePart, portalDateTime, portalError } from './memberPortalFormat'
+import { MEMBER_APP_HELP_URL } from './help'
 import { MemberInitials, MemberRow, MemberSheet } from './MemberPortalUi'
 import { type PortalTab, type PortalView, useMemberRoute } from './memberRoute'
 import { requestTypeLabels } from './memberRequestLabels'
@@ -1184,6 +1185,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           {activeTab === 'start' && logoFailed && <p>Das Vereinslogo konnte nicht geladen werden.</p>}
         </div>
         <p className="member-top__product"><img src="/favicon.png" alt="WeVerein-App-Icon" /><BrandWordmark onDark /></p>
+        <a className="member-top__action" href={MEMBER_APP_HELP_URL} target="_blank" rel="noopener noreferrer" aria-label="Hilfe" title="Hilfe"><NavigationIcon name="help" /></a>
         {activeTab === 'start' && name && <button className="member-top__action" type="button" aria-label="Eigenes Profil öffnen" onClick={() => openTab('profile')}><MemberInitials name={name} /></button>}
         {(view === 'requests' || view === 'request') && detailsStatus === 'ready' && <button className="member-top__action" type="button" aria-label="Neuer Antrag" onClick={openRequest}><NavigationIcon name="add" /></button>}
       </div>
@@ -1308,6 +1310,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           <ul className="member-group__card">
             <MemberRow icon="notifications" title="Benachrichtigungen" onClick={() => navigate({ tab: 'profile', view: 'notifications' })} />
             <li><InstallAppButton row /></li>
+            <MemberRow icon="help" title="Hilfe" href={MEMBER_APP_HELP_URL} external />
             <MemberRow icon="administration" title="Zur Administration" href="/" />
             <MemberRow icon="exits" title="Abmelden" onClick={() => void logout()} disabled={loggingOut} />
           </ul>

@@ -10,6 +10,8 @@ nicht von Hand bearbeitet werden.
 
 - Release-Workflow auf vollständige Versionstags begrenzen (#4)
 
+## 1.0.25 – 24.12.2026
+
 ## v1.0 – 24.12.2026
 
 ### Neue Funktionen

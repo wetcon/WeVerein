@@ -78,6 +78,69 @@ public sealed class CourseTests
             service.ExportEnrollmentsAsync(organizationId, leaderId, second.CourseId, CancellationToken.None));
     }
 
+    /// <summary>Prüft, dass einzelne Kurstermine geändert, gelöscht und ergänzt werden können, aber mindestens einer erhalten bleibt.</summary>
+    [Fact]
+    public async Task CourseSessionsCanBeChangedIndividuallyAndRequireAtLeastOne()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var service = new CourseService(db, new TestSender());
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+        var repeated = Enumerable.Range(0, 4)
+            .Select(index => new CourseSessionRequest
+            {
+                Title = "Einheit", StartsAt = start.AddDays(index * 7), EndsAt = start.AddDays(index * 7).AddHours(1.5)
+            })
+            .ToArray();
+
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, null, title: "Kursreihe", sessions: repeated), CancellationToken.None);
+        Assert.Equal(4, course.Sessions.Count);
+        Assert.All(course.Sessions, session =>
+        {
+            Assert.Equal("Einheit", session.Title);
+            Assert.Equal(TimeSpan.FromHours(1.5), session.EndsAt - session.StartsAt);
+        });
+
+        var firstSession = course.Sessions[0];
+        var updated = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId, new CourseRequest
+        {
+            Sessions =
+            [
+                new CourseSessionRequest
+                {
+                    CourseSessionId = firstSession.CourseSessionId, Title = "Einheit geändert",
+                    StartsAt = firstSession.StartsAt.AddHours(1), EndsAt = firstSession.EndsAt.AddHours(1)
+                },
+                new CourseSessionRequest
+                {
+                    Title = "Manuell ergänzt", StartsAt = start.AddDays(35), EndsAt = start.AddDays(35).AddHours(1)
+                }
+            ]
+        }, CancellationToken.None);
+        Assert.Equal(2, updated!.Sessions.Count);
+        Assert.Contains(updated.Sessions, session => session.CourseSessionId == firstSession.CourseSessionId &&
+            session.Title == "Einheit geändert" && session.EndsAt - session.StartsAt == TimeSpan.FromHours(1.5));
+        Assert.Contains(updated.Sessions, session => session.Title == "Manuell ergänzt");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateCourseAsync(organizationId, actorId,
+            course.CourseId, new CourseRequest { Sessions = [] }, CancellationToken.None));
+        var remaining = updated.Sessions[0];
+        var single = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId, new CourseRequest
+        {
+            Sessions = [new CourseSessionRequest
+            {
+                CourseSessionId = remaining.CourseSessionId, Title = remaining.Title,
+                StartsAt = remaining.StartsAt, EndsAt = remaining.EndsAt
+            }]
+        }, CancellationToken.None);
+        Assert.Single(single!.Sessions);
+    }
+
     /// <summary>Prüft Double-Opt-in mit einstündiger Reservierung, Warteliste, Nachrücken mit 24 Stunden und Katalogdaten ohne Namen.</summary>
     [Fact]
     public async Task PublicEnrollmentUsesDoubleOptInWaitlistPromotionAndExpiry()

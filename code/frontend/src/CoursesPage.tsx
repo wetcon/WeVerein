@@ -49,11 +49,14 @@ type CoursePaymentRunSummary = {
   coursePaymentRunId: string; status: string; plannedCollectionDate: string | null; createdAt: string
   itemCount: number; includedCount: number; skippedCount: number; totalAmount: number; paymentFileId: string | null; fileName: string | null
 }
+type RepeatInterval = 'täglich' | 'wöchentlich' | 'monatlich'
+type SessionDraft = { courseSessionId?: string; title: string; startsAt: string; endsAt: string }
 type CourseDraft = {
   courseId?: string; title: string; description: string; category: string; locationName: string
   memberPrice: string; externalPrice: string; currency: string; minParticipants: string; maxParticipants: string
   registrationDeadline: string; cancellationFee: string; requiresParticipationProof: boolean; isPublished: boolean
-  sessions: { courseSessionId?: string; title: string; startsAt: string; endsAt: string }[]
+  repeatCount: string; repeatInterval: RepeatInterval
+  sessions: SessionDraft[]
   leaderIds: string[]; formFields: { key: string; label: string; type: string; required: boolean }[]
 }
 type Props = {
@@ -72,6 +75,7 @@ const statusLabels: Record<string, string> = {
   Paid: 'Bezahlt', Failed: 'Fehlgeschlagen', Draft: 'Vorbereitet', Exported: 'Datei erstellt', Collected: 'Einzug bestätigt',
 }
 const fieldTypes = ['Text', 'Textarea', 'Checkbox', 'Date', 'Email']
+const repeatIntervals: RepeatInterval[] = ['täglich', 'wöchentlich', 'monatlich']
 
 /** Führt eine JSON-API-Anfrage aus und liefert eine verständliche Fehlermeldung. */
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -116,6 +120,65 @@ function addHoursLocal(value: string, hours: number) {
   return new Date(shifted.getTime() - offset).toISOString().slice(0, 16)
 }
 
+/** Liest einen lokalen datetime-local-Wert als lokales Datum. */
+function parseLocalInput(value: string) {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/** Formatiert ein lokales Datum als datetime-local-Wert. */
+function formatLocalInput(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** Liest die Wiederholungsanzahl als ganze Zahl von 0 bis 100. */
+function parseRepeatCount(value: string) {
+  const trimmed = value.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  const count = Number(trimmed)
+  return count >= 0 && count <= 100 ? count : null
+}
+
+/** Verschiebt ein Datum um Kalendertage oder Kalendermonate ab dem Ausgangsdatum. */
+function shiftSessionDate(base: Date, step: number, interval: RepeatInterval) {
+  if (interval === 'täglich') {
+    const result = new Date(base)
+    result.setDate(base.getDate() + step)
+    return result
+  }
+  if (interval === 'wöchentlich') {
+    const result = new Date(base)
+    result.setDate(base.getDate() + step * 7)
+    return result
+  }
+  const monthIndex = base.getMonth() + step
+  const year = base.getFullYear() + Math.floor(monthIndex / 12)
+  const month = ((monthIndex % 12) + 12) % 12
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  return new Date(year, month, Math.min(base.getDate(), lastDay), base.getHours(),
+    base.getMinutes(), base.getSeconds(), base.getMilliseconds())
+}
+
+/** Erzeugt zusätzliche Termine aus dem ersten Termin anhand von Anzahl und Abstand. */
+function repeatSessions(first: SessionDraft, count: number, interval: RepeatInterval) {
+  const start = parseLocalInput(first.startsAt)
+  const end = parseLocalInput(first.endsAt)
+  if (!start || !end) return [first]
+  const duration = end.getTime() - start.getTime()
+  const result: SessionDraft[] = [first]
+  for (let step = 1; step <= count; step++) {
+    const nextStart = shiftSessionDate(start, step, interval)
+    result.push({
+      title: first.title,
+      startsAt: formatLocalInput(nextStart),
+      endsAt: formatLocalInput(new Date(nextStart.getTime() + duration)),
+    })
+  }
+  return result
+}
+
 /** Formatiert einen Zeitpunkt in deutscher Datums- und Zeitdarstellung. */
 function displayDateTime(value: string | null) {
   return value ? new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '–'
@@ -135,6 +198,7 @@ function emptyDraft(): CourseDraft {
     title: '', description: '', category: '', locationName: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',
     requiresParticipationProof: true, isPublished: false,
+    repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: [{ title: '', startsAt: start, endsAt: end }], leaderIds: [], formFields: [],
   }
 }
@@ -148,6 +212,7 @@ function draftFromCourse(course: Course): CourseDraft {
     minParticipants: String(course.minParticipants), maxParticipants: String(course.maxParticipants),
     registrationDeadline: toLocalInput(course.registrationDeadline), cancellationFee: String(course.cancellationFee),
     requiresParticipationProof: course.requiresParticipationProof, isPublished: course.isPublished,
+    repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: course.sessions.map((session) => ({
       courseSessionId: session.courseSessionId, title: session.title ?? '',
       startsAt: toLocalInput(session.startsAt), endsAt: toLocalInput(session.endsAt),
@@ -268,6 +333,10 @@ export default function CoursesPage({
   async function saveCourse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!draft) return
+    if (parseRepeatCount(draft.repeatCount) === null) {
+      setError('Die Anzahl der Terminwiederholungen muss eine ganze Zahl von 0 bis 100 sein.')
+      return
+    }
     setSaving(true); setError(''); setNotice('')
     try {
       const payload = buildCoursePayload(draft)
@@ -455,6 +524,7 @@ export default function CoursesPage({
     : ''
   const iframeCode = embedUrl ? `<iframe src="${embedUrl}" title="Kursprogramm" style="width:100%;min-height:600px;border:0"></iframe>` : ''
   const selectedCourse = courses.find((course) => course.courseId === selectedCourseId)
+  const repeatCountValid = draft === null || parseRepeatCount(draft.repeatCount) !== null
 
   if (!loading && !canRead && !canWrite && courses.length === 0) {
     return <div className="dt-app"><main className="dt-main"><header className="dt-topbar"><h1>Kein Zugriff<span className="dt-dot">.</span></h1></header>
@@ -516,6 +586,31 @@ export default function CoursesPage({
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" rows={3} maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <label className="dt-check"><input type="checkbox" checked={draft.requiresParticipationProof} onChange={(event) => setDraft({ ...draft, requiresParticipationProof: event.target.checked })} />Teilnahmenachweis erforderlich (Name nach Kursende aufbewahren)</label>
               <label className="dt-check"><input type="checkbox" checked={draft.isPublished} onChange={(event) => setDraft({ ...draft, isPublished: event.target.checked })} />Kurs veröffentlichen</label>
+              <div className="event-form-grid">
+                <div className={`dt-field${repeatCountValid ? '' : ' is-error'}`}>
+                  <label className="dt-field__label" htmlFor="course-repeat-count">Anzahl der Terminwiederholungen</label>
+                  <input id="course-repeat-count" className={`dt-input${repeatCountValid ? '' : ' is-error'}`} type="number" min="0" max="100" step="1"
+                    value={draft.repeatCount} aria-invalid={!repeatCountValid}
+                    aria-describedby={!repeatCountValid ? 'course-repeat-count-error' : undefined}
+                    onChange={(event) => {
+                      const repeatCount = event.target.value
+                      const parsed = parseRepeatCount(repeatCount)
+                      setDraft({
+                        ...draft, repeatCount,
+                        sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions[0], parsed, draft.repeatInterval),
+                      })
+                    }} />
+                  {!repeatCountValid && <span className="dt-field__error" id="course-repeat-count-error" role="alert">Die Anzahl der Terminwiederholungen muss eine ganze Zahl von 0 bis 100 sein.</span>}
+                </div>
+                <label className="dt-field"><span className="dt-field__label">Abstand</span><select className="dt-select" value={draft.repeatInterval} onChange={(event) => {
+                  const repeatInterval = event.target.value as RepeatInterval
+                  const parsed = parseRepeatCount(draft.repeatCount)
+                  setDraft({
+                    ...draft, repeatInterval,
+                    sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions[0], parsed, repeatInterval),
+                  })
+                }}>{repeatIntervals.map((interval) => <option key={interval} value={interval}>{interval}</option>)}</select></label>
+              </div>
               <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kurstermine *</legend>
                 {draft.sessions.map((session, index) => <div className="course-session-row" key={session.courseSessionId ?? index}>
                   <label className="dt-field"><span className="dt-field__label">Termin {index + 1} Titel</span><input className="dt-input" maxLength={200} value={session.title} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) })} /></label>

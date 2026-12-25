@@ -87,6 +87,9 @@ public sealed record MemberEventResponse(
     string? MyStatus,
     string Source);
 
+/// <summary>Enthält die erzeugte Kalenderdatei eines Termins für den Download.</summary>
+public sealed record MemberCalendarFile(byte[] Content, string FileName);
+
 /// <summary>Enthält die Antwort eines Mitglieds auf einen Termin.</summary>
 public sealed record MemberEventParticipationRequest
 {

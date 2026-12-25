@@ -146,17 +146,27 @@ public sealed class CourseService(
         return await BuildCourseResponseAsync(course, cancellationToken);
     }
 
-    /// <summary>Liefert aktive Administrationskonten als mögliche Kursleitung.</summary>
+    /// <summary>Liefert aktive Administrationskonten mit Kurs-Leserecht als mögliche Kursleitung aus der Datenbank.</summary>
     public async Task<IReadOnlyList<CourseLeaderResponse>> ListAvailableLeadersAsync(
-        Guid organizationId, CancellationToken cancellationToken) =>
-        (await db.Users.AsNoTracking().Where(item => item.OrganizationId == organizationId && item.Status == "Active")
+        Guid organizationId, CancellationToken cancellationToken)
+    {
+        var users = await db.Users.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && item.Status == "Active")
             .OrderBy(item => item.LastName).ThenBy(item => item.FirstName).ThenBy(item => item.Email)
-            .ToListAsync(cancellationToken))
-        .Select(item => new CourseLeaderResponse(
-            item.Id,
-            string.Join(" ", new[] { item.FirstName, item.LastName }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } name
-                ? name : item.Email ?? "Administration",
-            item.Email ?? "")).ToArray();
+            .ToListAsync(cancellationToken);
+        var result = new List<CourseLeaderResponse>();
+        foreach (var item in users)
+        {
+            var permissions = await EffectivePermissions.GetAsync(db, organizationId, item.Id, cancellationToken);
+            if (!permissions.Contains("courses.read")) continue;
+            result.Add(new CourseLeaderResponse(
+                item.Id,
+                string.Join(" ", new[] { item.FirstName, item.LastName }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } name
+                    ? name : item.Email ?? "Administration",
+                item.Email ?? ""));
+        }
+        return result;
+    }
 
     /// <summary>Listet alle Anmeldungen eines Kurses inklusive Warteliste und Zahlungsstatus.</summary>
     public async Task<IReadOnlyList<CourseEnrollmentAdminResponse>?> ListEnrollmentsAsync(
@@ -875,6 +885,13 @@ public sealed class CourseService(
             course.LocationId = locationId;
             course.LocationText = null;
         }
+        if (request.LeaderName is not null)
+        {
+            var leaderName = request.LeaderName.Trim();
+            if (leaderName.Length > 200)
+                throw new ArgumentException("Der Name der Kursleitung darf höchstens 200 Zeichen lang sein.");
+            course.LeaderName = leaderName.Length == 0 ? null : leaderName;
+        }
         if (request.MemberPrice is { } memberPrice)
         {
             if (memberPrice < 0) throw new ArgumentException("Der Mitgliederpreis darf nicht negativ sein.");
@@ -1096,14 +1113,16 @@ public sealed class CourseService(
         var waitlistCount = await db.CourseWaitlistEntries.CountAsync(item =>
             item.OrganizationId == course.OrganizationId && item.CourseId == course.CourseId &&
             (item.Status == "Waiting" || item.Status == "Offered"), cancellationToken);
+        var leaderNames = leaders.Select(item =>
+            string.Join(" ", new[] { item.FirstName, item.LastName }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } name
+                ? name : item.Email ?? "Administration").ToList();
+        if (!string.IsNullOrWhiteSpace(course.LeaderName)) leaderNames.Insert(0, course.LeaderName);
         return new CourseResponse(
             course.CourseId, course.Title, course.Description, course.Category, course.LocationId,
             await LoadLocationNameAsync(course.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
             course.MemberPrice, course.ExternalPrice, course.Currency, course.MinParticipants, course.MaxParticipants,
             course.RegistrationDeadline, course.CancellationFee, course.RequiresParticipationProof, course.IsPublished,
-            sessions, leaders.Select(item => item.Id).ToArray(),
-            leaders.Select(item => string.Join(" ", new[] { item.FirstName, item.LastName }.Where(value => !string.IsNullOrWhiteSpace(value))) is { Length: > 0 } name
-                ? name : item.Email ?? "Administration").ToArray(),
+            course.LeaderName, sessions, leaders.Select(item => item.Id).ToArray(), leaderNames,
             ReadFormFields(course.FormFields), confirmedCount, waitlistCount, course.CreatedAt, course.UpdatedAt);
     }
 

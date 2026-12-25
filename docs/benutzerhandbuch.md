@@ -1,7 +1,7 @@
 # Benutzerhandbuch
 
 ## Meta
-- **Stand:** 2026-12-24
+- **Stand:** 2026-12-25
 - **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
 
 ## Worum geht es hier?
@@ -23,7 +23,7 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 - **Online-Aufnahme:** Aufnahmeformular konfigurieren und veröffentlichen, Link und iframe-Einbettungscode kopieren, Aufnahmeanträge prüfen und als Mitglied übernehmen.
 - **Adressen und Kommunikation:** Kontakte pflegen, E-Mail-Vorlagen, Serien-E-Mails, automatisierte Geburtstags- und Jubiläumsnachrichten sowie Email Logs.
 - **Termine, Sitzungen und Aufgaben:** Termine mit Zu- und Absage, Einladungen mit Kalenderanhang, Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Anlagen, Aufgaben mit Zuständigkeit und Kommentaren, Videomeeting-Verweise und Email Logs.
-- **Kurse:** Kursprogramm mit Terminen, Preisen, Zusatzfragen, Kursleitung und Einbettungscode, Teilnehmerdatenbank, gebündelte Kursläufe mit SEPA-Datei sowie Email Logs.
+- **Kurse:** Kursprogramm mit Terminen inklusive Terminwiederholung, Preisen, Zusatzfragen, Kursleitung und Einbettungscode, Teilnehmerdatenbank, gebündelte Kursläufe mit SEPA-Datei sowie Email Logs.
 - **Mitglieder App:** Dateiverwaltung mit Gruppenfreigaben, Chat-Moderation und Abstimmungen.
 - **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
 - **Verbände:** BLSV-Bestandserhebung exportieren oder die BLSV-Zuordnungsliste importieren und Gruppen den Sparten zuordnen (benötigt Mitgliederlese-, Administrationslese- und für Schreibaktionen Administrationsschreibrecht).
@@ -33,13 +33,13 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 ## Mitglieder-App
 Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.
 
-- **Termine:** Terminübersicht mit Zu- und Absage sowie der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
+- **Termine:** Terminübersicht mit Zu- und Absage sowie Aktion **In Kalender übertragen** für Termine und bestätigte Kurstermine (iCalendar-Datei `.ics`, bei unterstützten Browsern zusätzlich **Teilen**) und der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
 - **Beiträge:** Zahlungen und Forderungen, Beitragsgruppen, Zahlerübersicht sowie Bankverbindung und SEPA-Mandat.
 - **Austausch:** Chat, Forum, Abstimmungen und Dateien.
 - **Profil:** Kontaktdaten, Anträge, Mitgliederliste, Benachrichtigungen, Installation als App, Bereichswechsel und Abmeldung.
 
 ## Kurse
-Kurse werden in der Vereinsverwaltung unter **Kurse → Kursprogramm** angelegt und veröffentlicht. Mitglieder buchen zum Mitgliederpreis in der App. Externe buchen über die öffentliche Kursansicht auf der Vereinswebseite zum Externenpreis. Die öffentliche Ansicht zeigt keine Teilnehmernamen und keine Warteliste.
+Kurse werden in der Vereinsverwaltung unter **Kurse → Kursprogramm** angelegt und veröffentlicht. Über **Anzahl der Terminwiederholungen** und **Abstand** erzeugen Sie aus dem ersten Termin zusätzliche Termine (täglich, wöchentlich oder monatlich); der erste Termin bleibt die Vorlage, und die erzeugten Termine lassen sich anschließend einzeln ändern, löschen oder manuell ergänzen. Die Kursleitung können Sie als freien Namen eintragen; zur Auswahl aus der Datenbank erscheinen nur aktive Administrationskonten mit Kurs-Leserecht. Mitglieder buchen zum Mitgliederpreis in der App. Externe buchen über die öffentliche Kursansicht auf der Vereinswebseite zum Externenpreis. Die öffentliche Ansicht zeigt keine Teilnehmernamen und keine Warteliste.
 
 ## Häufige Fragen
 ### Warum sehe ich einen Menüpunkt nicht?

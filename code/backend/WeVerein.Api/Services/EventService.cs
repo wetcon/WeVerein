@@ -189,6 +189,20 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
             .OrderBy(item => item.StartsAt).ThenBy(item => item.EventId).ToArray();
     }
 
+    /// <summary>Erzeugt die iCalendar-Datei für einen in der Terminübersicht sichtbaren Termin oder Kurstermin.</summary>
+    public async Task<MemberCalendarFile?> GetMemberCalendarAsync(
+        Guid memberAccountId, Guid eventId, CancellationToken cancellationToken)
+    {
+        var visible = await GetMemberEventsAsync(memberAccountId, cancellationToken);
+        var item = visible.FirstOrDefault(entry => entry.EventId == eventId);
+        if (item is null) return null;
+        var location = string.Join(", ", new[] { item.LocationName, item.LocationAddress }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+        var content = CalendarFile.Build(item.EventId, item.Title, item.Description, item.StartsAt, item.EndsAt,
+            location, "PUBLISH");
+        return new MemberCalendarFile(content, CalendarFile.SanitizeFileName(item.Title) + ".ics");
+    }
+
     /// <summary>Prüft Sichtbarkeit und speichert die Teilnahmeantwort eines Mitglieds.</summary>
     public async Task<MemberEventResponse> RespondToEventAsync(Guid memberAccountId, Guid eventId, string status, CancellationToken cancellationToken)
     {

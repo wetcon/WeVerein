@@ -10,6 +10,7 @@ public sealed class Course
     public string? Category { get; set; }
     public Guid? LocationId { get; set; }
     public string? LocationText { get; set; }
+    public string? LeaderName { get; set; }
     public decimal MemberPrice { get; set; }
     public decimal ExternalPrice { get; set; }
     public required string Currency { get; set; }

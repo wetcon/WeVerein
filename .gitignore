@@ -38,3 +38,5 @@ artifacts
 *.tar*
 *.zip
 !installer/.env.example
+!data/fc-musterstadt.db
+!data/fc-musterstadt.md

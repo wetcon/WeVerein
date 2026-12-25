@@ -12,6 +12,7 @@ public interface IEventService
     Task<EventParticipationListResponse?> GetParticipationsAsync(Guid organizationId, Guid eventId, string? status, CancellationToken cancellationToken);
     Task<EventParticipationResponse> SaveParticipationAsync(Guid organizationId, Guid eventId, Guid memberId, string status, Guid? actorId, CancellationToken cancellationToken);
     Task<IReadOnlyList<MemberEventResponse>> GetMemberEventsAsync(Guid memberAccountId, CancellationToken cancellationToken);
+    Task<MemberCalendarFile?> GetMemberCalendarAsync(Guid memberAccountId, Guid eventId, CancellationToken cancellationToken);
     Task<MemberEventResponse> RespondToEventAsync(Guid memberAccountId, Guid eventId, string status, CancellationToken cancellationToken);
     Task<IReadOnlyList<GroupOptionResponse>> GetGroupsAsync(Guid organizationId, CancellationToken cancellationToken);
     Task<IReadOnlyList<LocationResponse>> GetLocationsAsync(Guid organizationId, CancellationToken cancellationToken);

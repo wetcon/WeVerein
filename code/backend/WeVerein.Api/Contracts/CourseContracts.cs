@@ -41,6 +41,7 @@ public sealed class CourseRequest
     public decimal? CancellationFee { get; init; }
     public bool? RequiresParticipationProof { get; init; }
     public bool? IsPublished { get; init; }
+    public string? LeaderName { get; init; }
     public IReadOnlyList<CourseSessionRequest>? Sessions { get; init; }
     public IReadOnlyList<Guid>? LeaderAdministratorIds { get; init; }
     public IReadOnlyList<CourseFormFieldRequest>? FormFields { get; init; }
@@ -63,6 +64,7 @@ public sealed record CourseResponse(
     decimal CancellationFee,
     bool RequiresParticipationProof,
     bool IsPublished,
+    string? LeaderName,
     IReadOnlyList<CourseSessionResponse> Sessions,
     IReadOnlyList<Guid> LeaderAdministratorIds,
     IReadOnlyList<string> LeaderNames,

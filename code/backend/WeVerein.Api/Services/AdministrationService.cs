@@ -1157,15 +1157,8 @@ public sealed partial class AdministrationService(
     }
 
     /// <summary>Ermittelt das aktuelle Datum in der Zeitzone der Organisation.</summary>
-    private async Task<DateOnly> GetLocalTodayAsync(Guid organizationId, CancellationToken cancellationToken)
-    {
-        var timeZoneId = await db.Organizations.AsNoTracking()
-            .Where(item => item.OrganizationId == organizationId)
-            .Select(item => item.TimeZone)
-            .SingleOrDefaultAsync(cancellationToken) ?? "UTC";
-        var timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, timeZone).DateTime);
-    }
+    private Task<DateOnly> GetLocalTodayAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        OrganizationClock.GetLocalTodayAsync(db, organizationId, cancellationToken);
 
     /// <summary>Prüft, ob ein Gültigkeitszeitraum am angegebenen Tag aktiv ist.</summary>
     private static bool IsCurrentAssignment(DateOnly? validFrom, DateOnly? validUntil, DateOnly today) =>

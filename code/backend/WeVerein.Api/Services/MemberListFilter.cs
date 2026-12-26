@@ -20,9 +20,16 @@ internal static class MemberListFilter
     public static HashSet<string> ResolveVisibleColumns(string[]? visibleColumns) =>
         (visibleColumns ?? MembersController.DefaultVisibleColumns).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugsstatus, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
+    /// <summary>Prüft, ob die Gruppenkennung eine nicht gelöschte Gruppe derselben Organisation bezeichnet.</summary>
+    public static async Task<bool> IsValidGroupAsync(
+        WeVereinDbContext db, Guid organizationId, Guid groupId, CancellationToken cancellationToken) =>
+        await db.Groups.AsNoTracking().AnyAsync(group =>
+            group.OrganizationId == organizationId && group.GroupId == groupId && !group.IsDeleted,
+            cancellationToken);
+
+    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugangsstatus, Gruppe, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
     public static IQueryable<Member> Apply(
-        WeVereinDbContext db, Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns)
+        WeVereinDbContext db, Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns, DateOnly today)
     {
         var members = db.Members.AsNoTracking().Where(member => member.OrganizationId == organizationId && !member.IsDeleted);
         if (request.Status is { Length: > 0 }) members = members.Where(member => request.Status.Contains(member.Status));
@@ -32,6 +39,12 @@ internal static class MemberListFilter
         if (request.EntryDateFrom is not null) members = members.Where(member => member.EntryDate >= request.EntryDateFrom);
         if (request.EntryDateTo is not null) members = members.Where(member => member.EntryDate <= request.EntryDateTo);
         if (!string.IsNullOrEmpty(request.AccessStatus)) members = ApplyAccessStatus(db, organizationId, members, request.AccessStatus);
+        if (request.GroupId is { } groupId)
+            members = members.Where(member => db.GroupAssignments.Any(assignment =>
+                assignment.OrganizationId == organizationId && assignment.GroupId == groupId &&
+                assignment.MemberId == member.MemberId &&
+                (assignment.ValidFrom == null || assignment.ValidFrom <= today) &&
+                (assignment.ValidUntil == null || assignment.ValidUntil >= today)));
         var search = request.Search?.Trim();
         if (!string.IsNullOrEmpty(search))
         {
@@ -80,7 +93,8 @@ internal static class MemberListFilter
         WeVereinDbContext db, Guid organizationId, MemberListQuery filter, IReadOnlyList<Guid>? memberIds,
         bool selectAll, IReadOnlyList<Guid>? excludedMemberIds, CancellationToken cancellationToken)
     {
-        var members = Apply(db, organizationId, filter, ResolveVisibleColumns(filter.VisibleColumns));
+        var today = filter.GroupId is null ? default : await OrganizationClock.GetLocalTodayAsync(db, organizationId, cancellationToken);
+        var members = Apply(db, organizationId, filter, ResolveVisibleColumns(filter.VisibleColumns), today);
         if (selectAll)
         {
             if (excludedMemberIds is { Count: > 0 })

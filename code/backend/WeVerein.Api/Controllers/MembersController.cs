@@ -79,18 +79,27 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             return ValidationProblem(ModelState);
         }
 
-        if (!ModelState.IsValid)
-        {
-            return ValidationProblem(ModelState);
-        }
-
         if (!Guid.TryParse(User.FindFirstValue("organization_id"), out var organizationId))
         {
             return Forbid();
         }
 
+        if (request.GroupId is { } groupId &&
+            !await MemberListFilter.IsValidGroupAsync(dbContext, organizationId, groupId, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.GroupId), "GroupId must name an available group.");
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
         var visibleColumns = (request.VisibleColumns ?? DefaultVisibleColumns).ToHashSet(StringComparer.Ordinal);
-        var members = FilterMembers(organizationId, request, visibleColumns);
+        var today = request.GroupId is null
+            ? default
+            : await OrganizationClock.GetLocalTodayAsync(dbContext, organizationId, cancellationToken);
+        var members = FilterMembers(organizationId, request, visibleColumns, today);
 
         var sortField = AllowedColumns.Contains(request.SortField ?? "") &&
                         visibleColumns.Contains(request.SortField!)
@@ -143,6 +152,12 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
                 !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)))
         {
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder und freigegebene Felder aus.");
+            return ValidationProblem(ModelState);
+        }
+        if (request.Filter.GroupId is { } groupId &&
+            !await MemberListFilter.IsValidGroupAsync(dbContext, organizationId, groupId, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie eine gültige Gruppe aus.");
             return ValidationProblem(ModelState);
         }
         var visibleColumns = (request.Filter.VisibleColumns ?? DefaultVisibleColumns).ToHashSet(StringComparer.Ordinal);
@@ -207,6 +222,12 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder aus.");
             return ValidationProblem(ModelState);
         }
+        if (request.Filter.GroupId is { } groupId &&
+            !await MemberListFilter.IsValidGroupAsync(dbContext, organizationId, groupId, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie eine gültige Gruppe aus.");
+            return ValidationProblem(ModelState);
+        }
         if (!request.Confirmed)
         {
             ModelState.AddModelError(nameof(request.Confirmed), "Bitte bestätigen Sie den Hinweis auf sensible Daten.");
@@ -257,7 +278,10 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
         IReadOnlyList<Guid>? excludedMemberIds,
         CancellationToken cancellationToken)
     {
-        var members = MemberListFilter.Apply(dbContext, organizationId, filter, visibleColumns);
+        var today = filter.GroupId is null
+            ? default
+            : await OrganizationClock.GetLocalTodayAsync(dbContext, organizationId, cancellationToken);
+        var members = MemberListFilter.Apply(dbContext, organizationId, filter, visibleColumns, today);
         if (selectAll)
         {
             if (excludedMemberIds is { Count: > 0 })
@@ -275,8 +299,8 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
     }
 
     /// <summary>Wendet dieselben Organisations-, Listen- und Suchfilter auf Anzeige und Export an.</summary>
-    private IQueryable<Member> FilterMembers(Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns) =>
-        MemberListFilter.Apply(dbContext, organizationId, request, visibleColumns);
+    private IQueryable<Member> FilterMembers(Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns, DateOnly today) =>
+        MemberListFilter.Apply(dbContext, organizationId, request, visibleColumns, today);
 
     /// <summary>Liefert ausschließlich ein für den Mitgliederexport zugelassenes Profilfeld.</summary>
     private static string? ExportValue(Member member, string field) => field switch

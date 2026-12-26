@@ -239,6 +239,43 @@ public sealed class MemberInvitationBatchTests
         Assert.Contains(await db.EmailLogs.AsNoTracking().ToListAsync(), log => log.Status == "Failed");
     }
 
+    /// <summary>Berücksichtigt den Gruppenfilter bei der Empfängerauswahl und lehnt ungültige Gruppen ab.</summary>
+    [Fact]
+    public async Task PreviewRespectsGroupFilterAndRejectsInvalidGroup()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.MigrateAsync();
+        var org = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = org, Name = "Verein" });
+        db.Users.Add(new Administrator { Id = actor, OrganizationId = org, UserName = "admin" });
+        var tennis = new Group { GroupId = Guid.NewGuid(), OrganizationId = org, Name = "Tennis" };
+        var member = NewMember(org, "gruppe@example.invalid", "Gruppe");
+        var other = NewMember(org, "andere@example.invalid", "Andere");
+        db.Groups.Add(tennis);
+        db.Members.AddRange(member, other);
+        db.GroupAssignments.Add(new GroupAssignment
+        {
+            GroupAssignmentId = Guid.NewGuid(), OrganizationId = org, GroupId = tennis.GroupId, MemberId = member.MemberId
+        });
+        await db.SaveChangesAsync();
+        var sender = new RecordingSender();
+        var batches = new MemberInvitationBatchService(db, new MemberAccessService(db, sender), new TestSmtpSettings());
+        var filter = new MemberListQuery { VisibleColumns = ["firstName", "lastName"], GroupId = tennis.GroupId };
+
+        var preview = await batches.PreviewAsync(org, new MemberInvitationSelectionRequest(filter, null, true), default);
+
+        Assert.Equal(new[] { "gruppe@example.invalid" }, preview.Recipients.Select(item => item.Email));
+        Assert.DoesNotContain(preview.Skipped, item => item.MemberId == other.MemberId);
+        var invalidFilter = new MemberListQuery { VisibleColumns = ["firstName", "lastName"], GroupId = Guid.NewGuid() };
+        await Assert.ThrowsAsync<ArgumentException>(() => batches.PreviewAsync(org,
+            new MemberInvitationSelectionRequest(invalidFilter, null, true), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => batches.StartAsync(org, actor,
+            new MemberInvitationBatchCreateRequest(invalidFilter, null, true), default));
+    }
+
     /// <summary>Erzeugt ein aktives Mitglied mit der angegebenen E-Mail-Adresse für die Massen-Einladungstests.</summary>
     private static Member NewMember(Guid organizationId, string? email, string firstName, string status = "Active",
         string consent = "Unknown") =>

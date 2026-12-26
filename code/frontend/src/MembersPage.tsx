@@ -356,6 +356,8 @@ function MembersPage({
   const [statuses, setStatuses] = useState<string[]>([])
   const [memberTypes, setMemberTypes] = useState<string[]>([])
   const [accessStatus, setAccessStatus] = useState('')
+  const [groupFilter, setGroupFilter] = useState('')
+  const [filterGroups, setFilterGroups] = useState<{ groupId: string; name: string }[]>([])
   const [noBankAccountFilter, setNoBankAccountFilter] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [allSelected, setAllSelected] = useState(false)
@@ -442,6 +444,15 @@ function MembersPage({
   useEffect(() => {
     if (!canRead) return
     let active = true
+    requestJson<{ groupId: string; name: string }[]>('/api/member-groups')
+      .then((items) => { if (active) setFilterGroups(items) })
+      .catch(() => { if (active) setFilterGroups([]) })
+    return () => { active = false }
+  }, [canRead])
+
+  useEffect(() => {
+    if (!canRead) return
+    let active = true
     requestJson<HonorCatalogItem[]>('/api/honors')
       .then((items) => { if (active) setHonorCatalog(items) })
       .catch(() => { if (active) setHonorCatalog([]) })
@@ -513,6 +524,7 @@ function MembersPage({
         addQueryValues(query, 'Status', section === 'exits' ? ['Former'] : statuses)
         addQueryValues(query, 'MemberType', memberTypes)
         if (accessStatus) query.set('AccessStatus', accessStatus)
+        if (groupFilter) query.set('GroupId', groupFilter)
         if (noBankAccountFilter) query.set('HasNoBankAccount', 'true')
         if (appliedSearch.trim()) query.set('Search', appliedSearch.trim())
         const result = await requestJson<MemberResponse>(`/api/members?${query.toString()}`)
@@ -529,7 +541,7 @@ function MembersPage({
     }
     void loadMembers()
     return () => { active = false }
-  }, [accessStatus, appliedSearch, canRead, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
+  }, [accessStatus, appliedSearch, canRead, groupFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
 
   useEffect(() => {
     if (!dialog) return
@@ -568,6 +580,7 @@ function MembersPage({
       status: section === 'exits' ? ['Former'] : statuses,
       memberType: memberTypes,
       ...(accessStatus ? { accessStatus } : {}),
+      ...(groupFilter ? { groupId: groupFilter } : {}),
       ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
       search: appliedSearch.trim(),
     }
@@ -611,14 +624,7 @@ function MembersPage({
     setExportError('')
     setExporting(true)
     try {
-      const filter = {
-        visibleColumns: preference.visibleColumns,
-        status: section === 'exits' ? ['Former'] : statuses,
-        memberType: memberTypes,
-        ...(accessStatus ? { accessStatus } : {}),
-        ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
-        search: appliedSearch.trim(),
-      }
+      const filter = currentMemberFilter()
       const selection = allSelected
         ? { selectAll: true, excludedMemberIds: excludedIds }
         : { selectAll: false, memberIds: selectedIds }
@@ -1531,7 +1537,7 @@ function MembersPage({
               <button className="visually-hidden" type="submit">Suchen</button>
             </form>
             <details name="member-popovers" className="member-popover member-filter-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
+              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
               <div className="member-popover__panel">
                 <fieldset className="member-filter-group">
                   <legend>Status</legend>
@@ -1556,6 +1562,17 @@ function MembersPage({
                   <label className="dt-check">
                     <input type="checkbox" checked={noBankAccountFilter} onChange={() => { setPage(1); clearSelection(); setNoBankAccountFilter((current) => !current) }} />
                     Keine Bankverbindung
+                  </label>
+                </fieldset>
+                <fieldset className="member-filter-group">
+                  <legend>Gruppe</legend>
+                  <label className="dt-field">
+                    <span className="visually-hidden">Gruppe</span>
+                    <select className="dt-select" aria-label="Gruppe" value={groupFilter}
+                      onChange={(event) => { setPage(1); clearSelection(); setGroupFilter(event.target.value) }}>
+                      <option value="">Alle Gruppen</option>
+                      {filterGroups.map((group) => <option key={group.groupId} value={group.groupId}>{group.name}</option>)}
+                    </select>
                   </label>
                 </fieldset>
                 <fieldset className="member-filter-group">

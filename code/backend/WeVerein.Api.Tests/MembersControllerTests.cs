@@ -363,6 +363,182 @@ public sealed class MembersControllerTests
         Assert.Contains(nameof(MemberListQuery.AccessStatus), problem.Errors.Keys);
     }
 
+    /// <summary>Filtert Mitglieder nach gültiger Gruppenzuordnung am heutigen Tag, Organisation und Status.</summary>
+    [Fact]
+    public async Task FiltersMembersByCurrentGroupAssignmentAndCombinesWithStatus()
+    {
+        var organizationId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var mainGroup = new Group
+        {
+            GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Hauptverein", IsMainGroup = true
+        };
+        var tennis = new Group { GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Tennis" };
+        var youth = new Group
+        {
+            GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Jugend", ParentGroupId = tennis.GroupId
+        };
+        var archive = new Group
+        {
+            GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Archiv", IsActive = false
+        };
+        var deletedGroup = new Group
+        {
+            GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Gelöscht", IsDeleted = true
+        };
+        var foreignGroup = new Group
+        {
+            GroupId = Guid.NewGuid(), OrganizationId = otherOrganizationId, Name = "Fremd"
+        };
+        var ada = Member(organizationId, firstName: "Ada", status: "Active");
+        var grace = Member(organizationId, firstName: "Grace", status: "Former");
+        var future = Member(organizationId, firstName: "Zukunft");
+        var expired = Member(organizationId, firstName: "Abgelaufen");
+        var mainMember = Member(organizationId, firstName: "Hauptverein");
+        var youthMember = Member(organizationId, firstName: "Untergruppe");
+        var archiveMember = Member(organizationId, firstName: "Archiv");
+        var foreignMember = Member(otherOrganizationId, firstName: "Fremd");
+        var deletedMember = Member(organizationId, firstName: "Gelöscht");
+        deletedMember.IsDeleted = true;
+        await using var db = CreateDatabase(ada, grace, future, expired, mainMember, youthMember, archiveMember,
+            foreignMember, deletedMember);
+        db.Groups.AddRange(mainGroup, tennis, youth, archive, deletedGroup, foreignGroup);
+        db.GroupAssignments.AddRange(
+            Assignment(organizationId, tennis.GroupId, ada.MemberId, today.AddDays(-1), today),
+            Assignment(organizationId, tennis.GroupId, grace.MemberId),
+            Assignment(organizationId, tennis.GroupId, future.MemberId, today.AddDays(1), null),
+            Assignment(organizationId, tennis.GroupId, expired.MemberId, null, today.AddDays(-1)),
+            Assignment(organizationId, mainGroup.GroupId, mainMember.MemberId),
+            Assignment(organizationId, youth.GroupId, youthMember.MemberId),
+            Assignment(organizationId, archive.GroupId, archiveMember.MemberId),
+            Assignment(otherOrganizationId, foreignGroup.GroupId, foreignMember.MemberId),
+            Assignment(organizationId, tennis.GroupId, deletedMember.MemberId));
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var tennisResult = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = tennis.GroupId
+        }, default));
+        Assert.Equal(new[] { ada.MemberId, grace.MemberId }.OrderBy(id => id),
+            tennisResult.Items.Select(item => item.MemberId).OrderBy(id => id));
+
+        var activeTennis = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = tennis.GroupId, Status = ["Active"]
+        }, default));
+        Assert.Equal(new[] { ada.MemberId }, activeTennis.Items.Select(item => item.MemberId));
+
+        var mainResult = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = mainGroup.GroupId
+        }, default));
+        Assert.Equal(new[] { mainMember.MemberId }, mainResult.Items.Select(item => item.MemberId));
+
+        var youthResult = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = youth.GroupId
+        }, default));
+        Assert.Equal(new[] { youthMember.MemberId }, youthResult.Items.Select(item => item.MemberId));
+
+        var archiveResult = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = archive.GroupId
+        }, default));
+        Assert.Equal(new[] { archiveMember.MemberId }, archiveResult.Items.Select(item => item.MemberId));
+
+        foreach (var invalidGroupId in new[] { foreignGroup.GroupId, deletedGroup.GroupId, Guid.NewGuid() })
+        {
+            var invalid = await controller.GetMembers(new MemberListQuery { GroupId = invalidGroupId }, default);
+            var problem = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalid.Result).Value);
+            Assert.Contains(nameof(MemberListQuery.GroupId), problem.Errors.Keys);
+        }
+    }
+
+    /// <summary>Bestimmt den heutigen Tag für den Gruppenfilter aus der Zeitzone der Organisation.</summary>
+    [Fact]
+    public async Task GroupFilterUsesOrganizationTimeZoneForToday()
+    {
+        var utcToday = DateOnly.FromDateTime(DateTime.UtcNow);
+        var zone = TimeZoneInfo.GetSystemTimeZones()
+            .Select(item => new
+            {
+                Zone = item,
+                Today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, item).DateTime)
+            })
+            .FirstOrDefault(item => item.Today != utcToday);
+        Assert.NotNull(zone);
+        var organizationId = Guid.NewGuid();
+        var group = new Group { GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Tennis" };
+        var localMember = Member(organizationId, firstName: "Heute");
+        var utcMember = Member(organizationId, firstName: "UTC");
+        await using var db = CreateDatabase(localMember, utcMember);
+        db.Organizations.Add(new Organization
+        {
+            OrganizationId = organizationId, Name = "Verein", TimeZone = zone.Zone.Id
+        });
+        db.Groups.Add(group);
+        db.GroupAssignments.AddRange(
+            Assignment(organizationId, group.GroupId, localMember.MemberId, zone.Today, zone.Today),
+            Assignment(organizationId, group.GroupId, utcMember.MemberId, utcToday, utcToday));
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var result = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], GroupId = group.GroupId
+        }, default));
+        Assert.Equal(new[] { localMember.MemberId }, result.Items.Select(item => item.MemberId));
+    }
+
+    /// <summary>Wendet den Gruppenfilter auf Export und Alle-Auswahl an und lehnt ungültige Gruppen ab.</summary>
+    [Fact]
+    public async Task GroupFilterAppliesToExportAndRejectsInvalidGroup()
+    {
+        var organizationId = Guid.NewGuid();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var group = new Group { GroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Tennis" };
+        var foreignGroup = new Group { GroupId = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), Name = "Fremd" };
+        var included = Member(organizationId, firstName: "Ada", lastName: "Auswahl");
+        var excluded = Member(organizationId, firstName: "Bernd", lastName: "Auswahl");
+        await using var db = CreateDatabase(included, excluded);
+        db.Groups.AddRange(group, foreignGroup);
+        db.GroupAssignments.Add(Assignment(organizationId, group.GroupId, included.MemberId, today.AddDays(-1), null));
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var export = Assert.IsType<FileStreamResult>(await controller.Export(new MemberExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], GroupId = group.GroupId },
+            null, ["firstName"], SelectAll: true), default));
+        await using var stream = export.FileStream;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var csv = await reader.ReadToEndAsync();
+        Assert.Contains("Ada", csv);
+        Assert.DoesNotContain("Bernd", csv);
+
+        var invalidExport = await controller.Export(new MemberExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], GroupId = foreignGroup.GroupId },
+            null, ["firstName"], SelectAll: true), default);
+        Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidExport).Value);
+        var invalidXmlExport = await controller.ExportXml(new MemberXmlExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], GroupId = Guid.NewGuid() },
+            null, Confirmed: true, SelectAll: true), default);
+        Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidXmlExport).Value);
+    }
+
+    private static GroupAssignment Assignment(Guid organizationId, Guid groupId, Guid memberId,
+        DateOnly? validFrom = null, DateOnly? validUntil = null) =>
+        new()
+        {
+            GroupAssignmentId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            GroupId = groupId,
+            MemberId = memberId,
+            ValidFrom = validFrom,
+            ValidUntil = validUntil
+        };
+
     private static MemberAccount Account(Guid organizationId, Guid memberId, string email, string? invitationHash = null,
         DateTimeOffset? verifiedAt = null, bool blocked = false) =>
         new()

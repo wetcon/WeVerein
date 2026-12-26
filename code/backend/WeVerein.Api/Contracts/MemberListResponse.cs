@@ -27,6 +27,7 @@ public sealed class MemberListQuery
     public string[]? Status { get; init; }
     public string[]? MemberType { get; init; }
     public string? AccessStatus { get; init; }
+    public Guid? GroupId { get; init; }
     public bool? HasNoBankAccount { get; init; }
     public DateOnly? EntryDateFrom { get; init; }
     public DateOnly? EntryDateTo { get; init; }

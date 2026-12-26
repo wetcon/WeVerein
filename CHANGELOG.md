@@ -12,6 +12,8 @@ nicht von Hand bearbeitet werden.
 
 ## 1.0.25 – 24.12.2026
 
+## 1.0.26 – 25.12.2026
+
 ## v1.0 – 24.12.2026
 
 ### Neue Funktionen

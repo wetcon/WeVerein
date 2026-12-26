@@ -10,19 +10,20 @@ type MemberRowProps = {
   detail?: ReactNode
   extra?: ReactNode
   href?: string
+  external?: boolean
   onClick?: () => void
   disabled?: boolean
 }
 
 /** Zeigt eine Listenzeile der Mitglieder-App, die bei Bedarf eine Ansicht oder einen anderen Bereich öffnet. */
-export function MemberRow({ icon, title, detail, extra, href, onClick, disabled }: MemberRowProps) {
+export function MemberRow({ icon, title, detail, extra, href, external = false, onClick, disabled }: MemberRowProps) {
   const content = <>
     <NavigationIcon name={icon} />
     <span className="member-row__text"><strong>{title}</strong>{detail && <span>{detail}</span>}</span>
     {extra}
     {(href || onClick) && <NavigationIcon name="profile" />}
   </>
-  return <li>{href ? <a className="member-row" href={href}>{content}</a>
+  return <li>{href ? <a className="member-row" href={href} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined}>{content}</a>
     : onClick ? <button className="member-row" type="button" onClick={onClick} disabled={disabled}>{content}</button>
       : <div className="member-row">{content}</div>}</li>
 }

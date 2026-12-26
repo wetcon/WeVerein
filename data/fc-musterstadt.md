@@ -1,6 +1,6 @@
 # FC Musterstadt – Zugangsdaten Beispieldatenbank
 
-Gilt für die Datenbank `fc-musterstadt/fc-musterstadt.db`.
+Gilt für die Datenbank `data/fc-musterstadt.db`.
 
 ## Administrationskonten
 

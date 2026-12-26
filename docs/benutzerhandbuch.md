@@ -56,3 +56,41 @@ Offene Kursgebühren stehen unter **Meine Kurse**. Ausgeführte Kursabbuchungen 
 
 ### Wo finde ich beim Umstieg vom DFBnet Hilfe?
 Die Verwaltung bietet den DFBNet-Import mit Vorschau und Zuordnung. Hinweise zu Support und Beauftragung stehen auf der [WeVerein-Webseite](https://weverein.de/).
+
+### Welche Felder soll ich für den DFBNet-Import exportieren?
+Wählen Sie beim Export aus DFBNet diese Felder aus:
+
+- Mitglieds-Nr
+- Nachname
+- Vorname
+- Abteilungen
+- Geburtsdatum
+- Geschlecht
+- Abteilungen / Beiträge
+- Abweichender Zahler BIC
+- Abweichender Zahler IBAN
+- Abweichender Zahler Mitglied
+- Abweichender Zahler Zahlungsart
+- Beiträge
+- E-Mail
+- Eintrittsdatum
+- Geburtstag
+- Ehrungen
+- Kontoinhaber
+- Mitgliedszeit
+- Mobil
+- Ort
+- PLZ
+- SEPA-Gültigkeitsdatum
+- SEPA-Unterschriftsdatum
+- SEPA-Mandatsreferenz
+- Zahlungsart
+- Straße
+- Telefon
+- BIC
+- IBAN
+- SEPA-Mandatsmerkmal
+- Familiennummer
+- Fremder Zahler
+
+Bank- und Mandatsdaten werden nur nach Ihrer ausdrücklichen Auswahl übernommen. Eine Zahlungsart wird nicht gespeichert.

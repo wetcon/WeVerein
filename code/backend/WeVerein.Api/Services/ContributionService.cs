@@ -26,6 +26,8 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
     public async Task<ContributionGroupResponse> CreateGroupAsync(Guid organizationId, Guid actorId, ContributionGroupRequest request, CancellationToken cancellationToken)
     {
         ValidateGroup(request);
+        var isFamilyContribution = request.IsFamilyContribution ?? false;
+        ValidateFamilyLimits(request.MaxAdults, request.MaxPersonsUpTo18, isFamilyContribution, request.AnnualAmount);
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         await EnsureUniqueNameAsync(organizationId, request.Name!.Trim(), null, cancellationToken);
         var group = new ContributionGroup
@@ -34,7 +36,10 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
             Name = request.Name.Trim(), AnnualAmount = request.AnnualAmount!.Value,
             Currency = request.Currency!, EntryRule = request.EntryRule!, IsActive = request.IsActive,
             Scope = request.Scope ?? "Main",
-            IsMandatory = request.Scope == "Group" && (request.IsMandatory ?? false)
+            IsMandatory = request.Scope == "Group" && (request.IsMandatory ?? false),
+            IsFamilyContribution = isFamilyContribution,
+            MaxAdults = request.MaxAdults,
+            MaxPersonsUpTo18 = request.MaxPersonsUpTo18
         };
         foreach (var tier in BuildAgeTiers(organizationId, group.ContributionGroupId, request.AgeTiers))
             group.AgeTiers.Add(tier);
@@ -53,6 +58,8 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
         var group = await db.ContributionGroups.Include(item => item.AgeTiers)
             .SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ContributionGroupId == groupId, cancellationToken);
         if (group is null) return null;
+        var isFamilyContribution = request.IsFamilyContribution ?? group.IsFamilyContribution;
+        ValidateFamilyLimits(request.MaxAdults, request.MaxPersonsUpTo18, isFamilyContribution, request.AnnualAmount);
         await EnsureUniqueNameAsync(organizationId, request.Name!.Trim(), groupId, cancellationToken);
         group.Name = request.Name.Trim();
         group.AnnualAmount = request.AnnualAmount!.Value;
@@ -66,6 +73,9 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
             throw new InvalidOperationException(
                 "Die Beitragsgruppe kann nicht auf Gruppenbeitrag umgestellt werden, solange Mitglieder ohne Gruppe oder Abteilung zugeordnet sind.");
         group.Scope = scope;
+        group.IsFamilyContribution = isFamilyContribution;
+        group.MaxAdults = request.MaxAdults;
+        group.MaxPersonsUpTo18 = request.MaxPersonsUpTo18;
         if (scope == "Main")
         {
             group.GroupId = null;
@@ -472,6 +482,16 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
         }
     }
 
+    /// <summary>Prüft Personengrenzen auf nichtnegative Werte und die Zulässigkeit am Familienbeitrag.</summary>
+    private static void ValidateFamilyLimits(int? maxAdults, int? maxPersonsUpTo18, bool isFamilyContribution, decimal? annualAmount)
+    {
+        if (maxAdults < 0) throw new ArgumentException("MaxAdults darf nicht negativ sein.");
+        if (maxPersonsUpTo18 < 0) throw new ArgumentException("MaxPersonsUpTo18 darf nicht negativ sein.");
+        if ((maxAdults is not null || maxPersonsUpTo18 is not null) &&
+            (!isFamilyContribution || annualAmount is null || annualAmount <= 0))
+            throw new ArgumentException("Personengrenzen sind nur für Familienbeiträge mit einem Jahresbetrag größer als 0 zulässig.");
+    }
+
     /** Erstellt die Altersstufen einer Beitragsgruppe in aufsteigender Reihenfolge. */
     private static IReadOnlyList<ContributionAgeTier> BuildAgeTiers(Guid organizationId, Guid groupId,
         IReadOnlyList<ContributionAgeTierRequest>? tiers) =>
@@ -542,7 +562,8 @@ public sealed class ContributionService(WeVereinDbContext db) : IContributionSer
         new(item.ContributionGroupId, item.Name, item.AnnualAmount, item.Currency, item.EntryRule, item.IsActive,
             item.AgeTiers.OrderBy(tier => tier.AgeFrom)
                 .Select(tier => new ContributionAgeTierResponse(tier.AgeFrom, tier.AgeTo, tier.AnnualAmount)).ToArray(),
-            item.Scope, item.GroupId, departmentName, item.IsMandatory);
+            item.Scope, item.GroupId, departmentName, item.IsMandatory, item.IsFamilyContribution,
+            item.MaxAdults, item.MaxPersonsUpTo18);
     /// <summary>Wandelt eine Zuordnung einschließlich ihres nach Alter und Eintrittsregel berechneten Erstbeitrags um.</summary>
     private static ContributionAssignmentResponse AssignmentResponse(
         ContributionGroupAssignment item,

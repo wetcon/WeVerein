@@ -347,6 +347,7 @@ public sealed class WeVereinDbContext(
             entity.Property(item => item.EntryRule).HasMaxLength(40).IsRequired();
             entity.Property(item => item.Scope).HasMaxLength(20).HasDefaultValue("Main").IsRequired();
             entity.Property(item => item.IsMandatory).HasDefaultValue(false);
+            entity.Property(item => item.IsFamilyContribution).HasDefaultValue(false);
             entity.Property(item => item.SourceInterval).HasMaxLength(80);
             entity.HasIndex(item => new { item.OrganizationId, item.Name }).IsUnique();
             entity.HasIndex(item => new { item.OrganizationId, item.GroupId });

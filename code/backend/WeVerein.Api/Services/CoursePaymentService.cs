@@ -69,6 +69,7 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
         var run = await db.CoursePaymentRuns.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CoursePaymentRunId == runId, cancellationToken);
         if (run is null) return false;
+        await db.Entry(run).ReloadAsync(cancellationToken);
         if (run.Status != DraftStatus) throw new InvalidOperationException("Nur vorbereitete Kursläufe können gelöscht werden.");
         db.CoursePaymentRuns.Remove(run);
         db.AuditEntries.Add(new AuditEntry
@@ -93,6 +94,7 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
         var run = await db.CoursePaymentRuns.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CoursePaymentRunId == runId, cancellationToken);
         if (run is null) return null;
+        await db.Entry(run).ReloadAsync(cancellationToken);
         if (run.Status != DraftStatus)
             throw new InvalidOperationException("Der Kurslauf wurde bereits exportiert oder abgeschlossen.");
         var computation = await ComputeRunAsync(run, cancellationToken);
@@ -133,6 +135,7 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
         var enrollments = await db.CourseEnrollments.Where(item =>
             item.OrganizationId == organizationId && enrollmentIds.Contains(item.CourseEnrollmentId))
             .ToListAsync(cancellationToken);
+        foreach (var enrollment in enrollments) await db.Entry(enrollment).ReloadAsync(cancellationToken);
         if (enrollments.Count != enrollmentIds.Length || enrollments.Any(item =>
                 item.PaymentStatus != "Open" || item.CoursePaymentRunId != null))
             throw new InvalidOperationException("Eine Kursanmeldung hat sich inzwischen geändert. Bitte laden Sie den Kurslauf neu.");
@@ -167,6 +170,7 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
         var run = await db.CoursePaymentRuns.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CoursePaymentRunId == runId, cancellationToken);
         if (run is null) return null;
+        await db.Entry(run).ReloadAsync(cancellationToken);
         if (run.Status == CollectedStatus)
             throw new InvalidOperationException("Der Einzug dieses Kurslaufs wurde bereits bestätigt.");
         if (run.Status != ExportedStatus)
@@ -177,6 +181,7 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
             item.PaymentStatus == "Included").ToListAsync(cancellationToken);
         foreach (var enrollment in enrollments)
         {
+            await db.Entry(enrollment).ReloadAsync(cancellationToken);
             var amount = enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment;
             enrollment.PaymentStatus = "Paid";
             enrollment.PaidAt = now;
@@ -212,15 +217,20 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
         var run = await db.CoursePaymentRuns.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CoursePaymentRunId == runId, cancellationToken);
         if (run is null) return null;
+        await db.Entry(run).ReloadAsync(cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.CoursePaymentRunId == runId &&
             item.CourseEnrollmentId == enrollmentId, cancellationToken);
         if (enrollment is null) return null;
+        await db.Entry(enrollment).ReloadAsync(cancellationToken);
         if (enrollment.PaymentStatus is not ("Included" or "Paid"))
             throw new InvalidOperationException("Nur enthaltene oder eingezogene Kursgebühren können zurückgegeben werden.");
         var reason = request.Reason.Trim();
         var now = DateTimeOffset.UtcNow;
-        var amount = enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment;
+        var charge = await db.CoursePaymentEvents.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.CoursePaymentRunId == runId &&
+            item.CourseEnrollmentId == enrollmentId && item.Kind == "Charge", cancellationToken);
+        var amount = charge?.Amount ?? (enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment);
         enrollment.PaymentStatus = "Failed";
         run.UpdatedAt = now;
         db.CoursePaymentEvents.Add(new CoursePaymentEvent
@@ -308,6 +318,9 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
             .ToListAsync(cancellationToken);
         var items = new List<CoursePaymentItemResponse>();
         var transactions = new List<ResolvedCourseTransaction>();
+        var runEvents = await db.CoursePaymentEvents.AsNoTracking().Where(item =>
+                item.OrganizationId == run.OrganizationId && item.CoursePaymentRunId == run.CoursePaymentRunId)
+            .ToListAsync(cancellationToken);
         var plannedDate = run.PlannedCollectionDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         foreach (var enrollment in enrollments)
         {
@@ -325,8 +338,12 @@ public sealed class CoursePaymentService(WeVereinDbContext db) : ICoursePaymentS
             var payerName = externalPayer is not null ? externalPayer.Name
                 : payerMember is not null ? MemberName(payerMember)
                 : enrollment.PayerName ?? participantName;
-            var amount = enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment;
             var assignedToRun = enrollment.CoursePaymentRunId == run.CoursePaymentRunId;
+            var recordedAmount = assignedToRun
+                ? runEvents.FirstOrDefault(item => item.CourseEnrollmentId == enrollment.CourseEnrollmentId && item.Kind == "Charge")?.Amount
+                  ?? runEvents.FirstOrDefault(item => item.CourseEnrollmentId == enrollment.CourseEnrollmentId && item.Kind == "Return")?.Amount
+                : null;
+            var amount = recordedAmount ?? (enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment);
             var isOpenCandidate = !assignedToRun && enrollment.PaymentStatus == "Open";
             string? skipReason = null;
             string? merchantMandate = null;

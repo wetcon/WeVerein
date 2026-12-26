@@ -211,7 +211,7 @@ Die Software wird als Quellcode auf GitHub bereitgestellt. wetcon IT Solutions s
 
 Der [Versionsworkflow](.github/workflows/version.yml) erstellt nach Änderungen auf `main` einen gemeinsamen Pull Request für die nächste Patchversion und das aus den PR-Zusammenfassungen erzeugte [Änderungsprotokoll](CHANGELOG.md). Solange der PR offen ist, aktualisieren weitere Änderungen denselben Vorschlag. Der Workflow startet die Tests für den reservierten Branch `automation/version` ausdrücklich. Nach bestandenen Prüfungen den PR manuell zusammenführen. Änderungen ausschließlich an `AssemblyInfo.cs` und `CHANGELOG.md` lösen keinen neuen Vorschlag aus. Die Datei `CHANGELOG.md` wird nicht von Hand bearbeitet.
 
-- Gruppiert wird nach den Markern in der PR-Zusammenfassung (`feat:`, `fix:`, `docs:`, `refactor:`, …). Die Marker sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py).
+- Übernommen und gruppiert werden ausschließlich Zeilen mit `feat:` (Neue Funktionen) oder `fix:` (Fehlerbehebungen), mit oder ohne führenden Aufzählungspunkt. Zeilen in Codeblöcken und HTML-Kommentaren werden ignoriert. Die Marker sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py).
 - Jeder Tag `v<Version>` schließt einen Abschnitt ab. PRs seit dem letzten Tag stehen unter „Unveröffentlicht“. Die Anwendungsversion steht in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs); der Tag muss dazu passen.
 - Lokal erzeugen: `python3 scripts/generate-changelog.py <version> CHANGELOG.md < prs.json`
 

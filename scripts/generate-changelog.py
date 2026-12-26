@@ -25,43 +25,53 @@ nicht von Hand bearbeitet werden.
 """
 
 
+MARKER_PATTERN = re.compile(
+    r'^(?:[-*]\s*)?(feat|fix)\s*:\s*(.+)$',
+    re.IGNORECASE,
+)
+
+
+def strip_html_comments(text: str) -> str:
+    """Entfernt HTML-Kommentare, damit nur echte PR-Einträge gelesen werden."""
+    return re.sub(r'<!--.*?-->', '', text or '', flags=re.DOTALL)
+
+
+def clean_description(description: str) -> str:
+    """Bereinigt unsichtbare Zeichen und hängende PR-Nummern aus einer Beschreibung."""
+    description = re.sub(r'[\u200b-\u200f\u2060\ufeff]', '', description)
+    description = re.sub(r'\s*[-–]\s*#\d+\s*$', '', description)
+    return description.strip()
+
+
 def parse_pr_body(body: str) -> list[tuple[str, str]]:
-    """Parse a PR body and return list of (marker, description) tuples."""
-    entries = []
-    match = re.search(
-        r'##\s*(Zusammenfassung|Summary)\s*\n(.*?)(?=\n##\s|\Z)',
-        body,
-        re.DOTALL | re.IGNORECASE,
-    )
-    if not match:
-        return entries
-
-    section = match.group(2)
-    for line in section.split('\n'):
-        line = line.strip()
-        m = re.match(
-            r'-\s*(feat|fix|perf|refactor|docs|test|ci|build|chore)\s*:\s*(.+)',
-            line,
-            re.IGNORECASE,
-        )
-        if m:
-            entries.append((m.group(1).lower(), m.group(2).strip()))
-
+    """Liest Marker-Zeilen aus einem PR-Text, mit oder ohne Überschrift und Aufzählungszeichen."""
+    entries: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    in_code_block = False
+    for raw_line in strip_html_comments(body).splitlines():
+        line = raw_line.strip()
+        if line.startswith('```'):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block or not line:
+            continue
+        match = MARKER_PATTERN.match(line)
+        if not match:
+            continue
+        marker = match.group(1).lower()
+        description = clean_description(match.group(2))
+        key = (marker, description.casefold())
+        if description and key not in seen:
+            seen.add(key)
+            entries.append((marker, description))
     return entries
 
 
 def marker_to_group(marker: str) -> str:
-    """Map a marker to a changelog group name."""
+    """Ordnet die Marker feat und fix ihrer Gruppe im Änderungsprotokoll zu."""
     mapping = {
         'feat': 'Neue Funktionen',
         'fix': 'Fehlerbehebungen',
-        'perf': 'Leistung',
-        'refactor': 'Umbauten',
-        'docs': 'Dokumentation',
-        'test': 'Tests',
-        'ci': 'Wartung',
-        'build': 'Wartung',
-        'chore': 'Wartung',
     }
     return mapping.get(marker, 'Sonstiges')
 
@@ -74,12 +84,6 @@ def generate_version_section(version: str, entries: list[tuple[str, str]]) -> st
     groups = [
         'Neue Funktionen',
         'Fehlerbehebungen',
-        'Leistung',
-        'Umbauten',
-        'Dokumentation',
-        'Tests',
-        'Wartung',
-        'Sonstiges',
     ]
 
     grouped = {g: [] for g in groups}
@@ -97,6 +101,15 @@ def generate_version_section(version: str, entries: list[tuple[str, str]]) -> st
             lines.append('')
 
     return '\n'.join(lines).rstrip('\n') + '\n'
+
+
+def remove_version_section(sections: str, version: str) -> str:
+    """Entfernt eine bereits erzeugte Sektion derselben Version für wiederholte Workflow-Läufe."""
+    pattern = re.compile(
+        rf'^##\s+{re.escape(version)}(?:\s*[–-][^\n]*)?\r?\n.*?(?=^##\s|\Z)',
+        re.MULTILINE | re.DOTALL,
+    )
+    return pattern.sub('', sections, count=1).lstrip()
 
 
 def main():
@@ -124,7 +137,9 @@ def main():
 
     all_entries = []
     for pr in prs:
-        body = pr.get('body', '')
+        if not isinstance(pr, dict):
+            continue
+        body = pr.get('body') or ''
         entries = parse_pr_body(body)
         all_entries.extend(entries)
 
@@ -138,8 +153,8 @@ def main():
     existing = Path(changelog_path)
     if existing.exists():
         content = existing.read_text(encoding='utf-8')
-        # Find the first real version header (## v...)
-        match = re.search(r'^##\s+v', content, re.MULTILINE)
+        # Header bis vor die erste Abschnittsüberschrift erhalten
+        match = re.search(r'^##\s+', content, re.MULTILINE)
         if match:
             header = content[:match.start()]
             rest = content[match.start():]
@@ -151,10 +166,11 @@ def main():
         rest = ''
 
     # Combine: header + new version + existing versions
+    rest = remove_version_section(rest, version)
     result = header.rstrip() + '\n\n' + new_section + '\n' + rest.lstrip()
 
     # Write
-    existing.write_text(result, encoding='utf-8')
+    Path(changelog_path).write_text(result, encoding='utf-8')
     print(f'CHANGELOG.md aktualisiert mit Version {version}', file=sys.stderr)
 
 

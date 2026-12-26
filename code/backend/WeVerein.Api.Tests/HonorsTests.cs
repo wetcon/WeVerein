@@ -6,14 +6,11 @@ using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace WeVerein.Api.Tests;
 
-/// <summary>Prüft Katalogverwaltung, Mitgliedszuordnung, Löschschutz und Migration der Ehrungen.</summary>
+/// <summary>Prüft Katalogverwaltung, Mitgliedszuordnung, Löschschutz und Zuordnung der Ehrungen.</summary>
 public sealed class HonorsTests
 {
     /// <summary>Validiert Pflichtname, Länge, Eindeutigkeit und Geltungsbereich im Katalog und protokolliert Änderungen.</summary>
@@ -160,89 +157,6 @@ public sealed class HonorsTests
         Assert.DoesNotContain(await db.Honors.ToListAsync(), item => item.HonorId == freeHonor.HonorId);
         Assert.Contains(await db.AuditEntries.ToListAsync(), item =>
             item.Action == "HonorDeleted" && item.EntityId == freeHonor.HonorId);
-    }
-
-    /// <summary>Überführt bestehende Freitexte einmalig je Organisation ohne Beachtung der Großschreibung und entfernt die alte Spalte.</summary>
-    [Fact]
-    public async Task MigrationBackfillsLegacyHonorsCaseInsensitively()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261225221946_Stage20MemberInvitationBatches");
-        var org1 = Guid.NewGuid(); var org2 = Guid.NewGuid();
-        var member1 = Guid.NewGuid(); var member2 = Guid.NewGuid(); var member3 = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({org1}, {"Verein A"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({org2}, {"Verein B"}, {0L})");
-        var honors1 = JsonSerializer.Serialize(new[] { "Ehrenmitglied", "ehrenmitglied", " Silber ", "" });
-        var honors2 = JsonSerializer.Serialize(new[] { "Gold" });
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted, Honors) VALUES ({member1}, {org1}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false}, {honors1})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted, Honors) VALUES ({member2}, {org1}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false}, {honors2})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted, Honors) VALUES ({member3}, {org2}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false}, {honors1})");
-
-        await migrator.MigrateAsync();
-        var honors = await db.Honors.AsNoTracking().OrderBy(item => item.OrganizationId).ThenBy(item => item.Name).ToListAsync();
-        Assert.Equal(5, honors.Count);
-        Assert.Equal(3, honors.Count(item => item.OrganizationId == org1));
-        Assert.Equal(2, honors.Count(item => item.OrganizationId == org2));
-        Assert.All(honors, item =>
-        {
-            Assert.Equal("None", item.FeeExemptionScope);
-            Assert.True(item.IsActive);
-            Assert.Null(item.Description);
-        });
-        Assert.Equal(1, honors.Count(item => item.OrganizationId == org1 && item.Name.Equals("Ehrenmitglied", StringComparison.OrdinalIgnoreCase)));
-        Assert.Equal(2, honors.Count(item => item.Name == "Silber"));
-        var assignments = await db.MemberHonors.AsNoTracking().ToListAsync();
-        Assert.Equal(2, assignments.Count(item => item.MemberId == member1));
-        Assert.Single(assignments, item => item.MemberId == member2);
-        Assert.Equal(2, assignments.Count(item => item.MemberId == member3));
-        Assert.All(assignments, item => Assert.Null(item.AwardedAt));
-        foreach (var honor in honors)
-        {
-            Assert.NotNull(await db.Honors.SingleOrDefaultAsync(item =>
-                item.OrganizationId == honor.OrganizationId && item.HonorId == honor.HonorId));
-            Assert.All(await db.MemberHonors.Where(item => item.HonorId == honor.HonorId && item.OrganizationId == honor.OrganizationId).ToListAsync(),
-                assignment => Assert.Equal(honor.HonorId, assignment.HonorId));
-        }
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA table_info('Members')";
-        await using var reader = await command.ExecuteReaderAsync();
-        var columns = new List<string>();
-        while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
-        Assert.DoesNotContain("Honors", columns);
-    }
-
-    /// <summary>Repariert bereits migrierte kleingeschriebene Kennungen, sodass EF-Core-Abfragen die Ehrungen wieder finden.</summary>
-    [Fact]
-    public async Task NormalizeHonorIdsMigrationRepairsLowercaseLegacyIds()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261225221946_Stage20MemberInvitationBatches");
-        var organizationId = Guid.NewGuid();
-        var memberId = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({organizationId}, {"Verein"}, {0L})");
-        var honorsJson = JsonSerializer.Serialize(new[] { "Gründungsmitglied" });
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted, Honors) VALUES ({memberId}, {organizationId}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false}, {honorsJson})");
-        await migrator.MigrateAsync("20261226091554_AddHonors");
-        await using (var transaction = await db.Database.BeginTransactionAsync())
-        {
-            await db.Database.ExecuteSqlRawAsync("PRAGMA defer_foreign_keys = ON;");
-            await db.Database.ExecuteSqlRawAsync("UPDATE \"Honors\" SET \"HonorId\" = lower(\"HonorId\");");
-            await db.Database.ExecuteSqlRawAsync("UPDATE \"MemberHonors\" SET \"MemberHonorId\" = lower(\"MemberHonorId\"), \"HonorId\" = lower(\"HonorId\");");
-            await transaction.CommitAsync();
-        }
-
-        await migrator.MigrateAsync();
-        var honor = await db.Honors.AsNoTracking().SingleAsync(item => item.OrganizationId == organizationId);
-        Assert.NotNull(await db.Honors.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.OrganizationId == organizationId && item.HonorId == honor.HonorId));
-        var assignment = await db.MemberHonors.AsNoTracking().SingleAsync(item => item.MemberId == memberId);
-        Assert.Equal(honor.HonorId, assignment.HonorId);
     }
 
     /// <summary>Legt eine Ehrung für Tests direkt in der Datenbank an.</summary>

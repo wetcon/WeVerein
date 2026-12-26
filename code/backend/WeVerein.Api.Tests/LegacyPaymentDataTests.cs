@@ -1,8 +1,5 @@
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
 using WeVerein.Api.Services;
@@ -12,95 +9,6 @@ namespace WeVerein.Api.Tests;
 /// <summary>Prüft den Erhalt historischer Import- und Finanzdaten sowie deren Nachbearbeitung.</summary>
 public sealed class LegacyPaymentDataTests
 {
-    /// <summary>Migriert Nummern und Altzuordnungen, ohne widersprüchliche Freifeldwerte zu überschreiben.</summary>
-    [Fact]
-    public async Task MemberNumberMigrationPreservesLegacyConflicts()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261207123442_MemberHonors");
-        var org = Guid.NewGuid(); var fieldId = Guid.NewGuid(); var first = Guid.NewGuid(); var second = Guid.NewGuid(); var deleted = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({org}, {"Verein"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO CustomFieldDefinitions (CustomFieldId, OrganizationId, EntityType, Label, FieldType, IsRequired, IsVisibleInPortal, SortOrder, IsDeleted) VALUES ({fieldId}, {org}, {"Member"}, {"Alte Mitgliedsnummer"}, {"Text"}, {false}, {false}, {0}, {false})");
-        var existing = JsonSerializer.Serialize(new Dictionary<Guid, string> { [fieldId] = "bestehend" });
-        foreach (var (member, values, isDeleted) in new[] { (first, "{}", false), (second, existing, false), (deleted, "{}", true) })
-            await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted) VALUES ({member}, {org}, {"Person"}, {"Active"}, {values}, {"[]"}, {isDeleted})");
-        foreach (var (member, number) in new[] { (first, "alt1"), (second, "alt2"), (second, "alt3"), (deleted, "alt4") })
-            await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportIdentities (OrganizationId, ExternalNumber, MemberId, SourceData) VALUES ({org}, {number}, {member}, {"{}"})");
-        await migrator.MigrateAsync();
-        var members = await db.Members.OrderBy(item => item.MemberNumber).ToListAsync();
-        Assert.Equal(new long?[] { 1, 2, 3 }, members.Select(item => item.MemberNumber));
-        Assert.Equal(4, (await db.Organizations.SingleAsync()).NextMemberNumber);
-        Assert.Equal("alt1", JsonSerializer.Deserialize<Dictionary<Guid, string>>(members.Single(item => item.MemberId == first).CustomFieldValues)![fieldId]);
-        Assert.Equal("bestehend", JsonSerializer.Deserialize<Dictionary<Guid, string>>(members.Single(item => item.MemberId == second).CustomFieldValues)![fieldId]);
-        Assert.Equal("alt4", JsonSerializer.Deserialize<Dictionary<Guid, string>>(members.Single(item => item.MemberId == deleted).CustomFieldValues)![fieldId]);
-        var finding = Assert.Single(await db.DataQualityIssues.ToListAsync());
-        Assert.Equal(second, finding.EntityId);
-        Assert.Contains("alt2", finding.Description);
-        Assert.Contains("alt3", finding.Description);
-        Assert.Equal(4, await db.DfbNetImportIdentities.CountAsync());
-    }
-
-    /// <summary>Erhält vorhandene Bankverbindungen und verknüpfte Mandate beim Upgrade.</summary>
-    [Fact]
-    public async Task LegacyBankMigrationPreservesExistingMandates()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261206121159_MemberCsvImportIdentity");
-        var org = Guid.NewGuid(); var memberId = Guid.NewGuid(); var accountId = Guid.NewGuid(); var mandateId = Guid.NewGuid();
-        var sourceId = Guid.NewGuid(); var draftId = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({org}, {"Verein"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted) VALUES ({memberId}, {org}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO MemberBankAccounts (MemberBankAccountId, OrganizationId, PayerMemberId, Iban) VALUES ({accountId}, {org}, {memberId}, {"DE89370400440532013000"})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DirectDebitMandates (DirectDebitMandateId, OrganizationId, PayerMemberId, MemberBankAccountId, MandateReference, Status, RequiresReview) VALUES ({mandateId}, {org}, {memberId}, {accountId}, {"REF"}, {"Active"}, {false})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportIdentities (OrganizationId, ExternalNumber, MemberId, SourceData) VALUES ({org}, {"123"}, {memberId}, {"{}"})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO MemberImportIdentities (OrganizationId, RowHash, MemberId) VALUES ({org}, {"hash"}, {memberId})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportSources (DfbNetImportSourceId, OrganizationId, MemberId, ExternalNumber, SourceData, ImportedAt) VALUES ({sourceId}, {org}, {memberId}, {"123"}, {"{}"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportDrafts (DfbNetImportDraftId, OrganizationId, ExternalNumber, SourceData, Issues) VALUES ({draftId}, {org}, {"456"}, {"{}"}, {"[]"})");
-        await migrator.MigrateAsync();
-        Assert.Equal("DE89370400440532013000", (await db.MemberBankAccounts.SingleAsync()).Iban);
-        Assert.Equal(accountId, (await db.DirectDebitMandates.SingleAsync()).MemberBankAccountId);
-        Assert.Equal(memberId, (await db.DfbNetImportIdentities.SingleAsync()).MemberId);
-        Assert.Equal(memberId, (await db.MemberImportIdentities.SingleAsync()).MemberId);
-        Assert.Equal(sourceId, (await db.DfbNetImportSources.SingleAsync()).DfbNetImportSourceId);
-        Assert.Equal(draftId, (await db.DfbNetImportDrafts.SingleAsync()).DfbNetImportDraftId);
-    }
-
-    /// <summary>Migriert bestehende Mitglieder ohne Bankverbindung mit abweichender Zahlungsart in die Markierung „Keine Bankverbindung“ und entfernt die Zahlungsart.</summary>
-    [Fact]
-    public async Task NoBankAccountMigrationUsesLegacyPaymentMethodAndRemovesPaymentMethod()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261221175822_RemoveLegacyBankIdentifiers");
-        var org = Guid.NewGuid();
-        var cashSource = Guid.NewGuid(); var cashBank = Guid.NewGuid(); var lastschriftSource = Guid.NewGuid(); var incompleteBank = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({org}, {"Verein"}, {0L})");
-        foreach (var memberId in new[] { cashSource, cashBank, lastschriftSource, incompleteBank })
-            await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted) VALUES ({memberId}, {org}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportSources (DfbNetImportSourceId, OrganizationId, MemberId, ExternalNumber, SourceData, ImportedAt) VALUES ({Guid.NewGuid()}, {org}, {cashSource}, {"1"}, {"{\"Zahlungsart\":\"Bar\"}"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportSources (DfbNetImportSourceId, OrganizationId, MemberId, ExternalNumber, SourceData, ImportedAt) VALUES ({Guid.NewGuid()}, {org}, {lastschriftSource}, {"2"}, {"{\"Zahlungsart\":\"Lastschrift\"}"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportSources (DfbNetImportSourceId, OrganizationId, MemberId, ExternalNumber, SourceData, ImportedAt) VALUES ({Guid.NewGuid()}, {org}, {cashBank}, {"3"}, {"{\"Zahlungsart\":\"Überweisung\"}"}, {0L})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO MemberBankAccounts (MemberBankAccountId, OrganizationId, PayerMemberId, AccountHolder, Iban, PaymentMethod) VALUES ({Guid.NewGuid()}, {org}, {cashBank}, {"Mit Bank"}, {"DE89370400440532013000"}, {"Überweisung"})");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO MemberBankAccounts (MemberBankAccountId, OrganizationId, PayerMemberId, AccountHolder, PaymentMethod) VALUES ({Guid.NewGuid()}, {org}, {incompleteBank}, {"Nur Halter"}, {"Überweisung"})");
-
-        await migrator.MigrateAsync();
-
-        Assert.True((await db.Members.SingleAsync(item => item.MemberId == cashSource)).HasNoBankAccount);
-        Assert.True((await db.Members.SingleAsync(item => item.MemberId == incompleteBank)).HasNoBankAccount);
-        Assert.False((await db.Members.SingleAsync(item => item.MemberId == cashBank)).HasNoBankAccount);
-        Assert.False((await db.Members.SingleAsync(item => item.MemberId == lastschriftSource)).HasNoBankAccount);
-        Assert.DoesNotContain(db.Model.FindEntityType(typeof(MemberBankAccount))!.GetProperties(),
-            property => property.Name == "PaymentMethod");
-    }
-
     /// <summary>Prüft die Inhaltserkennung und Größenbegrenzung von Mandatsformularen.</summary>
     [Fact]
     public void MandateDocumentValidatorChecksContentAndSize()

@@ -1,7 +1,7 @@
 # Sicherheits- und Datenschutzprüfung
 
 ## Meta
-- **Stand:** 2026-12-24
+- **Stand:** 2026-12-26
 - **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Security/`, `Services/`, `Controllers/`, `Services/BackupService.cs`, `code/frontend/docker-entrypoint.sh`, `installer/`
 
 ## Geltungsbereich
@@ -19,7 +19,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 - Öffentliche Endpunkte liefern nur veröffentlichte Kurs-, Aufnahme- und Vereinsdaten ohne Teilnehmerdaten und sind von der Ratenbegrenzung `PublicForms` erfasst.
 - Rollenverwaltung verhindert die Vergabe nicht eigener Rechte; die neuen Kursrechte kann ein Konto mit `roles.manage` zur Einführung selbst über Rollen vergeben. Der letzte fähige Rollenverwalter kann nicht ausgesperrt werden.
 - Mitgliederstatistiken speichern ausschließlich aggregierte Zahlen und keine Mitgliederlisten oder personenbezogenen Einzelwerte; CSV-Exporte unterliegen dem Mitgliederleserecht.
-- Neue Rechte werden nicht per Migration an bestehende Konten vergeben.
+- Neue Rechte werden nicht automatisch an bestehende Konten vergeben.
 
 ## Produktions-Erststart und Geheimnisse
 - Eine leere Datenbank startet im Produktionsmodus ohne `Bootstrap:OrganizationName`, `Bootstrap:AdministratorEmail` und `Bootstrap:AdministratorPassword` nicht. Der Standardzugang `admin@meinverein` / `admin` bleibt ausschließlich Entwicklung und Test vorbehalten.

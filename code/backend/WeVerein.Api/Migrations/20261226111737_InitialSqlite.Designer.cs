@@ -11,14 +11,14 @@ using WeVerein.Api.Data;
 namespace WeVerein.Api.Migrations;
 
 [DbContext(typeof(WeVereinDbContext))]
-[Migration("20261222094413_Stage15RemoveIntegrationsAndApi")]
-partial class _20261222094413_Stage15RemoveIntegrationsAndApi
+[Migration("20261226111737_InitialSqlite")]
+partial class _20261226111737_InitialSqlite
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
             {
@@ -323,6 +323,10 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasColumnType("TEXT")
                     .HasDefaultValueSql("'[]'");
 
+                b.Property<string>("FreeText")
+                    .HasMaxLength(4000)
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsPublished")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
@@ -361,6 +365,12 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<string>("DecisionNote")
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
+
+                b.Property<string>("DepartmentIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
 
                 b.Property<string>("MemberData")
                     .IsRequired()
@@ -541,6 +551,316 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.ToTable("AutomatedEmailRules");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.BackupRun", b =>
+            {
+                b.Property<Guid>("BackupRunId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Checksum")
+                    .HasMaxLength(128)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("CompletedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("DatabaseReference")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FailureReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("FreeSpaceBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("LowDiskSpaceWarning")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("RetainUntil")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("SizeBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StorageReference")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("BackupRunId");
+
+                b.HasIndex("DatabaseReference", "StartedAt");
+
+                b.ToTable("BackupRuns");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvDivisionEntry", b =>
+            {
+                b.Property<Guid>("BlsvDivisionEntryId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AssociationName")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("BlsvDivisionImportId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DivisionCode")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SportName")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("BlsvDivisionEntryId");
+
+                b.HasIndex("BlsvDivisionImportId");
+
+                b.HasIndex("OrganizationId", "BlsvDivisionImportId");
+
+                b.ToTable("BlsvDivisionEntries");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvDivisionImport", b =>
+            {
+                b.Property<Guid>("BlsvDivisionImportId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ImportedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("ImportedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("RowCount")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("BlsvDivisionImportId");
+
+                b.HasIndex("OrganizationId")
+                    .IsUnique();
+
+                b.HasIndex("OrganizationId", "ImportedBy");
+
+                b.ToTable("BlsvDivisionImports");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvGroupMatchResult", b =>
+            {
+                b.Property<Guid>("BlsvGroupMatchResultId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("BlsvDivisionImportId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Candidates")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MatchedAssociationName")
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MatchedDivisionCode")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MatchedSportName")
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("BlsvGroupMatchResultId");
+
+                b.HasIndex("BlsvDivisionImportId", "GroupId")
+                    .IsUnique();
+
+                b.HasIndex("OrganizationId", "GroupId");
+
+                b.ToTable("BlsvGroupMatchResults");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatMembership", b =>
+            {
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ChatRoomId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("JoinedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LastReadAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "ChatRoomId", "MemberId");
+
+                b.HasIndex("OrganizationId", "MemberId");
+
+                b.ToTable("ChatMemberships");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatMessage", b =>
+            {
+                b.Property<Guid>("ChatMessageId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AttachmentIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ChatRoomId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("HiddenAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("HiddenBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsHidden")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReportReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReportStatus")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("None");
+
+                b.Property<long?>("ReportedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("ReportedByMemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("SenderId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SentAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("ChatMessageId");
+
+                b.HasIndex("OrganizationId", "SenderId");
+
+                b.HasIndex("OrganizationId", "ChatRoomId", "SentAt");
+
+                b.ToTable("ChatMessages");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatRoom", b =>
+            {
+                b.Property<Guid>("ChatRoomId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsPublic")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PostingPolicy")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReactionPolicy")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RoomType")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ChatRoomId");
+
+                b.HasIndex("OrganizationId", "GroupId");
+
+                b.HasIndex("OrganizationId", "RoomType");
+
+                b.ToTable("ChatRooms");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Contact", b =>
             {
                 b.Property<Guid>("ContactId")
@@ -665,6 +985,9 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("FeeExemptionHonorId")
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid?>("GroupId")
                     .HasColumnType("TEXT");
 
@@ -698,6 +1021,8 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.HasIndex("OrganizationId", "ContributionRunId");
 
                 b.HasIndex("OrganizationId", "ExternalPayerId");
+
+                b.HasIndex("OrganizationId", "FeeExemptionHonorId");
 
                 b.HasIndex("OrganizationId", "MemberId");
 
@@ -786,10 +1111,21 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<bool>("IsActive")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("IsFamilyContribution")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<bool>("IsMandatory")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
+
+                b.Property<int?>("MaxAdults")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("MaxPersonsUpTo18")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -1000,6 +1336,438 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     {
                         t.HasCheckConstraint("CK_ContributionRunPreNotifications_ExactlyOnePayer", "(\"PayerMemberId\" IS NOT NULL AND \"ExternalPayerId\" IS NULL) OR (\"PayerMemberId\" IS NULL AND \"ExternalPayerId\" IS NOT NULL)");
                     });
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.Course", b =>
+            {
+                b.Property<Guid>("CourseId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("CancellationFee")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Category")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(5000)
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("ExternalPrice")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormFields")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<bool>("IsPublished")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
+                b.Property<string>("LeaderName")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("LocationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LocationText")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("MaxParticipants")
+                    .HasColumnType("INTEGER");
+
+                b.Property<decimal>("MemberPrice")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("MinParticipants")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("RegistrationDeadline")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("RequiresParticipationProof")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("CourseId");
+
+                b.HasIndex("OrganizationId", "Category");
+
+                b.HasIndex("OrganizationId", "LocationId");
+
+                b.HasIndex("OrganizationId", "IsPublished", "RegistrationDeadline");
+
+                b.ToTable("Courses");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseAttendance", b =>
+            {
+                b.Property<Guid>("CourseAttendanceId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Attended")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CourseEnrollmentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseSessionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("RecordedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("CourseAttendanceId");
+
+                b.HasIndex("OrganizationId", "CourseEnrollmentId");
+
+                b.HasIndex("OrganizationId", "CourseId");
+
+                b.HasIndex("OrganizationId", "CourseSessionId", "CourseEnrollmentId")
+                    .IsUnique();
+
+                b.ToTable("CourseAttendances");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseEnrollment", b =>
+            {
+                b.Property<Guid>("CourseEnrollmentId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Answers")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'{}'");
+
+                b.Property<decimal>("CancellationFee")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("CancelledAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ConfirmationTokenExpiresAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ConfirmationTokenHash")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("ConfirmedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CourseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("CoursePaymentRunId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("OfferExpiresAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OfferedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("PaidAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("ParticipantId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerAccountHolder")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerBic")
+                    .HasMaxLength(11)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerEmail")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerIban")
+                    .HasMaxLength(34)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerInvoiceAddress")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly?>("PayerMandateGrantedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerMandateReference")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("PayerMemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PayerName")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PaymentStatus")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("PriceAtEnrollment")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CourseEnrollmentId");
+
+                b.HasIndex("ConfirmationTokenHash")
+                    .IsUnique()
+                    .HasFilter("\"ConfirmationTokenHash\" IS NOT NULL");
+
+                b.HasIndex("OrganizationId", "CoursePaymentRunId");
+
+                b.HasIndex("OrganizationId", "MemberId");
+
+                b.HasIndex("OrganizationId", "ParticipantId");
+
+                b.HasIndex("OrganizationId", "PaymentStatus");
+
+                b.HasIndex("OrganizationId", "CourseId", "Status");
+
+                b.ToTable("CourseEnrollments", t =>
+                    {
+                        t.HasCheckConstraint("CK_CourseEnrollments_ExactlyOneParticipant", "(\"MemberId\" IS NOT NULL AND \"ParticipantId\" IS NULL) OR (\"MemberId\" IS NULL AND \"ParticipantId\" IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseLeaderAssignment", b =>
+            {
+                b.Property<Guid>("CourseLeaderAssignmentId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("AdministratorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CourseLeaderAssignmentId");
+
+                b.HasIndex("OrganizationId", "AdministratorId");
+
+                b.HasIndex("OrganizationId", "CourseId", "AdministratorId")
+                    .IsUnique();
+
+                b.ToTable("CourseLeaderAssignments");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CoursePaymentEvent", b =>
+            {
+                b.Property<Guid>("CoursePaymentEventId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(28, 8)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseEnrollmentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("CoursePaymentRunId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("OccurredAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CoursePaymentEventId");
+
+                b.HasIndex("OrganizationId", "CoursePaymentRunId");
+
+                b.HasIndex("OrganizationId", "CourseEnrollmentId", "OccurredAt");
+
+                b.ToTable("CoursePaymentEvents");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CoursePaymentRun", b =>
+            {
+                b.Property<Guid>("CoursePaymentRunId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("PaymentFileId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly?>("PlannedCollectionDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("CoursePaymentRunId");
+
+                b.HasIndex("PaymentFileId");
+
+                b.HasIndex("OrganizationId", "Status", "CreatedAt");
+
+                b.ToTable("CoursePaymentRuns");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseSession", b =>
+            {
+                b.Property<Guid>("CourseSessionId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("EndsAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("StartsAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Title")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CourseSessionId");
+
+                b.HasIndex("OrganizationId", "CourseId", "StartsAt");
+
+                b.ToTable("CourseSessions");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseWaitlistEntry", b =>
+            {
+                b.Property<Guid>("CourseWaitlistEntryId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseEnrollmentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CourseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OfferExpiresAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OfferedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CourseWaitlistEntryId");
+
+                b.HasIndex("CourseEnrollmentId")
+                    .IsUnique();
+
+                b.HasIndex("OrganizationId", "CourseEnrollmentId");
+
+                b.HasIndex("OrganizationId", "CourseId", "Status", "CreatedAt");
+
+                b.ToTable("CourseWaitlistEntries");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.CustomFieldDefinition", b =>
@@ -1492,6 +2260,10 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<Guid?>("LocationId")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("LocationText")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid>("OrganizationId")
                     .HasColumnType("TEXT");
 
@@ -1685,23 +2457,31 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<long>("CreatedAt")
                     .HasColumnType("INTEGER");
 
-                b.Property<Guid?>("FolderId")
+                b.Property<DateOnly?>("ExpiresOn")
                     .HasColumnType("TEXT");
 
-                b.Property<bool>("IsArchived")
-                    .HasColumnType("INTEGER");
+                b.Property<Guid?>("FolderId")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MimeType")
                     .IsRequired()
                     .HasMaxLength(200)
                     .HasColumnType("TEXT");
 
+                b.Property<long>("ModifiedAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(300)
-                    .HasColumnType("TEXT");
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PublicToken")
+                    .HasMaxLength(100)
                     .HasColumnType("TEXT");
 
                 b.Property<long>("SizeBytes")
@@ -1715,21 +2495,20 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<Guid>("UploadedBy")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("Visibility")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasMaxLength(20)
-                    .HasColumnType("TEXT")
-                    .HasDefaultValue("Private");
-
                 b.HasKey("FileEntryId");
+
+                b.HasIndex("PublicToken")
+                    .IsUnique();
 
                 b.HasIndex("StorageKey")
                     .IsUnique();
 
-                b.HasIndex("OrganizationId", "FolderId");
+                b.HasIndex("OrganizationId", "Name")
+                    .IsUnique()
+                    .HasFilter("\"FolderId\" IS NULL");
 
-                b.HasIndex("OrganizationId", "IsArchived");
+                b.HasIndex("OrganizationId", "FolderId", "Name")
+                    .IsUnique();
 
                 b.ToTable("FileEntries");
             });
@@ -1746,6 +2525,9 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<long>("ModifiedAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -1755,9 +2537,16 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<Guid>("OrganizationId")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("ParentFolderId")
+                    .HasColumnType("TEXT");
+
                 b.HasKey("FileFolderId");
 
                 b.HasIndex("OrganizationId", "Name")
+                    .IsUnique()
+                    .HasFilter("\"ParentFolderId\" IS NULL");
+
+                b.HasIndex("OrganizationId", "ParentFolderId", "Name")
                     .IsUnique();
 
                 b.ToTable("FileFolders");
@@ -1775,35 +2564,32 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("TEXT");
 
-                b.Property<long?>("ExpiresAt")
-                    .HasColumnType("INTEGER");
+                b.Property<Guid?>("FileEntryId")
+                    .HasColumnType("TEXT");
 
-                b.Property<Guid>("FileEntryId")
+                b.Property<Guid?>("FileFolderId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("GroupId")
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("OrganizationId")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("Permission")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasMaxLength(30)
-                    .HasColumnType("TEXT")
-                    .HasDefaultValue("Read");
-
-                b.Property<Guid?>("TargetId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("TargetType")
-                    .IsRequired()
-                    .HasMaxLength(30)
-                    .HasColumnType("TEXT");
-
                 b.HasKey("FileShareId");
 
-                b.HasIndex("OrganizationId", "FileEntryId");
+                b.HasIndex("GroupId");
 
-                b.ToTable("FileShares");
+                b.HasIndex("OrganizationId", "FileEntryId", "GroupId")
+                    .IsUnique();
+
+                b.HasIndex("OrganizationId", "FileFolderId", "GroupId")
+                    .IsUnique();
+
+                b.ToTable("FileShares", t =>
+                    {
+                        t.HasCheckConstraint("CK_FileShares_Target", "(\"FileEntryId\" IS NULL) <> (\"FileFolderId\" IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.FinancialAccount", b =>
@@ -1893,6 +2679,83 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.ToTable("FinancialTransactions");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.ForumPost", b =>
+            {
+                b.Property<Guid>("ForumPostId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("ForumThreadId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ForumPostId");
+
+                b.HasIndex("OrganizationId", "AuthorId");
+
+                b.HasIndex("OrganizationId", "ForumThreadId", "CreatedAt");
+
+                b.ToTable("ForumPosts");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ForumThread", b =>
+            {
+                b.Property<Guid>("ForumThreadId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TargetGroupIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Visibility")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ForumThreadId");
+
+                b.HasIndex("OrganizationId", "CreatedAt");
+
+                b.HasIndex("OrganizationId", "CreatedBy");
+
+                b.ToTable("ForumThreads");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Group", b =>
             {
                 b.Property<Guid>("GroupId")
@@ -1909,6 +2772,11 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.Property<bool>("IsActive")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("IsClubAssociationRelevant")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
@@ -1924,6 +2792,15 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasColumnType("TEXT");
 
                 b.Property<Guid?>("ParentGroupId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("ShowInAdmissionForm")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
+                b.Property<string>("SportDivisionCode")
+                    .HasMaxLength(50)
                     .HasColumnType("TEXT");
 
                 b.HasKey("GroupId");
@@ -1986,50 +2863,43 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     });
             });
 
-        modelBuilder.Entity("WeVerein.Api.Domain.IdentityProvider", b =>
+        modelBuilder.Entity("WeVerein.Api.Domain.Honor", b =>
             {
-                b.Property<Guid>("IdentityProviderId")
+                b.Property<Guid>("HonorId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
 
-                b.Property<string>("ClientReference")
-                    .IsRequired()
-                    .HasMaxLength(500)
+                b.Property<string>("Description")
+                    .HasMaxLength(2000)
                     .HasColumnType("TEXT");
 
-                b.Property<long>("CreatedAt")
-                    .HasColumnType("INTEGER");
+                b.Property<string>("FeeExemptionScope")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("None");
 
                 b.Property<bool>("IsActive")
-                    .HasColumnType("INTEGER");
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
 
-                b.Property<string>("Issuer")
+                b.Property<string>("Name")
                     .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("TEXT");
-
-                b.Property<bool>("LastTestSucceeded")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("LastTestedAt")
-                    .HasColumnType("INTEGER");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<Guid>("OrganizationId")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("ProviderName")
-                    .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("TEXT");
+                b.HasKey("HonorId");
 
-                b.Property<long>("UpdatedAt")
-                    .HasColumnType("INTEGER");
+                b.HasIndex("OrganizationId", "Name")
+                    .IsUnique();
 
-                b.HasKey("IdentityProviderId");
-
-                b.HasIndex("OrganizationId", "ProviderName");
-
-                b.ToTable("IdentityProviders");
+                b.ToTable("Honors");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.Location", b =>
@@ -2134,6 +3004,10 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasMaxLength(40)
                     .HasColumnType("TEXT");
 
+                b.Property<string>("VideoMeetingUrl")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
                 b.HasKey("MeetingId");
 
                 b.HasIndex("OrganizationId", "EventId")
@@ -2222,6 +3096,10 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasMaxLength(100)
                     .HasColumnType("TEXT");
 
+                b.Property<string>("Gender")
+                    .HasMaxLength(1)
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("GroupIds")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
@@ -2232,12 +3110,6 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
-
-                b.Property<string>("Honors")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("TEXT")
-                    .HasDefaultValueSql("'[]'");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
@@ -2395,6 +3267,34 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     });
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberHonor", b =>
+            {
+                b.Property<Guid>("MemberHonorId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly?>("AwardedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("HonorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberHonorId");
+
+                b.HasIndex("OrganizationId", "HonorId");
+
+                b.HasIndex("OrganizationId", "MemberId", "HonorId")
+                    .IsUnique();
+
+                b.ToTable("MemberHonors");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MemberImportIdentity", b =>
             {
                 b.Property<Guid>("OrganizationId")
@@ -2412,6 +3312,125 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.HasIndex("OrganizationId", "MemberId");
 
                 b.ToTable("MemberImportIdentities");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatch", b =>
+            {
+                b.Property<Guid>("MemberInvitationBatchId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("CompletedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("RetryOfMemberInvitationBatchId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberInvitationBatchId");
+
+                b.HasIndex("RetryOfMemberInvitationBatchId");
+
+                b.HasIndex("OrganizationId", "Status", "CreatedAt");
+
+                b.ToTable("MemberInvitationBatches");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatchItem", b =>
+            {
+                b.Property<Guid>("MemberInvitationBatchItemId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberInvitationBatchId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("ProcessedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(60)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberInvitationBatchItemId");
+
+                b.HasIndex("MemberInvitationBatchId", "Status");
+
+                b.HasIndex("OrganizationId", "MemberId");
+
+                b.ToTable("MemberInvitationBatchItems");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberLoginEntry", b =>
+            {
+                b.Property<Guid>("MemberLoginEntryId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Device")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IpAddress")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberAccountId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("OccurredAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberLoginEntryId");
+
+                b.HasIndex("MemberAccountId");
+
+                b.HasIndex("OrganizationId", "OccurredAt");
+
+                b.ToTable("MemberLoginEntries");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.MemberRequest", b =>
@@ -2460,6 +3479,126 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.HasIndex("OrganizationId", "MemberId", "SubmittedAt");
 
                 b.ToTable("MemberRequests");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticAgeTier", b =>
+            {
+                b.Property<Guid>("MemberStatisticAgeTierId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("AgeFrom")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("AgeTo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("MemberStatisticTemplateId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberStatisticAgeTierId");
+
+                b.HasIndex("MemberStatisticTemplateId");
+
+                b.HasIndex("OrganizationId", "MemberStatisticTemplateId", "AgeFrom");
+
+                b.ToTable("MemberStatisticAgeTiers");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticEvaluation", b =>
+            {
+                b.Property<Guid>("MemberStatisticEvaluationId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly>("CutoffDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DataNotes")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<string>("Groups")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<Guid?>("MemberStatisticTemplateId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TemplateDefinition")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TemplateName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberStatisticEvaluationId");
+
+                b.HasIndex("OrganizationId", "CreatedAt");
+
+                b.ToTable("MemberStatisticEvaluations");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticTemplate", b =>
+            {
+                b.Property<Guid>("MemberStatisticTemplateId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CalculationMethod")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IncludeGenderBreakdown")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("MemberStatisticTemplateId");
+
+                b.HasIndex("OrganizationId", "Name");
+
+                b.ToTable("MemberStatisticTemplates");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.MemberTablePreference", b =>
@@ -2571,6 +3710,50 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.HasIndex("OrganizationId", "CreatedAt");
 
                 b.ToTable("NotificationLogs");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.OperationAuditEntry", b =>
+            {
+                b.Property<Guid>("OperationAuditEntryId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DatabaseReference")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("EntityId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EntityType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("OccurredAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Summary")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationAuditEntryId");
+
+                b.HasIndex("OccurredAt");
+
+                b.ToTable("OperationAuditEntries");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.Organization", b =>
@@ -2773,6 +3956,99 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                 b.ToTable("OrganizationTasks");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.Participant", b =>
+            {
+                b.Property<Guid>("ParticipantId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AddressCity")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AddressPostalCode")
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AddressStreet")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CompanyName")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("ContactDeletedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FirstName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LastName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Phone")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ParticipantId");
+
+                b.HasIndex("OrganizationId", "LastName", "FirstName");
+
+                b.ToTable("Participants");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PasswordResetToken", b =>
+            {
+                b.Property<Guid>("PasswordResetTokenId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AccountType")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ExpiresAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("PasswordResetTokenId");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("OrganizationId", "AccountType", "AccountId")
+                    .IsUnique();
+
+                b.ToTable("PasswordResetTokens");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.PaymentFile", b =>
             {
                 b.Property<Guid>("PaymentFileId")
@@ -2821,6 +4097,131 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasFilter("\"ContributionRunId\" IS NOT NULL");
 
                 b.ToTable("PaymentFiles");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.Poll", b =>
+            {
+                b.Property<Guid>("PollId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ClosesAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAnonymous")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
+
+                b.Property<long>("OpensAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ResultVisibility")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SelectionMode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TargetGroupIds")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Visibility")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("PollId");
+
+                b.HasAlternateKey("OrganizationId", "PollId");
+
+                b.HasIndex("OrganizationId", "ClosesAt");
+
+                b.ToTable("Polls");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PollOption", b =>
+            {
+                b.Property<Guid>("PollOptionId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("PollId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("PollOptionId");
+
+                b.HasIndex("PollId", "SortOrder");
+
+                b.ToTable("PollOptions");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PollVote", b =>
+            {
+                b.Property<Guid>("PollVoteId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("PollId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("PollOptionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SubmittedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("VoterMemberId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("PollVoteId");
+
+                b.HasIndex("PollOptionId");
+
+                b.HasIndex("PollId", "VoterMemberId", "PollOptionId")
+                    .IsUnique();
+
+                b.ToTable("PollVotes");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.PortalPreference", b =>
@@ -3120,6 +4521,102 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .IsRequired();
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvDivisionEntry", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.BlsvDivisionImport", null)
+                    .WithMany()
+                    .HasForeignKey("BlsvDivisionImportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvDivisionImport", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Administrator", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ImportedBy")
+                    .HasPrincipalKey("OrganizationId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.BlsvGroupMatchResult", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.BlsvDivisionImport", null)
+                    .WithMany()
+                    .HasForeignKey("BlsvDivisionImportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Group", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "GroupId")
+                    .HasPrincipalKey("OrganizationId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatMembership", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.ChatRoom", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ChatRoomId")
+                    .HasPrincipalKey("OrganizationId", "ChatRoomId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MemberId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatMessage", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.ChatRoom", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ChatRoomId")
+                    .HasPrincipalKey("OrganizationId", "ChatRoomId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "SenderId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ChatRoom", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Group", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "GroupId")
+                    .HasPrincipalKey("OrganizationId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Contact", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
@@ -3170,6 +4667,12 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .WithMany()
                     .HasForeignKey("OrganizationId", "ExternalPayerId")
                     .HasPrincipalKey("OrganizationId", "ExternalPayerId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("WeVerein.Api.Domain.Honor", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "FeeExemptionHonorId")
+                    .HasPrincipalKey("OrganizationId", "HonorId")
                     .OnDelete(DeleteBehavior.Restrict);
 
                 b.HasOne("WeVerein.Api.Domain.Group", null)
@@ -3314,6 +4817,159 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasForeignKey("OrganizationId", "PayerMemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.Course", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Location", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "LocationId")
+                    .HasPrincipalKey("OrganizationId", "LocationId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseAttendance", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.CourseEnrollment", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseEnrollmentId")
+                    .HasPrincipalKey("OrganizationId", "CourseEnrollmentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Course", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseId")
+                    .HasPrincipalKey("OrganizationId", "CourseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.CourseSession", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseSessionId")
+                    .HasPrincipalKey("OrganizationId", "CourseSessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseEnrollment", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Course", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseId")
+                    .HasPrincipalKey("OrganizationId", "CourseId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.CoursePaymentRun", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CoursePaymentRunId")
+                    .HasPrincipalKey("OrganizationId", "CoursePaymentRunId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MemberId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("WeVerein.Api.Domain.Participant", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ParticipantId")
+                    .HasPrincipalKey("OrganizationId", "ParticipantId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseLeaderAssignment", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Administrator", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "AdministratorId")
+                    .HasPrincipalKey("OrganizationId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Course", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseId")
+                    .HasPrincipalKey("OrganizationId", "CourseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CoursePaymentEvent", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.CourseEnrollment", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseEnrollmentId")
+                    .HasPrincipalKey("OrganizationId", "CourseEnrollmentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.CoursePaymentRun", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CoursePaymentRunId")
+                    .HasPrincipalKey("OrganizationId", "CoursePaymentRunId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CoursePaymentRun", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.PaymentFile", null)
+                    .WithMany()
+                    .HasForeignKey("PaymentFileId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseSession", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Course", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseId")
+                    .HasPrincipalKey("OrganizationId", "CourseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.CourseWaitlistEntry", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.CourseEnrollment", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseEnrollmentId")
+                    .HasPrincipalKey("OrganizationId", "CourseEnrollmentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Course", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CourseId")
+                    .HasPrincipalKey("OrganizationId", "CourseId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.CustomFieldDefinition", b =>
@@ -3520,13 +5176,11 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("WeVerein.Api.Domain.FileFolder", "Folder")
+                b.HasOne("WeVerein.Api.Domain.FileFolder", null)
                     .WithMany()
                     .HasForeignKey("OrganizationId", "FolderId")
                     .HasPrincipalKey("OrganizationId", "FileFolderId")
                     .OnDelete(DeleteBehavior.Restrict);
-
-                b.Navigation("Folder");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.FileFolder", b =>
@@ -3536,10 +5190,22 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasForeignKey("OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.FileFolder", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ParentFolderId")
+                    .HasPrincipalKey("OrganizationId", "FileFolderId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.FileShare", b =>
             {
+                b.HasOne("WeVerein.Api.Domain.Group", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
                     .WithMany()
                     .HasForeignKey("OrganizationId")
@@ -3550,8 +5216,13 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .WithMany()
                     .HasForeignKey("OrganizationId", "FileEntryId")
                     .HasPrincipalKey("OrganizationId", "FileEntryId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("WeVerein.Api.Domain.FileFolder", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "FileFolderId")
+                    .HasPrincipalKey("OrganizationId", "FileFolderId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.FinancialAccount", b =>
@@ -3569,6 +5240,45 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .WithMany()
                     .HasForeignKey("OrganizationId", "FinancialAccountId")
                     .HasPrincipalKey("OrganizationId", "FinancialAccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ForumPost", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "AuthorId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.ForumThread", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "ForumThreadId")
+                    .HasPrincipalKey("OrganizationId", "ForumThreadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.ForumThread", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "CreatedBy")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -3616,7 +5326,7 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-        modelBuilder.Entity("WeVerein.Api.Domain.IdentityProvider", b =>
+        modelBuilder.Entity("WeVerein.Api.Domain.Honor", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
                     .WithMany()
@@ -3733,12 +5443,73 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberHonor", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Honor", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "HonorId")
+                    .HasPrincipalKey("OrganizationId", "HonorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MemberId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MemberImportIdentity", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Member", null)
                     .WithMany()
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatch", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.MemberInvitationBatch", null)
+                    .WithMany()
+                    .HasForeignKey("RetryOfMemberInvitationBatchId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatchItem", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberInvitationBatch", null)
+                    .WithMany()
+                    .HasForeignKey("MemberInvitationBatchId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberLoginEntry", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberAccount", null)
+                    .WithMany()
+                    .HasForeignKey("MemberAccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -3756,6 +5527,33 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticAgeTier", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberStatisticTemplate", null)
+                    .WithMany("AgeTiers")
+                    .HasForeignKey("MemberStatisticTemplateId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticEvaluation", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticTemplate", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
@@ -3830,6 +5628,24 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.Participant", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PasswordResetToken", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.PaymentFile", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
@@ -3843,6 +5659,39 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
                     .HasForeignKey("OrganizationId", "ContributionRunId")
                     .HasPrincipalKey("OrganizationId", "ContributionRunId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.Poll", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PollOption", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Poll", null)
+                    .WithMany()
+                    .HasForeignKey("PollId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PollVote", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Poll", null)
+                    .WithMany()
+                    .HasForeignKey("PollId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.PollOption", null)
+                    .WithMany()
+                    .HasForeignKey("PollOptionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.PortalPreference", b =>
@@ -3911,6 +5760,11 @@ partial class _20261222094413_Stage15RemoveIntegrationsAndApi
         modelBuilder.Entity("WeVerein.Api.Domain.Member", b =>
             {
                 b.Navigation("Memberships");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticTemplate", b =>
+            {
+                b.Navigation("AgeTiers");
             });
 #pragma warning restore 612, 618
     }

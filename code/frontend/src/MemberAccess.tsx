@@ -6,7 +6,6 @@ import BrandWordmark from './BrandWordmark'
 import NavigationIcon from './NavigationIcon'
 import { InstallAppButton } from './Pwa'
 import MemberChat, { type Room } from './MemberChat'
-import MemberAssistant from './MemberAssistant'
 import LoginOrganization from './LoginOrganization'
 import PasswordReset from './PasswordReset'
 import MemberForum from './MemberForum'
@@ -140,7 +139,6 @@ const viewTitles: Partial<Record<PortalView, string>> = {
   request: 'Anträge',
   directory: 'Mitgliederliste',
   notifications: 'Benachrichtigungen',
-  assistant: 'Herbert',
 }
 
 const requestTypeHints = [
@@ -524,7 +522,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [selectedAccountId, setSelectedAccountId] = useState('')
   const [requestStep, setRequestStep] = useState<'type' | 'details'>('type')
   const [rooms, setRooms] = useState<Room[] | null>(null)
-  const [assistantAvailable, setAssistantAvailable] = useState(false)
   const { route, navigate, goBack, closeView, resetRoute } = useMemberRoute()
   const { tab: activeTab, section: communitySection = 'chat', view } = route
   const pageTitle = useRef<HTMLHeadingElement>(null)
@@ -577,21 +574,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     }
   }
 
-  /** Lädt den Verfügbarkeitsstatus von Herbert unabhängig von den übrigen Mitgliederdaten. */
-  async function loadAssistantStatus(signal: AbortSignal) {
-    try {
-      const response = await fetch('/api/member-access/assistant/status', { cache: 'no-store', signal })
-      if (signal.aborted) return
-      if (response.status === 401) { resetPortal(); return }
-      if (!response.ok) return
-      const status = await response.json() as { available: boolean }
-      if (!signal.aborted) setAssistantAvailable(!!status.available)
-    } catch {
-      if (!signal.aborted) setAssistantAvailable(false)
-    }
-  }
-
-  /** Lädt die verfügbaren Kurse und eigene Kursbuchungen unabhängig von Terminen und Beiträgen. */
+  /** Lädt verfügbare Kurse und eigene Kursbuchungen unabhängig von Terminen und Beiträgen. */
   async function loadMemberCourses(signal: AbortSignal) {
     try {
       const [availableResponse, myResponse] = await Promise.all([
@@ -636,7 +619,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     void loadEvents()
     void loadMemberCourses(signal)
     void loadPaymentHistory()
-    void loadAssistantStatus(signal)
     try {
       const responses = await Promise.all([
         fetch('/api/member-access/meetings', { cache: 'no-store', signal }),
@@ -670,7 +652,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   /** Leert alle angezeigten Mitgliederdaten nach Abmeldung oder abgelaufener Sitzung. */
   function resetPortal() {
     sessionLoad.current?.abort(); paymentLoad.current?.abort(); eventLoad.current?.abort()
-    resetRoute(); setRooms(null); setMessage(''); setAssistantAvailable(false)
+    resetRoute(); setRooms(null); setMessage('')
     setOverview(null); setEventList({ status: 'loading' }); setDetailsStatus('loading'); setMeetings([]); setProfile(null); setProfileForm(null)
     setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setDirectory(null); setSelectedAccountId('')
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
@@ -712,7 +694,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     if (!previous || previous === page) return
     setError(''); setMessage('')
     window.scrollTo(0, 0)
-    if (view !== 'room' && view !== 'thread' && view !== 'assistant') pageTitle.current?.focus({ preventScroll: true })
+    if (view !== 'room' && view !== 'thread') pageTitle.current?.focus({ preventScroll: true })
   }, [hasOverview, page, view])
 
   useEffect(() => {
@@ -1174,7 +1156,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const availablePreview = availableCourses.filter((course) => course.isRegistrationOpen && course.availableSpots > 0).slice(0, 3)
   const enrollmentByCourse = new Map(activeOwnCourses.map((item) => [item.courseId, item]))
   const roomOpen = view === 'room' && !!rooms?.some((room) => room.chatRoomId === route.id && room.joined)
-  const assistantOpen = view === 'assistant'
   const canGoBack = view === 'event' || view === 'folder' || (!!view && !!viewTitles[view])
   const paid = !!history?.claims.length && history.claims.every((claim) => claim.status === 'Paid')
   const paymentSummary = openClaims.length
@@ -1194,7 +1175,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     return null
   }
 
-  return <div className={`member-shell${roomOpen ? ' member-shell--room' : ''}${assistantOpen ? ' member-shell--assistant' : ''}`} ref={shell}>
+  return <div className={`member-shell${roomOpen ? ' member-shell--room' : ''}`} ref={shell}>
     {overview ? <header className="member-top" ref={header} aria-label="Kopf der Mitglieder-App">
       <div className="member-top__inner">
         {canGoBack ? <button className="member-top__action" type="button" aria-label="Zurück" onClick={goBack}><NavigationIcon name="back" /></button>
@@ -1227,7 +1208,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       {error && !sheetOpen && <p role="alert" className="dt-error member-app__feedback">{error}</p>}
       {activeTab !== 'start' && detailsStatus === 'loading' && <p role="status" className="member-app__feedback">Weitere Mitgliederdaten werden geladen.</p>}
       {activeTab !== 'start' && detailsStatus === 'error' && <p role="alert" className="member-app__feedback">Weitere Mitgliederdaten konnten nicht geladen werden.</p>}
-      {activeTab === 'start' && !view && <>
+      {activeTab === 'start' && <>
         <section className="member-group" aria-labelledby="member-next-event">
           <h2 id="member-next-event">Nächster Termin</h2>
           <div className="member-group__card member-app__card">
@@ -1296,9 +1277,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         <section className="member-group" aria-labelledby="member-for-you">
           <h2 id="member-for-you">Für Sie</h2>
           <ul className="member-group__card">
-            {assistantAvailable && <MemberRow icon="assistant" title="Herbert" detail="Fragen zum Verein stellen"
-              extra={<span className="dt-badge dt-badge--orange">Automatisch</span>}
-              onClick={() => navigate({ tab: 'start', view: 'assistant' })} />}
             {nextPoll && <MemberRow icon="poll" title={nextPoll.title} detail={`Abstimmung bis ${portalDateTime(nextPoll.closesAt, timeZone)}`}
               extra={<span className="dt-badge dt-badge--orange">Abstimmen</span>} onClick={() => openPoll(nextPoll.pollId)} />}
             {unreadRooms.map((room) => <MemberRow key={room.chatRoomId} icon="chat" title={room.name} detail={room.latestMessage?.body}
@@ -1310,8 +1288,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           </ul>
         </section>
       </>}
-
-      {activeTab === 'start' && view === 'assistant' && <MemberAssistant timeZone={timeZone} onBack={goBack} />}
 
       {activeTab === 'profile' && !view && <>
         <div className="member-group"><ul className="member-group__card"><li className="member-row">

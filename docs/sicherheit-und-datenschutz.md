@@ -41,7 +41,6 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 
 ## Datenschutz und Aufbewahrung
 - Mitglieder sehen im Mitgliederbereich nur eigene oder ausdrücklich freigegebene Daten.
-- Herbert verarbeitet die Eingaben ausschließlich lokal über das in der Organisation konfigurierte Ollama und speichert keine Gesprächsverläufe, Prompts oder Antworten. Der Assistent nutzt bestehende Mitgliederservices mit den Sichtbarkeitsregeln der Mitgliedersitzung und durchsucht ausschließlich freigegebene öffentliche Webseiten über einen lokalen Index; beim Verbindungstest und der Indexierung werden keine Mitgliedsdaten an das Modell übertragen. Die Mitgliederfilterung per Frage sendet ausschließlich den Prompt und das Filter-Schema an das Modell.
 - Teilnehmerdaten externer Kursanmeldungen werden nach Kursende bereinigt: Kontaktdaten werden gelöscht, `ContactDeletedAt` wird gesetzt; bei Nachweispflicht bleibt der Name mit Kursbezug erhalten, sonst wird anonymisiert. Laufende weitere Kurse schützen die Kontaktdaten.
 - Rechnungs- und Zahlungsdaten bleiben für die gesetzliche Aufbewahrung erhalten; die konkrete Frist ist vor Produktivbetrieb rechtlich zu bestätigen.
 - Sicherungen werden unverschlüsselt im konfigurierten lokalen Ordner abgelegt. Der Betreiber muss Zugriff auf Dateisystemebene begrenzen und die Aufbewahrung verantworten. Eine automatische Löschung findet nicht statt.

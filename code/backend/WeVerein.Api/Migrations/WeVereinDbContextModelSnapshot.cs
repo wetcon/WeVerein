@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226111737_InitialSqlite";
+    public override string LastMigrationId => "20261226112420_InitialSqlite";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -416,87 +416,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrganizationId", "Status", "SubmittedAt");
 
                 b.ToTable("AdmissionRequests");
-            });
-
-        modelBuilder.Entity("WeVerein.Api.Domain.AssistantKnowledgeChunk", b =>
-            {
-                b.Property<Guid>("AssistantKnowledgeChunkId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Content")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<string>("Embedding")
-                    .HasColumnType("text");
-
-                b.Property<long>("IndexedAt")
-                    .HasColumnType("INTEGER");
-
-                b.Property<Guid>("OrganizationId")
-                    .HasColumnType("TEXT");
-
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Title")
-                    .IsRequired()
-                    .HasMaxLength(300)
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Url")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("TEXT");
-
-                b.HasKey("AssistantKnowledgeChunkId");
-
-                b.HasIndex("SourceId");
-
-                b.HasIndex("OrganizationId", "SourceId");
-
-                b.ToTable("AssistantKnowledgeChunks");
-            });
-
-        modelBuilder.Entity("WeVerein.Api.Domain.AssistantWebSource", b =>
-            {
-                b.Property<Guid>("AssistantWebSourceId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("TEXT");
-
-                b.Property<bool>("IsEnabled")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("LastIndexError")
-                    .HasMaxLength(1000)
-                    .HasColumnType("TEXT");
-
-                b.Property<long?>("LastIndexedAt")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("TEXT");
-
-                b.Property<Guid>("OrganizationId")
-                    .HasColumnType("TEXT");
-
-                b.Property<int>("SortOrder")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("Url")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("TEXT");
-
-                b.HasKey("AssistantWebSourceId");
-
-                b.HasIndex("OrganizationId", "Url")
-                    .IsUnique();
-
-                b.ToTable("AssistantWebSources");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.AuditEntry", b =>
@@ -3921,40 +3840,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OrganizationLogos");
             });
 
-        modelBuilder.Entity("WeVerein.Api.Domain.OrganizationOllamaSettings", b =>
-            {
-                b.Property<Guid>("OrganizationId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("BaseUrl")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("EmbeddingModel")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("TEXT");
-
-                b.Property<bool>("IsEnabled")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("Model")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("UpdatedAt")
-                    .HasColumnType("INTEGER");
-
-                b.Property<Guid?>("UpdatedBy")
-                    .HasColumnType("TEXT");
-
-                b.HasKey("OrganizationId");
-
-                b.ToTable("OrganizationOllamaSettings");
-            });
-
         modelBuilder.Entity("WeVerein.Api.Domain.OrganizationRole", b =>
             {
                 b.Property<Guid>("RoleId")
@@ -4582,30 +4467,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("WeVerein.Api.Domain.AssistantKnowledgeChunk", b =>
-            {
-                b.HasOne("WeVerein.Api.Domain.Organization", null)
-                    .WithMany()
-                    .HasForeignKey("OrganizationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("WeVerein.Api.Domain.AssistantWebSource", null)
-                    .WithMany()
-                    .HasForeignKey("SourceId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("WeVerein.Api.Domain.AssistantWebSource", b =>
-            {
-                b.HasOne("WeVerein.Api.Domain.Organization", null)
-                    .WithMany()
-                    .HasForeignKey("OrganizationId")
-                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
@@ -5732,15 +5593,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
                     .WithOne()
                     .HasForeignKey("WeVerein.Api.Domain.OrganizationLogo", "OrganizationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("WeVerein.Api.Domain.OrganizationOllamaSettings", b =>
-            {
-                b.HasOne("WeVerein.Api.Domain.Organization", null)
-                    .WithOne()
-                    .HasForeignKey("WeVerein.Api.Domain.OrganizationOllamaSettings", "OrganizationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

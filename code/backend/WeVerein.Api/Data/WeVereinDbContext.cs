@@ -14,9 +14,6 @@ public sealed class WeVereinDbContext(
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<OrganizationLogo> OrganizationLogos => Set<OrganizationLogo>();
     public DbSet<OrganizationSmtpSettings> OrganizationSmtpSettings => Set<OrganizationSmtpSettings>();
-    public DbSet<OrganizationOllamaSettings> OrganizationOllamaSettings => Set<OrganizationOllamaSettings>();
-    public DbSet<AssistantWebSource> AssistantWebSources => Set<AssistantWebSource>();
-    public DbSet<AssistantKnowledgeChunk> AssistantKnowledgeChunks => Set<AssistantKnowledgeChunk>();
     public DbSet<EmailTemplate> EmailTemplates => Set<EmailTemplate>();
     public DbSet<EmailCampaign> EmailCampaigns => Set<EmailCampaign>();
     public DbSet<AutomatedEmailRule> AutomatedEmailRules => Set<AutomatedEmailRule>();
@@ -164,43 +161,6 @@ public sealed class WeVereinDbContext(
                 .WithOne()
                 .HasForeignKey<OrganizationSmtpSettings>(item => item.OrganizationId)
                 .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        builder.Entity<OrganizationOllamaSettings>(entity =>
-        {
-            entity.HasKey(item => item.OrganizationId);
-            entity.Property(item => item.BaseUrl).HasMaxLength(500).IsRequired();
-            entity.Property(item => item.Model).HasMaxLength(200).IsRequired();
-            entity.Property(item => item.EmbeddingModel).HasMaxLength(200).IsRequired();
-            entity.HasOne<Organization>()
-                .WithOne()
-                .HasForeignKey<OrganizationOllamaSettings>(item => item.OrganizationId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        builder.Entity<AssistantWebSource>(entity =>
-        {
-            entity.HasKey(item => item.AssistantWebSourceId);
-            entity.Property(item => item.Name).HasMaxLength(200).IsRequired();
-            entity.Property(item => item.Url).HasMaxLength(500).IsRequired();
-            entity.Property(item => item.LastIndexError).HasMaxLength(1000);
-            entity.HasOne<Organization>().WithMany()
-                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasIndex(item => new { item.OrganizationId, item.Url }).IsUnique();
-        });
-
-        builder.Entity<AssistantKnowledgeChunk>(entity =>
-        {
-            entity.HasKey(item => item.AssistantKnowledgeChunkId);
-            entity.Property(item => item.Url).HasMaxLength(500).IsRequired();
-            entity.Property(item => item.Title).HasMaxLength(300).IsRequired();
-            entity.Property(item => item.Content).HasColumnType("text").IsRequired();
-            entity.Property(item => item.Embedding).HasColumnType("text");
-            entity.HasOne<Organization>().WithMany()
-                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne<AssistantWebSource>().WithMany()
-                .HasForeignKey(item => item.SourceId).OnDelete(DeleteBehavior.Cascade);
-            entity.HasIndex(item => new { item.OrganizationId, item.SourceId });
         });
 
         builder.Entity<EmailTemplate>(entity =>

@@ -121,14 +121,6 @@ builder.Services.AddScoped<IMemberInvitationBatchService, MemberInvitationBatchS
 builder.Services.AddHostedService<MemberInvitationBackgroundService>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
-builder.Services.AddHttpClient("Ollama", client => client.Timeout = TimeSpan.FromMinutes(3));
-builder.Services.AddHttpClient("WebCrawler", client => client.Timeout = TimeSpan.FromSeconds(20));
-builder.Services.AddScoped<IOllamaClient, OllamaClient>();
-builder.Services.AddScoped<IOllamaSettingsService, OllamaSettingsService>();
-builder.Services.AddScoped<IWebCrawler, WebCrawler>();
-builder.Services.AddScoped<IAssistantKnowledgeService, AssistantKnowledgeService>();
-builder.Services.AddScoped<IMemberAssistantService, MemberAssistantService>();
-builder.Services.AddScoped<IMemberFilterSuggestionService, MemberFilterSuggestionService>();
 builder.Services.AddScoped<IAdmissionService, AdmissionService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<ICoursePaymentService, CoursePaymentService>();

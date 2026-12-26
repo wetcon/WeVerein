@@ -148,17 +148,6 @@ type MemberProfile = Member & {
   paymentHistory: MemberPaymentHistory
 }
 
-type MemberFilterSuggestion = {
-  search: string | null
-  status: string[] | null
-  memberType: string[] | null
-  accessStatus: string | null
-  hasNoBankAccount: boolean | null
-  entryDateFrom: string | null
-  entryDateTo: string | null
-  summary: string
-}
-
 type MemberResponse = {
   items: Member[]
   totalCount: number
@@ -368,14 +357,6 @@ function MembersPage({
   const [memberTypes, setMemberTypes] = useState<string[]>([])
   const [accessStatus, setAccessStatus] = useState('')
   const [noBankAccountFilter, setNoBankAccountFilter] = useState(false)
-  const [hasBankAccountFilter, setHasBankAccountFilter] = useState(false)
-  const [entryDateFrom, setEntryDateFrom] = useState('')
-  const [entryDateTo, setEntryDateTo] = useState('')
-  const [filterQuestion, setFilterQuestion] = useState('')
-  const [filterSuggestionBusy, setFilterSuggestionBusy] = useState(false)
-  const [filterSuggestionError, setFilterSuggestionError] = useState('')
-  const [filterSuggestionSummary, setFilterSuggestionSummary] = useState('')
-  const [filterSuggestionAvailable, setFilterSuggestionAvailable] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [allSelected, setAllSelected] = useState(false)
   const [excludedIds, setExcludedIds] = useState<string[]>([])
@@ -461,15 +442,6 @@ function MembersPage({
   useEffect(() => {
     if (!canRead) return
     let active = true
-    requestJson<{ available: boolean }>('/api/members/filter-suggestion/status')
-      .then((result) => { if (active) setFilterSuggestionAvailable(!!result.available) })
-      .catch(() => { if (active) setFilterSuggestionAvailable(false) })
-    return () => { active = false }
-  }, [canRead])
-
-  useEffect(() => {
-    if (!canRead) return
-    let active = true
     requestJson<HonorCatalogItem[]>('/api/honors')
       .then((items) => { if (active) setHonorCatalog(items) })
       .catch(() => { if (active) setHonorCatalog([]) })
@@ -498,7 +470,6 @@ function MembersPage({
     ...(canReadAdministrationData ? [] : ['Administration (administration.read)']),
   ]
   const canInvite = permissions.includes('members.write') && permissions.includes('administration.write')
-  const activeFilterCount = statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0) + (hasBankAccountFilter ? 1 : 0) + (entryDateFrom ? 1 : 0) + (entryDateTo ? 1 : 0)
   const selectedCount = allSelected ? Math.max(0, totalCount - excludedIds.length) : selectedIds.length
   const isMemberSelected = (memberId: string) => allSelected ? !excludedIds.includes(memberId) : selectedIds.includes(memberId)
   const allVisibleSelected = members.length > 0 && members.every((member) => isMemberSelected(member.memberId))
@@ -543,9 +514,6 @@ function MembersPage({
         addQueryValues(query, 'MemberType', memberTypes)
         if (accessStatus) query.set('AccessStatus', accessStatus)
         if (noBankAccountFilter) query.set('HasNoBankAccount', 'true')
-        else if (hasBankAccountFilter) query.set('HasNoBankAccount', 'false')
-        if (entryDateFrom) query.set('EntryDateFrom', entryDateFrom)
-        if (entryDateTo) query.set('EntryDateTo', entryDateTo)
         if (appliedSearch.trim()) query.set('Search', appliedSearch.trim())
         const result = await requestJson<MemberResponse>(`/api/members?${query.toString()}`)
         if (!active || requestId !== latestListRequest.current) return
@@ -561,7 +529,7 @@ function MembersPage({
     }
     void loadMembers()
     return () => { active = false }
-  }, [accessStatus, appliedSearch, canRead, entryDateFrom, entryDateTo, hasBankAccountFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
+  }, [accessStatus, appliedSearch, canRead, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
 
   useEffect(() => {
     if (!dialog) return
@@ -593,45 +561,6 @@ function MembersPage({
     return () => { active = false }
   }, [initialMemberId, profileTab, canWrite])
 
-  /** Übernimmt die aus einer Frage erkannten Filter in die vorhandenen Filterzustände. */
-  async function applyFilterSuggestion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const question = filterQuestion.trim()
-    if (!question || filterSuggestionBusy) return
-    setFilterSuggestionBusy(true)
-    setFilterSuggestionError('')
-    setFilterSuggestionSummary('')
-    try {
-      const result = await requestJson<MemberFilterSuggestion>('/api/members/filter-suggestion', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
-      })
-      const hasFilters = !!(result.search || result.status?.length || result.memberType?.length ||
-        result.accessStatus || result.hasNoBankAccount !== null || result.entryDateFrom || result.entryDateTo)
-      if (!hasFilters) {
-        setFilterSuggestionError('Keine Filter erkannt. Unterstützt werden Status, Mitgliedstyp, Zugang, Bankverbindung, Eintrittsdatum und Suche.')
-        return
-      }
-      setStatuses(result.status ?? [])
-      setMemberTypes(result.memberType ?? [])
-      setAccessStatus(result.accessStatus ?? '')
-      setNoBankAccountFilter(result.hasNoBankAccount === true)
-      setHasBankAccountFilter(result.hasNoBankAccount === false)
-      setEntryDateFrom(result.entryDateFrom ?? '')
-      setEntryDateTo(result.entryDateTo ?? '')
-      setSearch(result.search ?? '')
-      setAppliedSearch(result.search ?? '')
-      setPage(1)
-      clearSelection()
-      setFilterSuggestionSummary(result.summary)
-    } catch (requestError) {
-      setFilterSuggestionError(requestError instanceof Error ? requestError.message : 'Die Frage konnte nicht in Filter übersetzt werden.')
-    } finally {
-      setFilterSuggestionBusy(false)
-    }
-  }
-
   /** Erzeugt das aktuelle Filterobjekt für Export und Massen-Einladungen. */
   function currentMemberFilter() {
     return {
@@ -640,9 +569,6 @@ function MembersPage({
       memberType: memberTypes,
       ...(accessStatus ? { accessStatus } : {}),
       ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
-      ...(hasBankAccountFilter ? { hasNoBankAccount: false } : {}),
-      ...(entryDateFrom ? { entryDateFrom } : {}),
-      ...(entryDateTo ? { entryDateTo } : {}),
       search: appliedSearch.trim(),
     }
   }
@@ -691,9 +617,6 @@ function MembersPage({
         memberType: memberTypes,
         ...(accessStatus ? { accessStatus } : {}),
         ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
-        ...(hasBankAccountFilter ? { hasNoBankAccount: false } : {}),
-        ...(entryDateFrom ? { entryDateFrom } : {}),
-        ...(entryDateTo ? { entryDateTo } : {}),
         search: appliedSearch.trim(),
       }
       const selection = allSelected
@@ -1608,7 +1531,7 @@ function MembersPage({
               <button className="visually-hidden" type="submit">Suchen</button>
             </form>
             <details name="member-popovers" className="member-popover member-filter-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</summary>
+              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
               <div className="member-popover__panel">
                 <fieldset className="member-filter-group">
                   <legend>Status</legend>
@@ -1631,23 +1554,8 @@ function MembersPage({
                 <fieldset className="member-filter-group">
                   <legend>Bankverbindung</legend>
                   <label className="dt-check">
-                    <input type="checkbox" checked={noBankAccountFilter} onChange={() => { setPage(1); clearSelection(); setNoBankAccountFilter((current) => !current); setHasBankAccountFilter(false) }} />
+                    <input type="checkbox" checked={noBankAccountFilter} onChange={() => { setPage(1); clearSelection(); setNoBankAccountFilter((current) => !current) }} />
                     Keine Bankverbindung
-                  </label>
-                  <label className="dt-check">
-                    <input type="checkbox" checked={hasBankAccountFilter} onChange={() => { setPage(1); clearSelection(); setHasBankAccountFilter((current) => !current); setNoBankAccountFilter(false) }} />
-                    Mit Bankverbindung
-                  </label>
-                </fieldset>
-                <fieldset className="member-filter-group">
-                  <legend>Eintritt</legend>
-                  <label className="dt-field">
-                    <span className="dt-field__label">Von</span>
-                    <input className="dt-input" type="date" value={entryDateFrom} onChange={(event) => { setPage(1); clearSelection(); setEntryDateFrom(event.target.value) }} />
-                  </label>
-                  <label className="dt-field">
-                    <span className="dt-field__label">Bis</span>
-                    <input className="dt-input" type="date" value={entryDateTo} onChange={(event) => { setPage(1); clearSelection(); setEntryDateTo(event.target.value) }} />
                   </label>
                 </fieldset>
                 <fieldset className="member-filter-group">
@@ -1681,24 +1589,6 @@ function MembersPage({
             </details>
             {section === 'members' && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setBlsvExportOpen(true)}>BLSV-Bestandserhebung</button>}
           </section>
-          {section === 'members' && <>
-            <form className="member-ask-filter" aria-label="Mitglieder per Frage filtern" onSubmit={(event) => void applyFilterSuggestion(event)}>
-              <label className="dt-field">
-                <span className="visually-hidden">Mitglieder per Frage filtern</span>
-                <input className="dt-input" type="text" placeholder="Mitglieder per Frage filtern" maxLength={500} value={filterQuestion}
-                  disabled={!filterSuggestionAvailable} onChange={(event) => setFilterQuestion(event.target.value)} />
-              </label>
-              <button className="dt-btn dt-btn--primary" type="submit" disabled={!filterSuggestionAvailable || filterSuggestionBusy || !filterQuestion.trim()}>
-                {filterSuggestionBusy ? 'Frage wird ausgewertet' : 'Anwenden'}
-              </button>
-            </form>
-            {!filterSuggestionAvailable && <p className="member-ask-filter__hint">Die Mitgliederfilterung per Frage ist nicht aktiviert. Konfigurieren Sie die Ollama-Anbindung in den Vereinsdaten.</p>}
-            {filterSuggestionError && <p className="dt-error member-ask-filter__error" role="alert">{filterSuggestionError}</p>}
-            {filterSuggestionSummary && <div className="member-ask-filter__summary" role="status">
-              <NavigationIcon name="check" />
-              <p><strong>Erkannte Filter: {filterSuggestionSummary}</strong><br /><span className="dt-muted">Bitte prüfen und bei Bedarf in den Filtern anpassen. Es wurden keine Mitgliedsdaten an das Modell übertragen.</span></p>
-            </div>}
-          </>}
 
           <div className="member-result-count">
             <span>{totalCount} Mitglieder</span>

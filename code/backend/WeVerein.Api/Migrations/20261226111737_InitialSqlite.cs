@@ -200,30 +200,6 @@ public partial class _20261226111737_InitialSqlite : Migration
             });
 
         migrationBuilder.CreateTable(
-            name: "AssistantWebSources",
-            columns: table => new
-            {
-                AssistantWebSourceId = table.Column<Guid>(type: "TEXT", nullable: false),
-                OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
-                Name = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
-                Url = table.Column<string>(type: "TEXT", maxLength: 500, nullable: false),
-                IsEnabled = table.Column<bool>(type: "INTEGER", nullable: false),
-                SortOrder = table.Column<int>(type: "INTEGER", nullable: false),
-                LastIndexedAt = table.Column<long>(type: "INTEGER", nullable: true),
-                LastIndexError = table.Column<string>(type: "TEXT", maxLength: 1000, nullable: true)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_AssistantWebSources", x => x.AssistantWebSourceId);
-                table.ForeignKey(
-                    name: "FK_AssistantWebSources_Organizations_OrganizationId",
-                    column: x => x.OrganizationId,
-                    principalTable: "Organizations",
-                    principalColumn: "OrganizationId",
-                    onDelete: ReferentialAction.Cascade);
-            });
-
-        migrationBuilder.CreateTable(
             name: "CustomFieldDefinitions",
             columns: table => new
             {
@@ -687,29 +663,6 @@ public partial class _20261226111737_InitialSqlite : Migration
             });
 
         migrationBuilder.CreateTable(
-            name: "OrganizationOllamaSettings",
-            columns: table => new
-            {
-                OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
-                IsEnabled = table.Column<bool>(type: "INTEGER", nullable: false),
-                BaseUrl = table.Column<string>(type: "TEXT", maxLength: 500, nullable: false),
-                Model = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
-                EmbeddingModel = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
-                UpdatedAt = table.Column<long>(type: "INTEGER", nullable: false),
-                UpdatedBy = table.Column<Guid>(type: "TEXT", nullable: true)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_OrganizationOllamaSettings", x => x.OrganizationId);
-                table.ForeignKey(
-                    name: "FK_OrganizationOllamaSettings_Organizations_OrganizationId",
-                    column: x => x.OrganizationId,
-                    principalTable: "Organizations",
-                    principalColumn: "OrganizationId",
-                    onDelete: ReferentialAction.Cascade);
-            });
-
-        migrationBuilder.CreateTable(
             name: "OrganizationRoles",
             columns: table => new
             {
@@ -1102,36 +1055,6 @@ public partial class _20261226111737_InitialSqlite : Migration
                     principalTable: "AspNetUsers",
                     principalColumns: new[] { "OrganizationId", "Id" },
                     onDelete: ReferentialAction.Restrict);
-            });
-
-        migrationBuilder.CreateTable(
-            name: "AssistantKnowledgeChunks",
-            columns: table => new
-            {
-                AssistantKnowledgeChunkId = table.Column<Guid>(type: "TEXT", nullable: false),
-                OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
-                SourceId = table.Column<Guid>(type: "TEXT", nullable: false),
-                Url = table.Column<string>(type: "TEXT", maxLength: 500, nullable: false),
-                Title = table.Column<string>(type: "TEXT", maxLength: 300, nullable: false),
-                Content = table.Column<string>(type: "text", nullable: false),
-                Embedding = table.Column<string>(type: "text", nullable: true),
-                IndexedAt = table.Column<long>(type: "INTEGER", nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_AssistantKnowledgeChunks", x => x.AssistantKnowledgeChunkId);
-                table.ForeignKey(
-                    name: "FK_AssistantKnowledgeChunks_AssistantWebSources_SourceId",
-                    column: x => x.SourceId,
-                    principalTable: "AssistantWebSources",
-                    principalColumn: "AssistantWebSourceId",
-                    onDelete: ReferentialAction.Cascade);
-                table.ForeignKey(
-                    name: "FK_AssistantKnowledgeChunks_Organizations_OrganizationId",
-                    column: x => x.OrganizationId,
-                    principalTable: "Organizations",
-                    principalColumn: "OrganizationId",
-                    onDelete: ReferentialAction.Cascade);
             });
 
         migrationBuilder.CreateTable(
@@ -3010,22 +2933,6 @@ public partial class _20261226111737_InitialSqlite : Migration
             unique: true);
 
         migrationBuilder.CreateIndex(
-            name: "IX_AssistantKnowledgeChunks_OrganizationId_SourceId",
-            table: "AssistantKnowledgeChunks",
-            columns: new[] { "OrganizationId", "SourceId" });
-
-        migrationBuilder.CreateIndex(
-            name: "IX_AssistantKnowledgeChunks_SourceId",
-            table: "AssistantKnowledgeChunks",
-            column: "SourceId");
-
-        migrationBuilder.CreateIndex(
-            name: "IX_AssistantWebSources_OrganizationId_Url",
-            table: "AssistantWebSources",
-            columns: new[] { "OrganizationId", "Url" },
-            unique: true);
-
-        migrationBuilder.CreateIndex(
             name: "IX_AuditEntries_OrganizationId_AdministratorId",
             table: "AuditEntries",
             columns: new[] { "OrganizationId", "AdministratorId" });
@@ -4032,9 +3939,6 @@ public partial class _20261226111737_InitialSqlite : Migration
             name: "AspNetUserTokens");
 
         migrationBuilder.DropTable(
-            name: "AssistantKnowledgeChunks");
-
-        migrationBuilder.DropTable(
             name: "AuditEntries");
 
         migrationBuilder.DropTable(
@@ -4176,9 +4080,6 @@ public partial class _20261226111737_InitialSqlite : Migration
             name: "OrganizationLogos");
 
         migrationBuilder.DropTable(
-            name: "OrganizationOllamaSettings");
-
-        migrationBuilder.DropTable(
             name: "OrganizationSmtpSettings");
 
         migrationBuilder.DropTable(
@@ -4204,9 +4105,6 @@ public partial class _20261226111737_InitialSqlite : Migration
 
         migrationBuilder.DropTable(
             name: "AspNetRoles");
-
-        migrationBuilder.DropTable(
-            name: "AssistantWebSources");
 
         migrationBuilder.DropTable(
             name: "AutomatedEmailRules");

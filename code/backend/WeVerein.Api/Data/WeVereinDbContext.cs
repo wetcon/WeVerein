@@ -19,6 +19,8 @@ public sealed class WeVereinDbContext(
     public DbSet<AutomatedEmailRule> AutomatedEmailRules => Set<AutomatedEmailRule>();
     public DbSet<AutomatedEmailDispatch> AutomatedEmailDispatches => Set<AutomatedEmailDispatch>();
     public DbSet<Member> Members => Set<Member>();
+    public DbSet<Honor> Honors => Set<Honor>();
+    public DbSet<MemberHonor> MemberHonors => Set<MemberHonor>();
     public DbSet<MemberAccount> MemberAccounts => Set<MemberAccount>();
     public DbSet<MemberInvitationBatch> MemberInvitationBatches => Set<MemberInvitationBatch>();
     public DbSet<MemberInvitationBatchItem> MemberInvitationBatchItems => Set<MemberInvitationBatchItem>();
@@ -237,10 +239,6 @@ public sealed class WeVereinDbContext(
                 .HasColumnType(jsonColumnType)
                 .HasDefaultValueSql(emptyObjectDefault)
                 .IsRequired();
-            entity.Property(member => member.Honors)
-                .HasColumnType(jsonColumnType)
-                .HasDefaultValueSql(emptyArrayDefault)
-                .IsRequired();
             entity.Property(member => member.GroupIds)
                 .HasColumnType(jsonColumnType)
                 .HasDefaultValueSql(emptyArrayDefault)
@@ -271,6 +269,38 @@ public sealed class WeVereinDbContext(
                 .HasForeignKey(membership => new { membership.OrganizationId, membership.MemberId })
                 .HasPrincipalKey(member => new { member.OrganizationId, member.MemberId })
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Honor>(entity =>
+        {
+            entity.HasKey(honor => honor.HonorId);
+            entity.HasAlternateKey(honor => new { honor.OrganizationId, honor.HonorId });
+            entity.Property(honor => honor.Name).HasMaxLength(200).UseCollation("NOCASE").IsRequired();
+            entity.Property(honor => honor.Description).HasMaxLength(2000);
+            entity.Property(honor => honor.FeeExemptionScope).HasMaxLength(20).HasDefaultValue("None").IsRequired();
+            entity.Property(honor => honor.IsActive).HasDefaultValue(true);
+            entity.HasIndex(honor => new { honor.OrganizationId, honor.Name }).IsUnique();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(honor => honor.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<MemberHonor>(entity =>
+        {
+            entity.HasKey(item => item.MemberHonorId);
+            entity.HasIndex(item => new { item.OrganizationId, item.MemberId, item.HonorId }).IsUnique();
+            entity.HasIndex(item => new { item.OrganizationId, item.HonorId });
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Member>().WithMany()
+                .HasForeignKey(item => new { item.OrganizationId, item.MemberId })
+                .HasPrincipalKey(member => new { member.OrganizationId, member.MemberId })
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Honor>().WithMany()
+                .HasForeignKey(item => new { item.OrganizationId, item.HonorId })
+                .HasPrincipalKey(honor => new { honor.OrganizationId, honor.HonorId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<MemberAccount>(entity =>
@@ -547,6 +577,10 @@ public sealed class WeVereinDbContext(
             entity.HasOne<ContributionRun>().WithMany()
                 .HasForeignKey(claim => new { claim.OrganizationId, claim.ContributionRunId })
                 .HasPrincipalKey(run => new { run.OrganizationId, run.ContributionRunId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Honor>().WithMany()
+                .HasForeignKey(claim => new { claim.OrganizationId, claim.FeeExemptionHonorId })
+                .HasPrincipalKey(honor => new { honor.OrganizationId, honor.HonorId })
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

@@ -24,7 +24,15 @@ public sealed record MemberPortalProfileResponse(
     string? Phone,
     string? Mobile,
     IReadOnlyList<string> EditableFields,
-    IReadOnlyDictionary<string, bool> NotificationSettings);
+    IReadOnlyDictionary<string, bool> NotificationSettings,
+    IReadOnlyList<MemberPortalHonorResponse>? Honors = null);
+
+/// <summary>Beschreibt eine dem angemeldeten Mitglied zugeordnete Ehrung schreibgeschützt.</summary>
+public sealed record MemberPortalHonorResponse(
+    Guid HonorId,
+    string Name,
+    string? Description,
+    DateOnly? AwardedAt);
 
 /// <summary>Ändert freigegebene eigene Profilfelder des angemeldeten Mitglieds.</summary>
 public sealed class MemberPortalProfileUpdateRequest

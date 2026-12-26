@@ -22,6 +22,17 @@ public sealed class MemberPortalTests
         SeedOrganization(db, organizationId, "Testverein");
         SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
         SeedMember(db, organizationId, otherMemberId, "Grace", "Hopper", "grace@example.invalid");
+        var honor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied",
+            Description = "Verdienste", FeeExemptionScope = "None"
+        };
+        db.Honors.Add(honor);
+        db.MemberHonors.Add(new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberId,
+            HonorId = honor.HonorId, AwardedAt = new DateOnly(2024, 6, 1)
+        });
         db.MemberAccounts.AddRange(
             new MemberAccount
             {
@@ -42,6 +53,10 @@ public sealed class MemberPortalTests
         Assert.Contains("address", profile.EditableFields);
         Assert.DoesNotContain("firstName", profile.EditableFields);
         Assert.True(profile.NotificationSettings["email"]);
+        var ownHonor = Assert.Single(profile.Honors!);
+        Assert.Equal("Ehrenmitglied", ownHonor.Name);
+        Assert.Equal("Verdienste", ownHonor.Description);
+        Assert.Equal(new DateOnly(2024, 6, 1), ownHonor.AwardedAt);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateProfileAsync(accountId,
             new MemberPortalProfileUpdateRequest { FirstName = "Neu" }, CancellationToken.None));
@@ -53,6 +68,7 @@ public sealed class MemberPortalTests
         Assert.Equal("+49 123", updated.Phone);
         Assert.Equal("Neue Straße 1", updated.Address!.Street);
         Assert.Equal("Grace", (await service.GetProfileAsync(otherAccountId, CancellationToken.None)).FirstName);
+        Assert.Empty((await service.GetProfileAsync(otherAccountId, CancellationToken.None)).Honors!);
 
         var preferences = await service.UpdateNotificationSettingsAsync(accountId,
             new PortalPreferenceUpdateRequest { NotificationSettings = new Dictionary<string, bool> { ["email"] = false } },

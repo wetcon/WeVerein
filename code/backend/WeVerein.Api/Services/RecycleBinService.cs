@@ -168,6 +168,8 @@ public sealed class RecycleBinService(WeVereinDbContext db)
             item.OrganizationId == organizationId && item.MemberId == memberId).ToListAsync(cancellationToken));
         db.CustomFieldValues.RemoveRange(await db.CustomFieldValues.Where(item =>
             item.OrganizationId == organizationId && item.EntityType == "Member" && item.EntityId == memberId).ToListAsync(cancellationToken));
+        db.MemberHonors.RemoveRange(await db.MemberHonors.Where(item =>
+            item.OrganizationId == organizationId && item.MemberId == memberId).ToListAsync(cancellationToken));
         db.DataQualityIssues.RemoveRange(await db.DataQualityIssues.Where(item =>
             item.OrganizationId == organizationId && item.EntityType == "Member" && item.EntityId == memberId).ToListAsync(cancellationToken));
         db.Members.Remove(member);

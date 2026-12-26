@@ -23,7 +23,6 @@ public sealed class Member
     public DateOnly? ExitDate { get; set; }
     public required string Status { get; set; }
     public string CustomFieldValues { get; set; } = "{}";
-    public string Honors { get; set; } = "[]";
     public string GroupIds { get; set; } = "[]";
     public bool PaysForOthers { get; set; }
 

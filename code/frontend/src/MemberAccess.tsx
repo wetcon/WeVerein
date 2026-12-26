@@ -60,6 +60,7 @@ type PortalProfile = {
   mobile: string | null
   editableFields: string[]
   notificationSettings: Record<string, boolean>
+  honors?: { honorId: string; name: string; description: string | null; awardedAt: string | null }[]
 }
 type PortalProfileForm = {
   firstName: string
@@ -1301,6 +1302,13 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
               onClick={() => navigate({ tab: 'profile', view: 'requests' })} />
           </ul>
         </section>
+        {(profile?.honors?.length ?? 0) > 0 && <section className="member-group" aria-labelledby="member-own-honors">
+          <h2 id="member-own-honors">Ehrungen</h2>
+          <ul className="member-group__card">
+            {profile!.honors!.map((honor) => <MemberRow key={honor.honorId} icon="honors" title={honor.name}
+              detail={<>{honor.description}{honor.description && honor.awardedAt && <br />}{honor.awardedAt && <>Verliehen am {contributionDate(honor.awardedAt)}</>}</>} />)}
+          </ul>
+        </section>}
         <section className="member-group" aria-labelledby="member-club">
           <h2 id="member-club">Verein</h2>
           <ul className="member-group__card"><MemberRow icon="members" title="Mitgliederliste" onClick={() => navigate({ tab: 'profile', view: 'directory' })} /></ul>

@@ -5,16 +5,9 @@
 Jede Zeile beginnt mit einem Bindestrich, dem Marker und einem Doppelpunkt.
 Mehrere Einträge sind erlaubt.
 
-Verfügbare Marker:
+Verfügbare Marker (nur diese werden ins Änderungsprotokoll übernommen):
 - feat:  Neue Funktion
 - fix:   Fehlerbehebung
-- perf:  Leistungsverbesserung
-- refactor: Code-Umbau
-- docs:  Dokumentation
-- test:  Tests
-- ci:    CI-Konfiguration
-- build: Build-System
-- chore: Wartungsarbeit
 
 Beispiel:
 - feat: Mitglieder nach fehlender Bankverbindung filtern

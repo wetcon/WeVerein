@@ -221,9 +221,9 @@ public sealed class MemberProfilesControllerTests
         Assert.Equal(2, await dbContext.Memberships.CountAsync());
     }
 
-    /// <summary>Prüft, dass mehrere Ehrungen als getrimmte Freitexte gespeichert und zurückgegeben werden.</summary>
+    /// <summary>Prüft, dass Katalog-Ehrungen mit Verleihdatum im Mitgliederprofil angezeigt werden.</summary>
     [Fact]
-    public async Task ProfileStoresMultipleHonorsAsFreeText()
+    public async Task ProfileReturnsAssignedCatalogHonors()
     {
         var (controller, dbContext) = CreateController();
         await using var disposableDb = dbContext;
@@ -236,25 +236,32 @@ public sealed class MemberProfilesControllerTests
                 LastName = "Lovelace",
                 BirthDate = new DateOnly(1990, 1, 1),
                 Address = ValidAddress(),
-                Status = "Active",
-                Honors = [" Ehrenmitglied ", "Für besondere Verdienste im Verein"]
+                Status = "Active"
             },
             CancellationToken.None);
-
         var created = Assert.IsType<MemberProfileResponse>(
             Assert.IsType<CreatedAtActionResult>(createResult.Result).Value);
-        Assert.Equal(["Ehrenmitglied", "Für besondere Verdienste im Verein"], created.Honors);
-        Assert.Equal(
-            ["Ehrenmitglied", "Für besondere Verdienste im Verein"],
-            JsonSerializer.Deserialize<string[]>((await dbContext.Members.SingleAsync()).Honors) ?? []);
+        var organizationId = created.MemberId == Guid.Empty ? Guid.Empty : (await dbContext.Members.SingleAsync()).OrganizationId;
+        var honor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied",
+            Description = "Langjährige Verdienste", FeeExemptionScope = "Main"
+        };
+        dbContext.Honors.Add(honor);
+        dbContext.MemberHonors.Add(new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = created.MemberId,
+            HonorId = honor.HonorId, AwardedAt = new DateOnly(2024, 5, 1)
+        });
+        await dbContext.SaveChangesAsync();
 
-        var updateResult = await controller.UpdateMember(
-            created.MemberId,
-            new MemberProfileRequest { Honors = [" Ehrenmitglied seit 2023 ", ""] },
-            CancellationToken.None);
-
-        var updated = Assert.IsType<MemberProfileResponse>(Assert.IsType<OkObjectResult>(updateResult.Result).Value);
-        Assert.Equal(["Ehrenmitglied seit 2023"], updated.Honors);
+        var result = await controller.GetMember(created.MemberId, CancellationToken.None);
+        var profile = Assert.IsType<MemberProfileResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        var assigned = Assert.Single(profile.Honors);
+        Assert.Equal("Ehrenmitglied", assigned.Name);
+        Assert.Equal("Langjährige Verdienste", assigned.Description);
+        Assert.Equal(new DateOnly(2024, 5, 1), assigned.AwardedAt);
+        Assert.Equal("Main", assigned.FeeExemptionScope);
     }
 
     /// <summary>Prüft, dass neue Mitgliedschaftszeiträume die bereits gespeicherte Historie ergänzen.</summary>

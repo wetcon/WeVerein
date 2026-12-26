@@ -242,20 +242,31 @@ public sealed class ContributionRunService(
         var computation = await BuildComputationAsync(run, cancellationToken);
         if (computation.Response.Claims.Count == 0)
             throw new InvalidOperationException("Es sind keine Beitragsforderungen für die Vorabinformation vorhanden.");
-        var claimMemberIds = computation.Response.Claims.SelectMany(item =>
+        var allClaimIds = computation.Response.Claims.Select(item => item.ContributionClaimId).ToArray();
+        var exemptClaimIds = allClaimIds.Length == 0
+            ? new HashSet<Guid>()
+            : (await db.ContributionClaims.AsNoTracking().Where(item =>
+                    item.OrganizationId == organizationId && allClaimIds.Contains(item.ContributionClaimId) &&
+                    item.FeeExemptionHonorId != null)
+                .Select(item => item.ContributionClaimId).ToListAsync(cancellationToken)).ToHashSet();
+        var notifiableClaims = computation.Response.Claims
+            .Where(item => !exemptClaimIds.Contains(item.ContributionClaimId)).ToArray();
+        if (notifiableClaims.Length == 0)
+            throw new InvalidOperationException("Es sind keine Beitragsforderungen für die Vorabinformation vorhanden.");
+        var claimMemberIds = notifiableClaims.SelectMany(item =>
             new[] { item.MemberId, item.PayerMemberId ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct().ToArray();
         var members = await db.Members.AsNoTracking().Where(item =>
                 item.OrganizationId == organizationId && claimMemberIds.Contains(item.MemberId))
             .ToListAsync(cancellationToken);
         var memberMap = members.ToDictionary(item => item.MemberId);
-        var externalIds = computation.Response.Claims.Where(item => item.ExternalPayerId is not null)
+        var externalIds = notifiableClaims.Where(item => item.ExternalPayerId is not null)
             .Select(item => item.ExternalPayerId!.Value).Distinct().ToArray();
         var externalPayers = await db.ExternalPayers.AsNoTracking().Where(item =>
                 item.OrganizationId == organizationId && externalIds.Contains(item.ExternalPayerId))
             .ToListAsync(cancellationToken);
         var externalMap = externalPayers.ToDictionary(item => item.ExternalPayerId);
         var recipients = new Dictionary<string, NotificationRecipient>();
-        foreach (var claim in computation.Response.Claims)
+        foreach (var claim in notifiableClaims)
         {
             if (memberMap.TryGetValue(claim.MemberId, out var member))
                 AddNotificationRecipient(recipients, claim.MemberId, null,
@@ -557,6 +568,7 @@ public sealed class ContributionRunService(
         var payerAssignments = await db.ContributionPayerAssignments.AsNoTracking().Where(item =>
                 item.OrganizationId == organizationId && memberIds.Contains(item.MemberId))
             .ToDictionaryAsync(item => item.MemberId, cancellationToken);
+        var memberHonors = await LoadMemberHonorsAsync(organizationId, memberIds, cancellationToken);
         var existingClaims = await db.ContributionClaims.Where(item =>
                 item.OrganizationId == organizationId && item.ContributionYear == year &&
                 item.GroupId == selectedGroup.GroupId)
@@ -570,17 +582,25 @@ public sealed class ContributionRunService(
             var payerMemberId = payerAssignment?.PayerMemberId ??
                 (payerAssignment?.ExternalPayerId is null ? memberId : null);
             var externalPayerId = payerAssignment?.ExternalPayerId;
+            var (tier, _) = ResolveAgeTier(group, member.BirthDate, year);
+            memberHonors.TryGetValue(memberId, out var assignedHonors);
+            var exemptionHonor = ResolveFeeExemptionHonor(assignedHonors ?? [], group.Scope);
             if (claimMap.TryGetValue((memberId, groupId), out var existing))
             {
                 if (existing.Status == OpenClaimStatus && !existing.RequiresApproval)
                 {
                     existing.PayerMemberId = payerMemberId;
                     existing.ExternalPayerId = externalPayerId;
+                    existing.Amount = exemptionHonor is null
+                        ? ResolveClaimAmount(assignment, group, tier, year)
+                        : 0m;
+                    existing.FeeExemptionHonorId = exemptionHonor?.HonorId;
                 }
                 continue;
             }
-            var (tier, _) = ResolveAgeTier(group, member.BirthDate, year);
-            var amount = ResolveClaimAmount(assignment, group, tier, year);
+            var amount = exemptionHonor is null
+                ? ResolveClaimAmount(assignment, group, tier, year)
+                : 0m;
             var claim = new ContributionClaim
             {
                 ContributionClaimId = Guid.NewGuid(),
@@ -595,12 +615,42 @@ public sealed class ContributionRunService(
                 Currency = group.Currency,
                 Status = OpenClaimStatus,
                 RequiresApproval = false,
-                ContributionAgeTierId = tier?.ContributionAgeTierId
+                ContributionAgeTierId = tier?.ContributionAgeTierId,
+                FeeExemptionHonorId = exemptionHonor?.HonorId
             };
             db.ContributionClaims.Add(claim);
             claimMap[(memberId, groupId)] = claim;
         }
     }
+
+    /// <summary>Lädt die einem Mitglied zugeordneten Ehrungen samt Katalogwerten für die Beitragsbefreiung.</summary>
+    private async Task<Dictionary<Guid, List<Honor>>> LoadMemberHonorsAsync(
+        Guid organizationId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
+    {
+        if (memberIds.Count == 0) return [];
+        var assignments = await db.MemberHonors.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && memberIds.Contains(item.MemberId))
+            .ToListAsync(cancellationToken);
+        var honorIds = assignments.Select(item => item.HonorId).Distinct().ToArray();
+        if (honorIds.Length == 0) return [];
+        var honors = await db.Honors.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && honorIds.Contains(item.HonorId))
+            .ToDictionaryAsync(item => item.HonorId, cancellationToken);
+        return assignments.GroupBy(item => item.MemberId).ToDictionary(
+            group => group.Key,
+            group => group.Select(item => honors.GetValueOrDefault(item.HonorId))
+                .Where(item => item is not null).Select(item => item!).ToList());
+    }
+
+    /// <summary>Ermittelt eine wirksame beitragsbefreiende Ehrung für den Geltungsbereich der Beitragsgruppe.</summary>
+    private static Honor? ResolveFeeExemptionHonor(IReadOnlyList<Honor> honors, string groupScope) =>
+        honors.Where(item =>
+                item.FeeExemptionScope == "All" ||
+                (item.FeeExemptionScope == "Main" && groupScope == "Main"))
+            .OrderBy(item => item.FeeExemptionScope == "All" ? 0 : 1)
+            .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.HonorId)
+            .FirstOrDefault();
 
     /// <summary>Ermittelt den Beitragsbetrag aus Altersstufe, Zuordnung und Eintrittsregel.</summary>
     private static decimal ResolveClaimAmount(
@@ -676,6 +726,13 @@ public sealed class ContributionRunService(
                            groupIds.Contains(item.ContributionGroupId))
             .ToListAsync(cancellationToken);
         var groupMap = groups.ToDictionary(item => item.ContributionGroupId);
+        var feeExemptionHonorIds = claims.Where(item => item.FeeExemptionHonorId is not null)
+            .Select(item => item.FeeExemptionHonorId!.Value).Distinct().ToArray();
+        var feeExemptionHonors = feeExemptionHonorIds.Length == 0
+            ? new Dictionary<Guid, Honor>()
+            : await db.Honors.AsNoTracking().Where(item =>
+                    item.OrganizationId == run.OrganizationId && feeExemptionHonorIds.Contains(item.HonorId))
+                .ToDictionaryAsync(item => item.HonorId, cancellationToken);
         var accounts = await db.MemberBankAccounts.AsNoTracking().Where(item =>
             item.OrganizationId == run.OrganizationId).ToListAsync(cancellationToken);
         var mandates = await db.DirectDebitMandates.AsNoTracking().Where(item =>
@@ -707,7 +764,14 @@ public sealed class ContributionRunService(
             string? hint = null;
             DirectDebitMandate? mandate = null;
             MemberBankAccount? account = null;
-            if (!isDraft)
+            var feeExemptionHonor = claim.FeeExemptionHonorId is { } exemptionHonorId
+                ? feeExemptionHonors.GetValueOrDefault(exemptionHonorId)
+                : null;
+            if (claim.FeeExemptionHonorId is not null)
+            {
+                hint = $"Beitragsfrei durch Ehrung: {feeExemptionHonor?.Name ?? "Unbekannte Ehrung"}";
+            }
+            else if (!isDraft)
             {
                 var resolution = ResolveCollection(
                     payerMemberId, claim.ExternalPayerId, accounts, mandates, plannedDate, payerName);
@@ -761,7 +825,8 @@ public sealed class ContributionRunService(
             }
             evaluations.Add(new ClaimEvaluation(
                 claim, member, group, payerMemberId, claim.ExternalPayerId, payerName, payerEmail,
-                mandate, account, skipReason, hint, isDraft ? skipReason is null && hint is null : true));
+                mandate, account, skipReason, hint,
+                isDraft ? skipReason is null && hint is null : claim.FeeExemptionHonorId is null));
         }
         var transactions = BuildTransactions(evaluations, run.GroupingMode);
         var transactionResponses = transactions.Select(item => new ContributionRunTransactionResponse(

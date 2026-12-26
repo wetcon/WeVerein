@@ -12,11 +12,8 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
   |---|---|
   | `feat:` | Neue Funktionen |
   | `fix:` | Fehlerbehebungen |
-  | `perf:` | Leistung |
-  | `refactor:` | Umbauten |
-  | `docs:` | Dokumentation |
-  | `test:` | Tests |
-  | `ci:`, `build:`, `chore:` | Wartung |
+
+  Nur Zeilen mit `feat:` oder `fix:` werden ins Änderungsprotokoll übernommen.
 
   Beispiel:
   ```markdown
@@ -24,7 +21,6 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
 
   - feat: Mitglieder nach fehlender Bankverbindung filtern
   - fix: Fehler beim Speichern der Filter korrigieren
-  - docs: Mitgliederfilter im Benutzerhandbuch ergänzen
   ```
 
 - Die Vorlage in [PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) wird automatisch eingefügt.

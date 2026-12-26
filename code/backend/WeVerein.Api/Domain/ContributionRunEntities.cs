@@ -16,6 +16,7 @@ public sealed class ContributionClaim
     public required string Status { get; set; }
     public bool RequiresApproval { get; set; }
     public Guid? ContributionAgeTierId { get; set; }
+    public Guid? FeeExemptionHonorId { get; set; }
     public Guid? ContributionRunId { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
     public DateTimeOffset? ReturnedAt { get; set; }

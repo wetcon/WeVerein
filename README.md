@@ -16,7 +16,7 @@ Der aktuelle Stand konzentriert sich auf:
 - Pflichtgruppe „Hauptverein“, die die Vereinsmitgliedschaft abbildet: Sie entsteht mit dem Eintrittsdatum, und ein Austritt beendet sie zusammen mit allen weiteren Gruppen des Mitglieds
 - Überarbeitete Verwaltungsoberfläche mit dunkler, einheitlich aufgebauter und verbreiterbarer Seitenleiste, responsivem Menü und einheitlichen Design-Tokens; die Seitenleiste gliedert sich in Mitglieder (inklusive Online-Aufnahme), Adressen und Kommunikation, Termine, Sitzungen und Aufgaben, Kurse, Mitglieder App (Dateiverwaltung, Chat, Abstimmungen), Gruppen/Abteilungen, Buchhaltung und Finanzen sowie Administration
 - Vereinsweit fortlaufende Mitgliedsnummern bei Neuanlage und einmalige Nummerierung bestehender Mitglieder; die Nummer ist im Profil und als optionale Listenspalte sichtbar
-- Mehrere frei beschreibbare Ehrungen pro Mitgliederprofil
+- Ehrungen als organisationsgebundener Katalog unter Administration „Ehrungen“ mit Bezeichnung, optionaler Beschreibung, Beitragsbefreiung (Hauptverein oder alle Beiträge) und Aktivstatus; Zuweisung mehrerer Ehrungen mit optionalem Verleihdatum im Bereich Stammdaten des Mitgliederprofils, Bestandsschutz deaktivierter Ehrungen, Löschschutz bei Zuordnungen und Beitragsforderungen sowie einmalige Übernahme bisheriger Freitext-Ehrungen. Beitragsbefreiende Ehrungen erzeugen befreite Beitragsforderungen und werden im Mitgliederbereich schreibgeschützt angezeigt.
 - Vereinsadministration mit Konten, Einladungen, Rollen, Gruppen und individuellen Feldern
 - Hauptbereich „Gruppen/Abteilungen“ mit Übersicht aller Gruppen, aktueller Mitgliederzahl, Mitgliederlisten und Mitgliedszuordnungen
 - Vereinslogo-Verwaltung mit getrenntem WeVerein-App-Icon im Markenbereich; Vereinsname und Logo erscheinen auch auf den Anmeldeseiten von Verwaltung und Mitgliederbereich
@@ -61,7 +61,7 @@ Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen 
 
 - **Frontend:** React, TypeScript und Vite
 - **Backend:** ASP.NET Core Web API mit .NET 11
-- **Datenhaltung:** SQLite und Entity Framework Core
+- **Datenhaltung:** SQLite im WAL-Modus und Entity Framework Core
 - **Tests:** .NET-Integrationstests und Playwright-UI-Tests
 - **Lokaler Betrieb:** Frontend und Backend einzeln oder Backend mit Docker Compose
 
@@ -212,7 +212,7 @@ Die Software wird als Quellcode auf GitHub bereitgestellt. wetcon IT Solutions s
 
 Der [Versionsworkflow](.github/workflows/version.yml) erstellt nach Änderungen auf `main` einen gemeinsamen Pull Request für die nächste Patchversion und das aus den PR-Zusammenfassungen erzeugte [Änderungsprotokoll](CHANGELOG.md). Solange der PR offen ist, aktualisieren weitere Änderungen denselben Vorschlag. Der Workflow startet die Tests für den reservierten Branch `automation/version` ausdrücklich. Nach bestandenen Prüfungen den PR manuell zusammenführen. Änderungen ausschließlich an `AssemblyInfo.cs` und `CHANGELOG.md` lösen keinen neuen Vorschlag aus. Die Datei `CHANGELOG.md` wird nicht von Hand bearbeitet.
 
-- Gruppiert wird nach den Markern in der PR-Zusammenfassung (`feat:`, `fix:`, `docs:`, `refactor:`, …). Die Marker sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py).
+- Übernommen und gruppiert werden ausschließlich Zeilen mit `feat:` (Neue Funktionen) oder `fix:` (Fehlerbehebungen), mit oder ohne führenden Aufzählungspunkt. Zeilen in Codeblöcken und HTML-Kommentaren werden ignoriert. Die Marker sind in [AGENTS.md](AGENTS.md) festgelegt, die Zuordnung im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py).
 - Jeder Tag `v<Version>` schließt einen Abschnitt ab. PRs seit dem letzten Tag stehen unter „Unveröffentlicht“. Die Anwendungsversion steht in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs); der Tag muss dazu passen.
 - Lokal erzeugen: `python3 scripts/generate-changelog.py <version> CHANGELOG.md < prs.json`
 

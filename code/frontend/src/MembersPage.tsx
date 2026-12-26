@@ -99,6 +99,23 @@ type MemberPaymentHistory = {
   payments: MemberContributionPayment[]
 }
 
+type MemberHonor = {
+  honorId: string
+  name: string
+  description: string | null
+  feeExemptionScope: 'None' | 'Main' | 'All'
+  isActive: boolean
+  awardedAt: string | null
+}
+
+type HonorCatalogItem = {
+  honorId: string
+  name: string
+  description: string | null
+  feeExemptionScope: 'None' | 'Main' | 'All'
+  isActive: boolean
+}
+
 type MemberProfile = Member & {
   oldMemberNumberFieldId: string | null
   oldMemberNumberConflict: boolean
@@ -110,7 +127,7 @@ type MemberProfile = Member & {
   memberships: Membership[]
   groupIds: string[]
   customFieldValues: Record<string, string | null>
-  honors: string[]
+  honors: MemberHonor[]
   paysForOthers: boolean
   emailConsentStatus: string
   automatedEmailsEnabled: boolean
@@ -178,14 +195,13 @@ type MemberDraft = {
   entryDate: string
   status: string
   hasNoBankAccount: boolean
-  honors: string[]
   oldMemberNumber: string
   resolveOldNumberConflict: boolean
   emailConsentStatus: string
   automatedEmailsEnabled: boolean
 }
 
-type ProfileTab = 'master' | 'membership' | 'honors' | 'payments' | 'finance' | 'access'
+type ProfileTab = 'master' | 'membership' | 'payments' | 'finance' | 'access'
 
 type MembersPageProps = {
   email: string
@@ -356,6 +372,11 @@ function MembersPage({
   const [profile, setProfile] = useState<MemberProfile | null>(null)
   const [editing, setEditing] = useState(false)
   const [profileTab, setProfileTab] = useState<ProfileTab>('master')
+  const [honorCatalog, setHonorCatalog] = useState<HonorCatalogItem[]>([])
+  const [honorDraft, setHonorDraft] = useState<MemberHonor[]>([])
+  const [newHonorId, setNewHonorId] = useState('')
+  const [newHonorAwardedAt, setNewHonorAwardedAt] = useState('')
+  const [honorSaving, setHonorSaving] = useState(false)
   const [availableGroups, setAvailableGroups] = useState<{ groupId: string; name: string; isActive: boolean; isMainGroup: boolean; contributionGroupId: string | null }[]>([])
   const [contributionGroups, setContributionGroups] = useState<ContributionGroup[]>([])
   const [groupToAssign, setGroupToAssign] = useState('')
@@ -377,7 +398,6 @@ function MembersPage({
     entryDate: today(),
     status: 'Active',
     hasNoBankAccount: false,
-    honors: [],
     oldMemberNumber: '',
     resolveOldNumberConflict: false,
     emailConsentStatus: 'Unknown',
@@ -403,17 +423,30 @@ function MembersPage({
     setProfileTab(initialRequestId ? 'access' : 'master')
     setGroupToAssign('')
     setGroupValidFrom(today())
+    setNewHonorId('')
+    setNewHonorAwardedAt('')
+    setHonorDraft([])
     setError('')
     setNotice('')
     requestJson<MemberProfile>(`/api/members/${encodeURIComponent(initialMemberId)}`)
       .then((member) => {
         if (!active) return
         setProfile(member)
+        setHonorDraft(member.honors.map((honor) => ({ ...honor })))
         if (canWrite) fillDraft(member)
       })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Mitgliederprofil konnte nicht geladen werden.') })
     return () => { active = false }
   }, [initialMemberId, initialRequestId, canRead, canWrite])
+
+  useEffect(() => {
+    if (!canRead) return
+    let active = true
+    requestJson<HonorCatalogItem[]>('/api/honors')
+      .then((items) => { if (active) setHonorCatalog(items) })
+      .catch(() => { if (active) setHonorCatalog([]) })
+    return () => { active = false }
+  }, [canRead])
   const [saving, setSaving] = useState(false)
   const [section, setSection] = useState<MembersSection>(() => {
     const requested = new URLSearchParams(window.location.search).get('mitgliederabschnitt')
@@ -658,7 +691,6 @@ function MembersPage({
       entryDate: today(),
       status: 'Active',
       hasNoBankAccount: false,
-      honors: [],
       oldMemberNumber: '',
       resolveOldNumberConflict: false,
       emailConsentStatus: 'Unknown',
@@ -696,7 +728,6 @@ function MembersPage({
       entryDate: source.entryDate ?? '',
       status: source.status,
       hasNoBankAccount: source.hasNoBankAccount,
-      honors: [...source.honors],
       oldMemberNumber: source.oldMemberNumberFieldId ? source.customFieldValues[source.oldMemberNumberFieldId] ?? '' : '',
       resolveOldNumberConflict: false,
       emailConsentStatus: source.emailConsentStatus ?? 'Unknown',
@@ -736,7 +767,6 @@ function MembersPage({
       hasNoBankAccount: draft.hasNoBankAccount,
       emailConsentStatus: draft.emailConsentStatus,
       automatedEmailsEnabled: draft.automatedEmailsEnabled,
-      honors: draft.honors.map((honor) => honor.trim()).filter(Boolean),
       ...(profile?.oldMemberNumberFieldId ? {
         customFieldValues: { ...profile.customFieldValues, [profile.oldMemberNumberFieldId]: draft.oldMemberNumber.trim() || null },
         resolveOldNumberConflict: draft.resolveOldNumberConflict,
@@ -768,6 +798,7 @@ function MembersPage({
           body: JSON.stringify(body),
         })
         setProfile(updated)
+        setHonorDraft(updated.honors.map((honor) => ({ ...honor })))
         if (canWrite) fillDraft(updated)
         setNotice('Mitgliederprofil wurde gespeichert.')
         setEditing(false)
@@ -778,6 +809,40 @@ function MembersPage({
       setError(requestError instanceof Error ? requestError.message : 'Mitglied konnte nicht gespeichert werden.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  /** Übernimmt eine aktive Katalog-Ehrung in den lokalen Zuordnungsentwurf. */
+  function addHonorToDraft() {
+    const selected = honorCatalog.find((honor) => honor.honorId === newHonorId && honor.isActive)
+    if (!selected || honorDraft.some((honor) => honor.honorId === selected.honorId)) return
+    setHonorDraft((current) => [...current, { ...selected, awardedAt: newHonorAwardedAt || null }])
+    setNewHonorId('')
+    setNewHonorAwardedAt('')
+  }
+
+  /** Speichert die vollständige Ehrungsliste des Mitglieds einschließlich Verleihdaten. */
+  async function saveHonors() {
+    if (!profile) return
+    setHonorSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const saved = await requestJson<MemberHonor[]>(`/api/members/${encodeURIComponent(profile.memberId)}/honors`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          honors: honorDraft.map((honor) => ({ honorId: honor.honorId, awardedAt: honor.awardedAt || null })),
+        }),
+      })
+      setProfile({ ...profile, honors: saved })
+      setHonorDraft(saved.map((honor) => ({ ...honor })))
+      setNotice('Die Ehrungen wurden gespeichert.')
+      setRefreshVersion((version) => version + 1)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Die Ehrungen konnten nicht gespeichert werden.')
+    } finally {
+      setHonorSaving(false)
     }
   }
 
@@ -1056,7 +1121,6 @@ function MembersPage({
   const profileTabs: { id: ProfileTab; label: string }[] = [
     { id: 'master', label: 'Stammdaten' },
     { id: 'membership', label: 'Mitgliedschaft' },
-    { id: 'honors', label: 'Ehrungen' },
     ...(canReadFinance ? [{ id: 'payments' as const, label: 'Zahlungen/Forderungen' }] : []),
     ...(canPreviewDfbNet ? [{ id: 'finance' as const, label: 'Finanzen' }] : []),
     { id: 'access', label: 'Zugang' },
@@ -1106,40 +1170,6 @@ function MembersPage({
       <label className="dt-check"><input type="checkbox" checked={draft.hasNoBankAccount} onChange={(event) => setDraft({ ...draft, hasNoBankAccount: event.target.checked })} />Keine Bankverbindung</label>
       <label className="dt-field"><span className="dt-field__label">E-Mail-Einwilligung</span><select className="dt-input" value={draft.emailConsentStatus} onChange={(event) => setDraft({ ...draft, emailConsentStatus: event.target.value })}><option value="Unknown">Unbekannt</option><option value="Granted">Zugestimmt</option><option value="Revoked">Widerrufen</option></select></label>
       <label className="dt-check"><input type="checkbox" checked={draft.automatedEmailsEnabled} onChange={(event) => setDraft({ ...draft, automatedEmailsEnabled: event.target.checked })} />Automatisierte Anlassnachrichten erhalten</label>
-      <div className="dt-field dt-field--12">
-        <span className="dt-field__label">Ehrungen</span>
-        {draft.honors.map((honor, index) => (
-          <div className="member-honor-entry" key={index}>
-            <textarea
-              className="dt-input"
-              aria-label={`Ehrung ${index + 1}`}
-              value={honor}
-              onChange={(event) => setDraft({
-                ...draft,
-                honors: draft.honors.map((value, honorIndex) => honorIndex === index ? event.target.value : value),
-              })}
-            />
-            <button
-              className="dt-btn dt-btn--secondary"
-              type="button"
-              aria-label={`Ehrung ${index + 1} entfernen`}
-              onClick={() => setDraft({
-                ...draft,
-                honors: draft.honors.filter((_, honorIndex) => honorIndex !== index),
-              })}
-            >
-              Entfernen
-            </button>
-          </div>
-        ))}
-        <button
-          className="dt-btn dt-btn--secondary"
-          type="button"
-          onClick={() => setDraft({ ...draft, honors: [...draft.honors, ''] })}
-        >
-          Ehrung hinzufügen
-        </button>
-      </div>
       {dialog === 'create' && (
         <>
           <label className="dt-check"><input type="checkbox" checked={addMembershipOnCreate} onChange={(event) => setAddMembershipOnCreate(event.target.checked)} />Mitgliedschaft gleich anlegen</label>
@@ -1216,6 +1246,56 @@ function MembersPage({
                               <div><dt>Zahlt für andere Mitglieder</dt><dd>{profile.paysForOthers ? (profile.paidForMembers.length > 0 ? profile.paidForMembers.map((item, index) => <span key={item.memberId}>{index > 0 && ', '}{renderMemberProfileLink(item.memberId, item.name)}</span>) : 'Ja') : 'Nein'}</dd></div>
                             </dl>
                             {profile.oldMemberNumberConflict && <p className="dt-error">Für die alte Mitgliedsnummer besteht ein offener Migrationskonflikt. Prüfen Sie die Details unter Datenqualität.</p>}
+                            <section className="profile-section" aria-labelledby="profile-honors-heading">
+                              <h3 id="profile-honors-heading">Ehrungen</h3>
+                              {honorDraft.length === 0
+                                ? <p className="profile-section__text">Für dieses Mitglied sind keine Ehrungen erfasst.</p>
+                                : <ul className="membership-history">{honorDraft.map((honor, index) => (
+                                    <li key={honor.honorId} className="membership-history__group">
+                                      <span className="dt-cell-strong">{honor.name}</span>
+                                      {!honor.isActive && <span className="dt-badge dt-badge--neutral">Deaktiviert</span>}
+                                      {honor.description && <span className="dt-muted">{honor.description}</span>}
+                                      {honor.feeExemptionScope !== 'None' && <span className="dt-muted">{honor.feeExemptionScope === 'Main' ? 'Beitragsbefreiung Hauptverein' : 'Beitragsbefreiung alle Beiträge'}</span>}
+                                      {canWrite
+                                        ? <label className="dt-field">
+                                            <span className="dt-field__label">Verleihdatum (optional)</span>
+                                            <input
+                                              className="dt-input"
+                                              type="date"
+                                              aria-label={`Verleihdatum ${honor.name}`}
+                                              value={honor.awardedAt ?? ''}
+                                              onChange={(event) => setHonorDraft((current) => current.map((item, itemIndex) =>
+                                                itemIndex === index ? { ...item, awardedAt: event.target.value || null } : item))}
+                                            />
+                                          </label>
+                                        : <span className="dt-muted">{honor.awardedAt ? `Verliehen am ${displayDate(honor.awardedAt)}` : 'Ohne Verleihdatum'}</span>}
+                                      {canWrite && <button className="dt-btn dt-btn--secondary" type="button" aria-label={`Ehrung ${honor.name} entfernen`} onClick={() => setHonorDraft((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Entfernen</button>}
+                                    </li>
+                                  ))}</ul>}
+                              {canWrite && <>
+                                <form className="member-inline-form" onSubmit={(event) => { event.preventDefault(); addHonorToDraft() }}>
+                                  <h3>Ehrung zuweisen</h3>
+                                  <label className="dt-field">
+                                    <span className="dt-field__label">Ehrung</span>
+                                    <select className="dt-input" aria-label="Ehrung auswählen" value={newHonorId} onChange={(event) => setNewHonorId(event.target.value)}>
+                                      <option value="">Ehrung auswählen</option>
+                                      {honorCatalog.filter((honor) => honor.isActive && !honorDraft.some((item) => item.honorId === honor.honorId))
+                                        .map((honor) => <option key={honor.honorId} value={honor.honorId}>{honor.name}</option>)}
+                                    </select>
+                                  </label>
+                                  <label className="dt-field">
+                                    <span className="dt-field__label">Verleihdatum (optional)</span>
+                                    <input className="dt-input" aria-label="Verleihdatum" type="date" value={newHonorAwardedAt} onChange={(event) => setNewHonorAwardedAt(event.target.value)} />
+                                  </label>
+                                  <button className="dt-btn dt-btn--secondary" type="submit" disabled={!newHonorId || honorSaving}>Ehrung hinzufügen</button>
+                                </form>
+                                <div className="profile-actions">
+                                  <button className="dt-btn dt-btn--primary" type="button" disabled={honorSaving} onClick={() => void saveHonors()}>
+                                    {honorSaving ? 'Speichern läuft' : 'Ehrungen speichern'}
+                                  </button>
+                                </div>
+                              </>}
+                            </section>
                           </section>
                         ))}
                         {profileTab === 'membership' && <section className="profile-section profile-section--first">
@@ -1291,36 +1371,6 @@ function MembersPage({
                               <button className="dt-btn dt-btn--danger" type="button" disabled={saving || !exitDate} onClick={() => void submitExit([profile.memberId])}>Austritt erfassen</button>
                             </div>
                           )}
-                        </section>}
-                        {profileTab === 'honors' && <section className="profile-section profile-section--first">
-                          <h3>Ehrungen</h3>
-                          {profile.honors.length === 0
-                            ? <p className="profile-section__text">Für dieses Mitglied sind keine Ehrungen erfasst.</p>
-                            : <ul className="membership-history">{profile.honors.map((honor, index) => (
-                                <li key={`${index}-${honor}`}><span>{honor}</span></li>
-                              ))}</ul>}
-                          {canWrite && <form className="dt-form member-form" onSubmit={(event) => void saveMember(event)}>
-                            <div className="dt-field">
-                              <span className="dt-field__label">Ehrungen bearbeiten</span>
-                              {draft.honors.map((honor, index) => (
-                                <div className="member-honor-entry" key={index}>
-                                  <textarea className="dt-input" aria-label={`Ehrung ${index + 1}`} value={honor} onChange={(event) => setDraft({
-                                    ...draft,
-                                    honors: draft.honors.map((value, honorIndex) => honorIndex === index ? event.target.value : value),
-                                  })} />
-                                  <button className="dt-btn dt-btn--secondary" type="button" aria-label={`Ehrung ${index + 1} entfernen`} onClick={() => setDraft({
-                                    ...draft,
-                                    honors: draft.honors.filter((_, honorIndex) => honorIndex !== index),
-                                  })}>Entfernen</button>
-                                </div>
-                              ))}
-                              <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, honors: [...draft.honors, ''] })}>Ehrung hinzufügen</button>
-                            </div>
-                            <div className="dt-modal__foot">
-                              <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { fillDraft(profile); setError('') }}>Zurücksetzen</button>
-                              <button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>{saving ? 'Speichern läuft' : 'Ehrungen speichern'}</button>
-                            </div>
-                          </form>}
                         </section>}
                         {profileTab === 'payments' && canReadFinance && (
                           <section className="profile-section profile-section--first">

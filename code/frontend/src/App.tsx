@@ -12,6 +12,7 @@ import EmailCommunicationPage from './EmailCommunicationPage'
 import type { CommunicationSection } from './CommunicationNavigation'
 import ContributionsPage from './ContributionsPage'
 import ContributionRunsPage from './ContributionRunsPage'
+import HonorsPage from './HonorsPage'
 import DashboardPage from './DashboardPage'
 import EventsPage from './EventsPage'
 import GroupsPage from './GroupsPage'
@@ -45,7 +46,7 @@ type View =
   | { kind: 'signedOut' }
   | { kind: 'signedIn'; session: Session }
   | { kind: 'error' }
-type ActivePage = 'dashboard' | 'members' | 'administration' | 'contacts' | 'communications' | 'events' | 'eventEmailLogs' | 'meetings' | 'polls' | 'videoMeetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'contributions' | 'contributionRuns' | 'groups' | 'courses' | 'associations' | 'statistics'
+type ActivePage = 'dashboard' | 'members' | 'administration' | 'contacts' | 'communications' | 'events' | 'eventEmailLogs' | 'meetings' | 'polls' | 'videoMeetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'contributions' | 'contributionRuns' | 'honors' | 'groups' | 'courses' | 'associations' | 'statistics'
 
 /** Ermittelt die aktuelle Hauptseite aus dem Bereichsparameter der URL. */
 function pageFromLocation(): ActivePage {
@@ -65,6 +66,7 @@ function pageFromLocation(): ActivePage {
               : target === 'online-aufnahme' || target === 'integrationen' || target === 'integrations' ? 'integrations'
           : target === 'beitraege' || target === 'contributions' ? 'contributions'
             : target === 'sepa-laeufe' || target === 'contribution-runs' ? 'contributionRuns'
+              : target === 'ehrungen' || target === 'honors' ? 'honors'
               : target === 'kurse' || target === 'courses' ? 'courses'
               : target === 'verbaende' || target === 'associations' ? 'associations'
               : target === 'mitgliederstatistiken' || target === 'statistics' ? 'statistics'
@@ -399,7 +401,7 @@ function AdministrationApp() {
     if (options?.integrationSection) setIntegrationSection(options.integrationSection)
     const url = new URL(window.location.href)
     if (page === 'dashboard') url.searchParams.delete('bereich')
-    else url.searchParams.set('bereich', page === 'members' ? 'mitglieder' : page === 'contacts' ? 'adressen' : page === 'communications' ? 'kommunikation' : page === 'events' ? 'termine' : page === 'eventEmailLogs' ? 'termin-email-logs' : page === 'meetings' ? 'sitzungen' : page === 'polls' ? 'abstimmungen' : page === 'videoMeetings' ? 'videomeeting' : page === 'chat' ? 'chat' : page === 'tasks' ? 'aufgaben' : page === 'files' ? 'dateien' : page === 'integrations' ? 'online-aufnahme' : page === 'contributions' ? 'beitraege' : page === 'contributionRuns' ? 'sepa-laeufe' : page === 'groups' ? 'gruppen' : page === 'associations' ? 'verbaende' : page === 'statistics' ? 'mitgliederstatistiken' : 'administration')
+    else url.searchParams.set('bereich', page === 'members' ? 'mitglieder' : page === 'contacts' ? 'adressen' : page === 'communications' ? 'kommunikation' : page === 'events' ? 'termine' : page === 'eventEmailLogs' ? 'termin-email-logs' : page === 'meetings' ? 'sitzungen' : page === 'polls' ? 'abstimmungen' : page === 'videoMeetings' ? 'videomeeting' : page === 'chat' ? 'chat' : page === 'tasks' ? 'aufgaben' : page === 'files' ? 'dateien' : page === 'integrations' ? 'online-aufnahme' : page === 'contributions' ? 'beitraege' : page === 'contributionRuns' ? 'sepa-laeufe' : page === 'honors' ? 'ehrungen' : page === 'groups' ? 'gruppen' : page === 'associations' ? 'verbaende' : page === 'statistics' ? 'mitgliederstatistiken' : 'administration')
     if (page === 'communications') url.searchParams.set('abschnitt', options?.communicationSection ?? communicationSection)
     else if (page === 'integrations') url.searchParams.set('abschnitt', options?.integrationSection ?? integrationSection)
     else url.searchParams.delete('abschnitt')
@@ -697,6 +699,28 @@ function AdministrationApp() {
     activePage !== 'members' && activePage !== 'administration' && !canReadMembers && !canAccessAdministration && canReadContacts
   const showAdministration = !showContacts && (activePage === 'administration' && canAccessAdministration ||
     activePage !== 'members' && !canReadMembers && canAccessAdministration)
+
+  if (activePage === 'honors' && canReadMembers) {
+    return <HonorsPage
+      email={view.session.email}
+      organizationName={view.session.organizationName}
+      organizationLogoUrl={view.session.organizationLogoUrl}
+      organizationLogoError={view.session.organizationLogoError}
+      canWrite={view.session.permissions.includes('members.write')}
+      permissions={view.session.permissions}
+      busy={busy}
+      onLogout={() => void logout()}
+      onNavigateMembers={() => navigate('members')}
+      onNavigateContacts={() => navigate('contacts')}
+      onNavigateCommunication={(section) => navigate('communications', { communicationSection: section })}
+      onNavigateEvents={() => navigate('events')}
+      onNavigateMeetings={() => navigate('meetings')}
+      onNavigateContributions={() => navigate('contributions')}
+      onNavigateContributionRuns={() => navigate('contributionRuns')}
+      onNavigateGroups={() => navigate('groups')}
+      onNavigateAdministration={(section) => navigate('administration', { section })}
+    />
+  }
 
   if (activePage === 'contributions' && canReadMembers) {
     return <ContributionsPage

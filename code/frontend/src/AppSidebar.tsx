@@ -1,4 +1,4 @@
-import AdministrationNavigation, { type AdministrationSection } from './AdministrationNavigation'
+import AdministrationNavigation, { type AdministrationSection, type AdministrationTarget } from './AdministrationNavigation'
 import AssociationsNavigation from './AssociationsNavigation'
 import CommunicationNavigation, { type CommunicationSection } from './CommunicationNavigation'
 import CoursesNavigation from './CoursesNavigation'
@@ -28,7 +28,7 @@ type AppSidebarProps = {
   integrationsActive?: IntegrationSection | null
   groupsActive?: boolean
   onNavigateIntegrations?: (section: IntegrationSection) => void
-  administrationSection?: AdministrationSection | 'contributions' | null
+  administrationSection?: AdministrationTarget | null
   contributionRunsActive?: boolean
   onNavigateMembers: () => void
   onNavigateContacts: () => void
@@ -45,6 +45,7 @@ type AppSidebarProps = {
   onNavigateAdministration: (section: AdministrationSection) => void
   onNavigateContributions: () => void
   onNavigateContributionRuns: () => void
+  onNavigateHonors?: () => void
 }
 
 /** Zeigt auf allen Seiten dieselbe Seitenleiste mit einheitlicher Bereichsstruktur, Kontomenü und verbreiterbarer Breite. */
@@ -53,7 +54,7 @@ export default function AppSidebar({
   dashboard = false, memberSection = null, onNavigateMemberSection, communicationActive = null, meetingsActive = null, filesActive = null, integrationsActive = null, groupsActive = false, onNavigateIntegrations,
   administrationSection = null, contributionRunsActive = false,
   onNavigateMembers, onNavigateContacts, onNavigateCommunication, onNavigateEvents, onNavigateMeetings, onNavigatePolls, onNavigateVideoMeetings, onNavigateEmailLogs, onNavigateTasks, onNavigateChat,
-  onNavigateFiles, onNavigateGroups, onNavigateAdministration, onNavigateContributions, onNavigateContributionRuns,
+  onNavigateFiles, onNavigateGroups, onNavigateAdministration, onNavigateContributions, onNavigateContributionRuns, onNavigateHonors,
 }: AppSidebarProps) {
   const canReadMembers = permissions.includes('members.read')
   return <Sidebar>
@@ -103,6 +104,7 @@ export default function AppSidebar({
         permissions={permissions}
         onSelectSection={onNavigateAdministration}
         onNavigateContributions={onNavigateContributions}
+        onNavigateHonors={onNavigateHonors}
       />
     </Navigation>
     <div className="dt-sidebar__account">

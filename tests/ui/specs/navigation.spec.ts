@@ -55,13 +55,13 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(members).not.toHaveAttribute('aria-current', 'page')
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(18)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
   await nav.getByRole('button', { name: 'Vereinsdaten', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Vereinsdaten.' })).toBeVisible()
-  await expect(nav.getByRole('button')).toHaveCount(12)
+  await expect(nav.getByRole('button')).toHaveCount(13)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
@@ -101,7 +101,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(nav.getByRole('button')).toHaveCount(4)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(12)
+  await expect(nav.getByRole('button')).toHaveCount(13)
   await nav.getByRole('button', { name: 'Vereinsdaten', exact: true }).click()
   await expect(nav.getByRole('button', { name: 'Vereinsdaten' })).toHaveAttribute('aria-current', 'page')
   await nav.getByRole('button', { name: 'Mitglieder', exact: true }).click()
@@ -110,11 +110,11 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(nav.getByRole('button')).toHaveCount(9)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(18)
   await nav.getByRole('button', { name: 'Beiträge', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Beiträge.' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Beiträge', exact: true })).toHaveAttribute('aria-current', 'page')
-  for (const label of ['Vereinsdaten', 'Administrierende', 'Rollen', 'Gruppen', 'Individuelle Felder', 'Papierkorb', 'Datenqualität']) {
+  for (const label of ['Vereinsdaten', 'Administrierende', 'Rollen', 'Gruppen', 'Individuelle Felder', 'Beiträge', 'Ehrungen', 'Papierkorb', 'Datenqualität']) {
     await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible()
   }
 })

@@ -106,12 +106,12 @@ public partial class _20261226091554_AddHonors : Migration
         migrationBuilder.Sql("""
             INSERT INTO "Honors" ("HonorId", "OrganizationId", "Name", "Description", "FeeExemptionScope", "IsActive")
             SELECT
-                lower(hex(randomblob(4))) || '-' ||
+                upper(lower(hex(randomblob(4))) || '-' ||
                 lower(hex(randomblob(2))) || '-4' ||
                 substr(lower(hex(randomblob(2))), 2) || '-' ||
                 substr('89ab', abs(random()) % 4 + 1, 1) ||
                 substr(lower(hex(randomblob(2))), 2) || '-' ||
-                lower(hex(randomblob(6))),
+                lower(hex(randomblob(6)))),
                 m."OrganizationId",
                 substr(min(trim(j.value)), 1, 200),
                 NULL,
@@ -126,12 +126,12 @@ public partial class _20261226091554_AddHonors : Migration
         migrationBuilder.Sql("""
             INSERT INTO "MemberHonors" ("MemberHonorId", "OrganizationId", "MemberId", "HonorId", "AwardedAt")
             SELECT
-                lower(hex(randomblob(4))) || '-' ||
+                upper(lower(hex(randomblob(4))) || '-' ||
                 lower(hex(randomblob(2))) || '-4' ||
                 substr(lower(hex(randomblob(2))), 2) || '-' ||
                 substr('89ab', abs(random()) % 4 + 1, 1) ||
                 substr(lower(hex(randomblob(2))), 2) || '-' ||
-                lower(hex(randomblob(6))),
+                lower(hex(randomblob(6)))),
                 m."OrganizationId",
                 m."MemberId",
                 h."HonorId",

@@ -199,12 +199,50 @@ public sealed class HonorsTests
         Assert.Single(assignments, item => item.MemberId == member2);
         Assert.Equal(2, assignments.Count(item => item.MemberId == member3));
         Assert.All(assignments, item => Assert.Null(item.AwardedAt));
+        foreach (var honor in honors)
+        {
+            Assert.NotNull(await db.Honors.SingleOrDefaultAsync(item =>
+                item.OrganizationId == honor.OrganizationId && item.HonorId == honor.HonorId));
+            Assert.All(await db.MemberHonors.Where(item => item.HonorId == honor.HonorId && item.OrganizationId == honor.OrganizationId).ToListAsync(),
+                assignment => Assert.Equal(honor.HonorId, assignment.HonorId));
+        }
         await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA table_info('Members')";
         await using var reader = await command.ExecuteReaderAsync();
         var columns = new List<string>();
         while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
         Assert.DoesNotContain("Honors", columns);
+    }
+
+    /// <summary>Repariert bereits migrierte kleingeschriebene Kennungen, sodass EF-Core-Abfragen die Ehrungen wieder finden.</summary>
+    [Fact]
+    public async Task NormalizeHonorIdsMigrationRepairsLowercaseLegacyIds()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261225221946_Stage20MemberInvitationBatches");
+        var organizationId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({organizationId}, {"Verein"}, {0L})");
+        var honorsJson = JsonSerializer.Serialize(new[] { "Gründungsmitglied" });
+        await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted, Honors) VALUES ({memberId}, {organizationId}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false}, {honorsJson})");
+        await migrator.MigrateAsync("20261226091554_AddHonors");
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlRawAsync("PRAGMA defer_foreign_keys = ON;");
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"Honors\" SET \"HonorId\" = lower(\"HonorId\");");
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"MemberHonors\" SET \"MemberHonorId\" = lower(\"MemberHonorId\"), \"HonorId\" = lower(\"HonorId\");");
+            await transaction.CommitAsync();
+        }
+
+        await migrator.MigrateAsync();
+        var honor = await db.Honors.AsNoTracking().SingleAsync(item => item.OrganizationId == organizationId);
+        Assert.NotNull(await db.Honors.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.HonorId == honor.HonorId));
+        var assignment = await db.MemberHonors.AsNoTracking().SingleAsync(item => item.MemberId == memberId);
+        Assert.Equal(honor.HonorId, assignment.HonorId);
     }
 
     /// <summary>Legt eine Ehrung für Tests direkt in der Datenbank an.</summary>

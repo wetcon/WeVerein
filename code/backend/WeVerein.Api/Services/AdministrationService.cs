@@ -1102,6 +1102,8 @@ public sealed partial class AdministrationService(
                 violations.Add(new FamilyGroupViolationResponse("MaxPersonsUpTo18", personsUpTo18Count, maxPersons));
             if (membersWithPositiveFamilyContribution != 1)
                 violations.Add(new FamilyGroupViolationResponse("ContributionComposition", membersWithPositiveFamilyContribution, 1));
+            if (activeMemberIds.Count == 1 && membersWithPositiveFamilyContribution == 1)
+                violations.Add(new FamilyGroupViolationResponse("MissingFamilyMember", activeMemberIds.Count, null));
             responseGroups.Add(new FamilyGroupResponse(
                 rootId, DisplayName(rootMember.MemberType, rootMember.FirstName, rootMember.LastName, rootMember.CompanyName),
                 rootMember.MemberNumber, adultCount, personsUpTo18Count, violations,

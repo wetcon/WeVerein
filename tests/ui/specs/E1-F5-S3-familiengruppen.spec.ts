@@ -111,6 +111,8 @@ test('Familiengruppen je Mitglied eines Familienbeitrags auswerten', async ({ pa
   const soloId = await createMember('Solo', 'Mitglied', birthDateYearsAgo(30), 'solo@example.invalid')
   const doppelAId = await createMember('Doppel', 'A', birthDateYearsAgo(40), 'doppel-a@example.invalid')
   const doppelBId = await createMember('Doppel', 'B', birthDateYearsAgo(42), 'doppel-b@example.invalid')
+  const okayId = await createMember('Okay', 'Zahler', birthDateYearsAgo(32), 'okay@example.invalid')
+  const okayChildId = await createMember('Okay', 'Kind', birthDateYearsAgo(10), 'okay-kind@example.invalid')
 
   async function assign(memberId: string, contributionGroupId: string) {
     const response = await page.request.post(`/api/contributions/members/${memberId}/assignments`, {
@@ -125,11 +127,14 @@ test('Familiengruppen je Mitglied eines Familienbeitrags auswerten', async ({ pa
   await assign(soloId, familyMain.contributionGroupId)
   await assign(doppelAId, familyMain.contributionGroupId)
   await assign(doppelBId, familyMain.contributionGroupId)
+  await assign(okayId, familyMain.contributionGroupId)
+  await assign(okayChildId, familyCompanion.contributionGroupId)
   for (const [memberId, payerMemberId] of [
     [grace!.memberId, ada!.memberId],
     [childId, ada!.memberId],
     [daughterId, ada!.memberId],
     [doppelBId, doppelAId],
+    [okayChildId, okayId],
   ]) {
     const payerResponse = await page.request.put(`/api/contributions/members/${memberId}/payer`, {
       data: { payerMemberId, externalPayerId: null },
@@ -168,9 +173,13 @@ test('Familiengruppen je Mitglied eines Familienbeitrags auswerten', async ({ pa
   await expect(memberRow('Kind Test')).toHaveCount(0)
   await expect(memberRow('Tochter Alt')).toHaveCount(0)
   const soloRow = memberRow('Solo Mitglied')
-  await expect(soloRow).toContainText('OK')
+  await expect(soloRow).toContainText('Nicht OK')
+  await expect(soloRow).toContainText('Zahler ohne weitere Familienmitglieder')
   await expect(soloRow).toContainText('Keine weiteren Personen')
-  await expect(soloRow).toContainText('Regeln eingehalten')
+  const okayRow = memberRow('Okay Zahler')
+  await expect(okayRow).toContainText('OK')
+  await expect(okayRow).toContainText('Okay Kind (Alter: 10) · gezahlt · Freies Familienmitglied Auswertung')
+  await expect(okayRow).toContainText('Regeln eingehalten')
   const doppelARow = memberRow('Doppel A')
   await expect(doppelARow).toContainText('Nicht OK')
   await expect(doppelARow).toContainText('Beitragszusammensetzung: 2 Mitglieder haben einen Beitrag größer als 0 € (erwartet: genau eines).')
@@ -178,14 +187,17 @@ test('Familiengruppen je Mitglied eines Familienbeitrags auswerten', async ({ pa
   await expect(memberRow('Doppel B')).toContainText('Doppel A (Alter: 40) · zahlt · Familienbeitrag Auswertung')
 
   await panel.getByLabel('Regelstatus', { exact: true }).selectOption('ok')
-  await expect(memberRow('Solo Mitglied')).toBeVisible()
+  await expect(memberRow('Okay Zahler')).toBeVisible()
+  await expect(memberRow('Solo Mitglied')).toHaveCount(0)
   await expect(memberRow('Ada Lovelace')).toHaveCount(0)
   await expect(memberRow('Doppel A')).toHaveCount(0)
   await panel.getByLabel('Regelstatus', { exact: true }).selectOption('notOk')
   await expect(memberRow('Ada Lovelace')).toBeVisible()
   await expect(memberRow('Doppel A')).toBeVisible()
-  await expect(memberRow('Solo Mitglied')).toHaveCount(0)
+  await expect(memberRow('Solo Mitglied')).toBeVisible()
+  await expect(memberRow('Okay Zahler')).toHaveCount(0)
   await panel.getByLabel('Regelstatus', { exact: true }).selectOption('all')
+  await expect(memberRow('Okay Zahler')).toBeVisible()
   await expect(memberRow('Solo Mitglied')).toBeVisible()
   await expect(memberRow('Ada Lovelace')).toBeVisible()
 

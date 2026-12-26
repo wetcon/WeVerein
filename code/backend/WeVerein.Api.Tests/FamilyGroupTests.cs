@@ -102,6 +102,7 @@ public sealed class FamilyGroupTests
         var company = Member(organizationId, "Firma", "Solo", 11, null);
         company.MemberType = "Company";
         company.CompanyName = "Firma Solo";
+        var singlePayer = Member(organizationId, "Einzel", "Zahler", 14, new DateOnly(1985, 1, 1));
         var externalPayer = new ExternalPayer
         {
             ExternalPayerId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Externer Zahler"
@@ -110,7 +111,7 @@ public sealed class FamilyGroupTests
         var expired = Member(organizationId, "Alt", "Mitglied", 12, new DateOnly(1990, 1, 1));
         var deleted = Member(organizationId, "Gelöscht", "Mitglied", 13, new DateOnly(1991, 1, 1));
         deleted.IsDeleted = true;
-        db.Members.AddRange(father, mother, spouse, partner, child15, childA, childB, daughter25, senior, spouse2, company, expired, deleted);
+        db.Members.AddRange(father, mother, spouse, partner, child15, childA, childB, daughter25, senior, spouse2, company, singlePayer, expired, deleted);
         db.ContributionPayerAssignments.AddRange(
             new ContributionPayerAssignment { OrganizationId = organizationId, MemberId = spouse.MemberId, PayerMemberId = father.MemberId },
             new ContributionPayerAssignment { OrganizationId = organizationId, MemberId = child15.MemberId, PayerMemberId = father.MemberId },
@@ -134,6 +135,7 @@ public sealed class FamilyGroupTests
             Assignment(organizationId, senior.MemberId, familyMain, today.AddYears(-1), null),
             Assignment(organizationId, spouse2.MemberId, familyMain, today.AddYears(-1), null),
             Assignment(organizationId, company.MemberId, familyCompanion, today.AddYears(-1), null),
+            Assignment(organizationId, singlePayer.MemberId, familyMain, today.AddYears(-1), null),
             Assignment(organizationId, deleted.MemberId, familyCompanion, today.AddYears(-1), null));
         await db.SaveChangesAsync();
         var service = new AdministrationService(db, null!, null!);
@@ -145,7 +147,7 @@ public sealed class FamilyGroupTests
         Assert.NotNull(result);
         Assert.Equal(today, result!.CutoffDate);
         Assert.True(result.IsFamilyContribution);
-        Assert.Equal(3, result.FamilyGroups.Count);
+        Assert.Equal(4, result.FamilyGroups.Count);
         var fatherGroup = Assert.Single(result.FamilyGroups, item => item.PayerMemberId == father.MemberId);
         Assert.Equal(2, fatherGroup.AdultCount);
         Assert.Equal(1, fatherGroup.PersonsUpTo18Count);
@@ -171,6 +173,13 @@ public sealed class FamilyGroupTests
         Assert.Equal("ContributionComposition", compositionViolation.Type);
         Assert.Equal(2, compositionViolation.ActualCount);
         Assert.Equal(1, compositionViolation.MaxAllowed);
+
+        var singleGroup = Assert.Single(result.FamilyGroups, item => item.PayerMemberId == singlePayer.MemberId);
+        var missingMemberViolation = Assert.Single(singleGroup.Violations);
+        Assert.Equal("MissingFamilyMember", missingMemberViolation.Type);
+        Assert.Equal(1, missingMemberViolation.ActualCount);
+        Assert.Null(missingMemberViolation.MaxAllowed);
+        Assert.Single(singleGroup.Members);
 
         var companionResult = await service.ListFamilyGroupsAsync(organizationId, familyCompanion.ContributionGroupId, default);
         Assert.NotNull(companionResult);

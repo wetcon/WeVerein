@@ -12,7 +12,7 @@ type ContributionGroup = {
 }
 
 type FamilyGroupViolation = {
-  type: 'MaxAdults' | 'MaxPersonsUpTo18' | 'ContributionComposition'
+  type: 'MaxAdults' | 'MaxPersonsUpTo18' | 'ContributionComposition' | 'MissingFamilyMember'
   actualCount: number
   maxAllowed: number | null
 }
@@ -85,6 +85,9 @@ function violationText(violation: FamilyGroupViolation) {
   }
   if (violation.type === 'MaxPersonsUpTo18') {
     return `Personen bis einschließlich 18 Jahre: ${violation.actualCount}, zulässig höchstens ${violation.maxAllowed ?? 0}.`
+  }
+  if (violation.type === 'MissingFamilyMember') {
+    return 'Zahler ohne weitere Familienmitglieder: Die Familiengruppe enthält nur das zahlende Mitglied.'
   }
   return violation.actualCount === 0
     ? 'Beitragszusammensetzung: Kein Mitglied hat einen Beitrag größer als 0 € (erwartet: genau eines).'

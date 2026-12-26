@@ -4,6 +4,23 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.1.27 – 26.12.2026
+
+### Neue Funktionen
+
+- Ehrungen
+- Familienbeitrag und Kontrolle
+- Mitglieder ohne Zugang per Massenemail benachrichtigen
+- Link zu Hilfe auf Webseite
+- Kurse erzeugen mit Terminwiederholungen
+- Kalendersynchronisation in der App
+- Orte in Administration
+- Rechte zum Einzug von Kursgebühren
+
+### Fehlerbehebungen
+
+- SEPA bei mehreren Beiträgen im Hauptverein
+
 ## Unveröffentlicht
 
 ### Sonstiges

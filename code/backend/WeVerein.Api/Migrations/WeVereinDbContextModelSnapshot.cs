@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226091554_AddHonors";
+    public override string LastMigrationId => "20261226130602_AddCourseMembersOnly";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1375,6 +1375,11 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT")
                     .HasDefaultValueSql("'[]'");
+
+                b.Property<bool>("IsMembersOnly")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
 
                 b.Property<bool>("IsPublished")
                     .ValueGeneratedOnAdd()

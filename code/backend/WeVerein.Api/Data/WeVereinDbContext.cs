@@ -1429,6 +1429,7 @@ public sealed class WeVereinDbContext(
             entity.Property(item => item.CancellationFee).HasPrecision(28, 8);
             entity.Property(item => item.FormFields).HasColumnType(jsonColumnType).HasDefaultValueSql(emptyArrayDefault).IsRequired();
             entity.Property(item => item.IsPublished).HasDefaultValue(false);
+            entity.Property(item => item.IsMembersOnly).HasDefaultValue(false);
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Location>().WithMany()

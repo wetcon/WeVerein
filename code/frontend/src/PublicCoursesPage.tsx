@@ -8,6 +8,7 @@ type PublicCourse = {
   courseId: string; title: string; description: string | null; category: string | null; locationName: string | null
   memberPrice: number; externalPrice: number; currency: string; registrationDeadline: string
   minParticipants: number; maxParticipants: number; availableSpots: number; isRegistrationOpen: boolean
+  isMembersOnly: boolean
   sessions: PublicSession[]; formFields: PublicFormField[]
 }
 type Catalog = { organizationId: string; organizationName: string; memberPortalUrl: string | null; courses: PublicCourse[] }
@@ -177,7 +178,10 @@ export default function PublicCoursesPage({
           {catalog.courses.map((course) => <li key={course.courseId} className="public-course">
             <div className="public-course__head">
               <div><h2>{course.title}</h2>{course.category && <p className="dt-kicker">{course.category}</p>}</div>
-              <span className={`dt-badge ${course.availableSpots > 0 ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{course.availableSpots > 0 ? `${course.availableSpots} freie Plätze` : 'Ausgebucht'}</span>
+              <div className="public-course__badges">
+                {course.isMembersOnly && <span className="dt-badge dt-badge--orange">Nur für Mitglieder</span>}
+                <span className={`dt-badge ${course.availableSpots > 0 ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{course.availableSpots > 0 ? `${course.availableSpots} freie Plätze` : 'Ausgebucht'}</span>
+              </div>
             </div>
             {course.description && <p>{course.description}</p>}
             <section className="public-course__sessions" aria-labelledby={`course-sessions-${course.courseId}`}>
@@ -200,11 +204,13 @@ export default function PublicCoursesPage({
               <div><dt>Anmeldefrist</dt><dd>{dateTime(course.registrationDeadline)}</dd></div>
               <div><dt>Teilnehmende</dt><dd>mindestens {course.minParticipants}, höchstens {course.maxParticipants}</dd></div>
             </dl>
-            {catalog.memberPortalUrl && <p className="dt-muted">Mitglieder buchen zum Mitgliederpreis in der <a href={catalog.memberPortalUrl}>Mitglieder-App</a>.</p>}
-            {course.isRegistrationOpen
-              ? <div className="profile-actions"><button className="dt-btn dt-btn--primary" type="button" onClick={() => openBooking(course)}>{bookingCourseId === course.courseId ? 'Anmeldung schließen' : 'Anmelden'}</button></div>
-              : <p className="dt-muted">Die Anmeldefrist für diesen Kurs ist abgelaufen.</p>}
-            {bookingCourseId === course.courseId && <form className="dt-form public-course-booking" onSubmit={(event) => void submitEnrollment(event, course)}>
+            {course.isMembersOnly
+              ? <p className="dt-muted">Dieser Kurs ist nur für Mitglieder buchbar.{catalog.memberPortalUrl && <> Buchen Sie in der <a href={catalog.memberPortalUrl}>Mitglieder-App</a>.</>}</p>
+              : catalog.memberPortalUrl && <p className="dt-muted">Mitglieder buchen zum Mitgliederpreis in der <a href={catalog.memberPortalUrl}>Mitglieder-App</a>.</p>}
+            {!course.isRegistrationOpen
+              ? <p className="dt-muted">Die Anmeldefrist für diesen Kurs ist abgelaufen.</p>
+              : !course.isMembersOnly && <div className="profile-actions"><button className="dt-btn dt-btn--primary" type="button" onClick={() => openBooking(course)}>{bookingCourseId === course.courseId ? 'Anmeldung schließen' : 'Anmelden'}</button></div>}
+            {!course.isMembersOnly && bookingCourseId === course.courseId && <form className="dt-form public-course-booking" onSubmit={(event) => void submitEnrollment(event, course)}>
               <h3>Anmeldung zum Externenpreis ({money(course.externalPrice, course.currency)})</h3>
               <p className="dt-muted">Nach dem Absenden erhalten Sie eine E-Mail zur Bestätigung. Der Platz ist eine Stunde reserviert.</p>
               <div className="event-form-grid">

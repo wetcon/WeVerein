@@ -207,6 +207,52 @@ public sealed class CourseTests
         Assert.Equal(["Lea Leserecht"], cleared.LeaderNames);
     }
 
+    /// <summary>Prüft, dass ein Kurs nur für Mitglieder sichtbar bleibt, externe Buchungen abwehrt und Mitgliedsbuchungen zulässt.</summary>
+    [Fact]
+    public async Task MembersOnlyCourseIsVisiblePubliclyButRejectsExternalEnrollmentAndAllowsMemberBooking()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var (_, memberAccountId) = await SeedMemberWithAccountAsync(db, organizationId, "Mia", "mia@example.invalid");
+        var sender = new TestSender();
+        var service = new CourseService(db, sender, CreateSmtpSettings(db));
+        var start = DateTimeOffset.UtcNow.AddDays(10);
+
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, null, title: "Nur Mitglieder", isPublished: true, isMembersOnly: true),
+            CancellationToken.None);
+        Assert.True(course.IsMembersOnly);
+
+        var publicCourse = Assert.Single((await service.GetPublicCatalogAsync(
+            organizationId, null, null, CancellationToken.None))!.Courses);
+        Assert.True(publicCourse.IsMembersOnly);
+        Assert.Equal(course.CourseId, publicCourse.CourseId);
+
+        var rejected = await Assert.ThrowsAsync<ArgumentException>(() => service.SubmitPublicEnrollmentAsync(
+            organizationId, ValidPublicRequest(course.CourseId, "extern@example.invalid"),
+            "https://verein.example", CancellationToken.None));
+        Assert.Contains("nur für Mitglieder", rejected.Message);
+        Assert.Empty(await db.CourseEnrollments.AsNoTracking().ToListAsync());
+
+        var memberCourses = await service.GetMemberCoursesAsync(memberAccountId, CancellationToken.None);
+        Assert.Contains(memberCourses, item => item.CourseId == course.CourseId);
+        var enrollment = await service.EnrollMemberAsync(memberAccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        Assert.Equal("Confirmed", enrollment.Status);
+        Assert.Equal(60m, enrollment.PriceAtEnrollment);
+
+        var cleared = await service.UpdateCourseAsync(organizationId, actorId, course.CourseId,
+            new CourseRequest { IsMembersOnly = false }, CancellationToken.None);
+        Assert.False(cleared!.IsMembersOnly);
+        var external = await service.SubmitPublicEnrollmentAsync(organizationId,
+            ValidPublicRequest(course.CourseId, "extern@example.invalid"), "https://verein.example", CancellationToken.None);
+        Assert.NotNull(external);
+    }
+
     /// <summary>Prüft Double-Opt-in mit einstündiger Reservierung, Warteliste, Nachrücken mit 24 Stunden und Katalogdaten ohne Namen.</summary>
     [Fact]
     public async Task PublicEnrollmentUsesDoubleOptInWaitlistPromotionAndExpiry()
@@ -1091,7 +1137,7 @@ public sealed class CourseTests
         DateTimeOffset start, Guid? leaderId, string title = "Kurs Programm", bool isPublished = false,
         int minParticipants = 1, int maxParticipants = 5, decimal cancellationFee = 10m, string? category = null,
         IReadOnlyList<CourseSessionRequest>? sessions = null, Guid? locationId = null, bool requiresProof = true,
-        string? locationName = null, string? leaderName = null) =>
+        string? locationName = null, string? leaderName = null, bool isMembersOnly = false) =>
         new()
         {
             Title = title,
@@ -1109,6 +1155,7 @@ public sealed class CourseTests
             CancellationFee = cancellationFee,
             RequiresParticipationProof = requiresProof,
             IsPublished = isPublished,
+            IsMembersOnly = isMembersOnly,
             Sessions = sessions ?? [new CourseSessionRequest { Title = "Tag 1", StartsAt = start, EndsAt = start.AddHours(2) }],
             LeaderAdministratorIds = leaderId is null ? [] : [leaderId.Value],
             FormFields = [new CourseFormFieldRequest { Key = "q1", Label = "T-Shirt", Type = "Text", Required = false }]

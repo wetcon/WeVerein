@@ -433,7 +433,7 @@ public sealed class CourseService(
                 await LoadLocationNameAsync(organizationId, course.LocationId, course.LocationText, cancellationToken),
                 course.MemberPrice, course.ExternalPrice, course.Currency, course.RegistrationDeadline,
                 course.MinParticipants, course.MaxParticipants, Math.Max(0, course.MaxParticipants - active),
-                course.RegistrationDeadline > now, sessions, ReadFormFields(course.FormFields)));
+                course.RegistrationDeadline > now, course.IsMembersOnly, sessions, ReadFormFields(course.FormFields)));
         }
         return new PublicCourseCatalogResponse(
             organization.OrganizationId, organization.Name,
@@ -453,6 +453,8 @@ public sealed class CourseService(
         if (course is null) return null;
         await db.Entry(course).ReloadAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
+        if (course.IsMembersOnly)
+            throw new ArgumentException("Dieser Kurs ist nur für Mitglieder buchbar.");
         if (course.RegistrationDeadline <= now)
             throw new ArgumentException("Die Anmeldefrist für diesen Kurs ist abgelaufen.");
         var sessions = await LoadSessionsAsync(organizationId, course.CourseId, cancellationToken);
@@ -1019,6 +1021,7 @@ public sealed class CourseService(
             course.CancellationFee = fee;
         }
         if (request.RequiresParticipationProof is { } proof) course.RequiresParticipationProof = proof;
+        if (request.IsMembersOnly is { } membersOnly) course.IsMembersOnly = membersOnly;
         if (isCreate && (request.Sessions is null || request.Sessions.Count == 0))
             throw new ArgumentException("Bitte legen Sie mindestens einen Kurstermin an.");
         if (request.Sessions is not null)
@@ -1206,7 +1209,7 @@ public sealed class CourseService(
             await LoadLocationNameAsync(course.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
             course.MemberPrice, course.ExternalPrice, course.Currency, course.MinParticipants, course.MaxParticipants,
             course.RegistrationDeadline, course.CancellationFee, course.RequiresParticipationProof, course.IsPublished,
-            course.LeaderName, sessions, leaders.Select(item => item.Id).ToArray(), leaderNames,
+            course.IsMembersOnly, course.LeaderName, sessions, leaders.Select(item => item.Id).ToArray(), leaderNames,
             ReadFormFields(course.FormFields), confirmedCount, waitlistCount, course.CreatedAt, course.UpdatedAt);
     }
 

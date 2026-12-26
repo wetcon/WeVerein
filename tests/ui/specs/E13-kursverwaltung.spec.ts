@@ -239,6 +239,56 @@ test.describe('Kursverwaltung', () => {
     }
   })
 
+  test('Nur für Mitglieder: Kurs bleibt öffentlich sichtbar, externe Buchung fehlt, Mitglied kann buchen', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await page.goto(new URL('/?bereich=kurse&kursabschnitt=program', page.url()).toString())
+    await page.getByRole('button', { name: 'Kurs anlegen', exact: true }).first().click()
+    const editor = page.getByRole('region', { name: 'Kurs bearbeiten' })
+    await editor.getByLabel('Titel *').fill('Mitgliederkurs')
+    await editor.getByLabel('Nur für Mitglieder buchbar').check()
+    await editor.getByLabel('Kurs veröffentlichen').check()
+    await editor.getByRole('button', { name: 'Kurs anlegen', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Der Kurs wurde angelegt.' })).toBeVisible()
+    const row = page.getByRole('row', { name: /Mitgliederkurs/ })
+    await expect(row).toContainText('Nur für Mitglieder')
+
+    const courses = await (await page.request.get('/api/courses')).json() as { courseId: string; title: string; isMembersOnly: boolean }[]
+    const created = courses.find((course) => course.title === 'Mitgliederkurs')!
+    expect(created.isMembersOnly).toBe(true)
+
+    const publicPage = await browser.newPage()
+    try {
+      await publicPage.goto(new URL(`/?kurse=${organizationId}`, page.url()).toString())
+      const course = publicPage.locator('.public-course').filter({ hasText: 'Mitgliederkurs' })
+      await expect(course).toBeVisible()
+      await expect(course).toContainText('Nur für Mitglieder')
+      await expect(course).toContainText('nur für Mitglieder buchbar')
+      await expect(course.getByRole('link', { name: 'Mitglieder-App' })).toBeVisible()
+      await expect(course.getByRole('button', { name: 'Anmelden' })).toHaveCount(0)
+    } finally {
+      await publicPage.close()
+    }
+
+    const rejected = await page.request.post(`/api/public/courses/${organizationId}/enrollments`, {
+      data: { courseId: created.courseId },
+    })
+    expect(rejected.status()).toBe(400)
+    expect(await rejected.text()).toContain('nur für Mitglieder')
+
+    const ada = await openMemberPortal(browser, page, 'ada@example.invalid')
+    try {
+      await ada.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await ada.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      const item = ada.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Mitgliederkurs' })
+      await item.getByRole('button', { name: 'Anmelden' }).click()
+      await ada.page.getByRole('dialog', { name: 'Mitgliederkurs' }).getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(ada.page.getByRole('status').filter({ hasText: 'Die Kursanmeldung wurde bestätigt.' })).toBeVisible()
+    } finally {
+      await ada.context.close()
+    }
+  })
+
   test('Warteliste und Platzbestätigung auf der Startseite', async ({ page, browser }) => {
     const members = new MembersListPage(page)
     await members.signIn()

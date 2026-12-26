@@ -1376,6 +1376,11 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .HasDefaultValueSql("'[]'");
 
+                b.Property<bool>("IsMembersOnly")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<bool>("IsPublished")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")

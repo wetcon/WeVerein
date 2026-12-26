@@ -41,6 +41,9 @@ public sealed class CourseRequest
     public decimal? CancellationFee { get; init; }
     public bool? RequiresParticipationProof { get; init; }
     public bool? IsPublished { get; init; }
+
+    /// <summary>Legt fest, ob der Kurs ausschließlich für Mitglieder buchbar ist.</summary>
+    public bool? IsMembersOnly { get; init; }
     public string? LeaderName { get; init; }
     public IReadOnlyList<CourseSessionRequest>? Sessions { get; init; }
     public IReadOnlyList<Guid>? LeaderAdministratorIds { get; init; }
@@ -64,6 +67,7 @@ public sealed record CourseResponse(
     decimal CancellationFee,
     bool RequiresParticipationProof,
     bool IsPublished,
+    bool IsMembersOnly,
     string? LeaderName,
     IReadOnlyList<CourseSessionResponse> Sessions,
     IReadOnlyList<Guid> LeaderAdministratorIds,
@@ -178,6 +182,7 @@ public sealed record PublicCourseResponse(
     int MaxParticipants,
     int AvailableSpots,
     bool IsRegistrationOpen,
+    bool IsMembersOnly,
     IReadOnlyList<CourseSessionResponse> Sessions,
     IReadOnlyList<CourseFormField> FormFields);
 

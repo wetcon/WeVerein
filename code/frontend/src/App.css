@@ -748,6 +748,7 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .public-course-list { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 20px; }
 .public-course { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); }
 .public-course__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.public-course__badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .public-course__head h2 { margin: 0; }
 .public-course__sessions { display: grid; gap: 6px; }
 .public-course__sessions h3 { margin: 0; color: var(--dt-muted); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }

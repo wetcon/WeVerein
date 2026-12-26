@@ -21,6 +21,9 @@ public sealed class Course
     public bool RequiresParticipationProof { get; set; } = true;
     public string FormFields { get; set; } = "[]";
     public bool IsPublished { get; set; }
+
+    /// <summary>Kennzeichnet Kurse, die ausschließlich Mitgliedern zur Buchung angeboten werden.</summary>
+    public bool IsMembersOnly { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }

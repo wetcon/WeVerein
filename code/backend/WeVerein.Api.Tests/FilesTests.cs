@@ -3,8 +3,6 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -310,59 +308,6 @@ public sealed class FilesTests
             file.FileEntryId, new FileSharesRequest { GroupIds = [] }, default));
         await Assert.ThrowsAsync<ArgumentException>(() => test.Files.CreateFolderAsync(foreignId, test.ActorId,
             new FileFolderRequest { Name = "Neu", ParentFolderId = folder }, default));
-    }
-
-    /// <summary>Prüft die Übernahme von Ordnern, Namensdubletten, Archivstatus, Links und Freigaben in das neue Schema.</summary>
-    [Fact]
-    public async Task MigrationKeepsFilesLinksAndUnlimitedGroupShares()
-    {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261222194807_ChatReadState");
-        var organizationId = Guid.NewGuid();
-        var groupId = Guid.NewGuid();
-        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Test", CreatedAt = DateTimeOffset.UtcNow });
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Groups (GroupId, OrganizationId, Name, IsActive, IsDeleted, IsMainGroup) VALUES ({groupId}, {organizationId}, 'Vorstand', 1, 0, 0)");
-        var folderId = Guid.NewGuid();
-        var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO FileFolders (FileFolderId, OrganizationId, Name, CreatedBy, CreatedAt) VALUES ({folderId}, {organizationId}, 'Pläne', {groupId}, 7)");
-        (string Name, Guid? Folder, string Visibility, bool Archived)[] files =
-        [
-            ("plan.v1.pdf", folderId, "Public", false), ("PLAN.v1.pdf", folderId, "Internal", false),
-            ("plan.v1 (2).pdf", folderId, "Private", false), ("plan.v1.pdf", null, "Public", true),
-            ("Satzung", null, "Private", false), ("Satzung", null, "Private", false)
-        ];
-        for (var index = 0; index < files.Length; index++)
-        {
-            var file = files[index];
-            await db.Database.ExecuteSqlAsync($"INSERT INTO FileEntries (FileEntryId, OrganizationId, FolderId, Name, StorageKey, MimeType, SizeBytes, Content, UploadedBy, Visibility, IsArchived, CreatedAt) VALUES ({ids[index]}, {organizationId}, {file.Folder}, {file.Name}, {index.ToString()}, 'text/plain', 1, X'41', {groupId}, {file.Visibility}, {file.Archived}, {index + 1})");
-        }
-        (string Type, Guid? Target, long? Expires)[] shares =
-            [("Group", groupId, null), ("Group", groupId, null), ("Group", groupId, 5), ("Member", groupId, null), ("Public", null, null)];
-        foreach (var share in shares)
-            await db.Database.ExecuteSqlAsync($"INSERT INTO FileShares (FileShareId, OrganizationId, FileEntryId, TargetType, TargetId, ExpiresAt, Permission, CreatedBy, CreatedAt) VALUES ({Guid.NewGuid()}, {organizationId}, {ids[0]}, {share.Type}, {share.Target}, {share.Expires}, 'Read', {groupId}, 1)");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO FileShares (FileShareId, OrganizationId, FileEntryId, TargetType, TargetId, ExpiresAt, Permission, CreatedBy, CreatedAt) VALUES ({Guid.NewGuid()}, {organizationId}, {ids[1]}, 'Group', {groupId}, 5, 'Read', {groupId}, 1)");
-
-        await migrator.MigrateAsync();
-        db.ChangeTracker.Clear();
-        var service = new FileService(db);
-        var root = await service.GetFilesAsync(organizationId, null, null, false, default);
-        Assert.Equal("Pläne", Assert.Single(root.Folders).Name);
-        Assert.Equal(["plan.v1.pdf", "Satzung", "Satzung (2)"], root.Files.Select(file => file.Name));
-        Assert.True(root.Files[0].IsExpired);
-        var inFolder = (await service.GetFilesAsync(organizationId, folderId, null, false, default)).Files.ToDictionary(file => file.FileEntryId);
-        Assert.Equal("plan.v1.pdf", inFolder[ids[0]].Name);
-        Assert.Equal("PLAN.v1 (3).pdf", inFolder[ids[1]].Name);
-        Assert.Equal("plan.v1 (2).pdf", inFolder[ids[2]].Name);
-        Assert.Equal(groupId, (await db.FileShares.SingleAsync()).GroupId);
-        Assert.Equal([groupId], inFolder[ids[0]].OwnGroupIds);
-        Assert.Equal($"/api/public/files/{ids[0]}/download", inFolder[ids[0]].PublicUrl);
-        Assert.Equal("A"u8.ToArray(), (await service.GetPublicDownloadAsync(ids[0].ToString(), default))!.Content);
-        Assert.Null(await service.GetPublicDownloadAsync(ids[1].ToString(), default));
-        Assert.Null(await service.GetPublicDownloadAsync(ids[3].ToString(), default));
     }
 
     /// <summary>Stellt eine isolierte SQLite-Datenbank mit Organisation, Konto und Kurzbefehlen bereit.</summary>

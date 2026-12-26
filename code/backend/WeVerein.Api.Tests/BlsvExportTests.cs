@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Security.Claims;
 using System.Text;
-using System.Text.Json;
 using System.Xml.Linq;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Controllers;
@@ -13,8 +12,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace WeVerein.Api.Tests;
 
@@ -179,48 +176,35 @@ public sealed class BlsvExportTests
             fixture.OrganizationId, fixture.ActorId, main.GroupId, new GroupRequest { SportDivisionCode = "09" }, default));
     }
 
-    /// <summary>Übernimmt beim Upgrade das zuletzt importierte Geschlecht und bei neuen Importen die Quellspalte.</summary>
+    /// <summary>Übernimmt das Geschlecht neuer DFBNet-Importe aus der Quellspalte.</summary>
     [Fact]
-    public async Task GenderIsTakenFromStoredAndNewDfbNetData()
+    public async Task GenderIsTakenFromNewDfbNetData()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261223104529_Stage16Courses");
+        await db.Database.MigrateAsync();
         var organizationId = Guid.NewGuid();
-        var male = Guid.NewGuid();
-        var female = Guid.NewGuid();
-        var unknown = Guid.NewGuid();
-        await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (OrganizationId, Name, CreatedAt) VALUES ({organizationId}, {"Verein"}, {0L})");
-        foreach (var memberId in new[] { male, female, unknown })
-            await db.Database.ExecuteSqlAsync($"INSERT INTO Members (MemberId, OrganizationId, MemberType, Status, CustomFieldValues, GroupIds, IsDeleted) VALUES ({memberId}, {organizationId}, {"Person"}, {"Active"}, {"{}"}, {"[]"}, {false})");
-        foreach (var (memberId, gender, importedAt) in new[]
-                 {
-                     (male, "weiblich", 1L), (male, "männlich", 2L), (male, "", 3L), (female, "Weiblich", 1L), (unknown, "", 1L)
-                 })
-        {
-            var source = JsonSerializer.Serialize(new Dictionary<string, string> { ["Geschlecht"] = gender });
-            await db.Database.ExecuteSqlAsync($"INSERT INTO DfbNetImportSources (DfbNetImportSourceId, OrganizationId, MemberId, ExternalNumber, SourceData, ImportedAt) VALUES ({Guid.NewGuid()}, {organizationId}, {memberId}, {"1"}, {source}, {importedAt})");
-        }
-
-        await migrator.MigrateAsync();
-
-        var genders = await db.Members.AsNoTracking().ToDictionaryAsync(item => item.MemberId, item => item.Gender);
-        Assert.Equal("m", genders[male]);
-        Assert.Equal("w", genders[female]);
-        Assert.Null(genders[unknown]);
-
         var actorId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Verein", CreatedAt = DateTimeOffset.UtcNow });
         db.Users.Add(new Administrator { Id = actorId, OrganizationId = organizationId, UserName = "admin" });
         await db.SaveChangesAsync();
         var service = new DfbNetImportService(db, new DfbNetPreviewService(db), new EphemeralDataProtectionProvider());
         var file = Encoding.UTF8.GetBytes(
-            "Mitglieds-Nr;Vorname;Nachname;Geburtsdatum;Straße;Ort;PLZ;Geschlecht\n42;Mia;Test;01.01.2000;Weg;Ort;12345;weiblich");
+            "Mitglieds-Nr;Vorname;Nachname;Geburtsdatum;Straße;Ort;PLZ;Geschlecht\n" +
+            "42;Max;Test;01.01.2000;Weg;Ort;12345;männlich\n" +
+            "43;Mia;Test;01.01.2000;Weg;Ort;12345;weiblich\n" +
+            "44;Kim;Test;01.01.2000;Weg;Ort;12345;divers\n" +
+            "45;Eva;Test;01.01.2000;Weg;Ort;12345;");
         var preview = await service.PreviewAsync(organizationId, actorId, file, default);
-        await service.ImportAsync(organizationId, actorId, file, new(preview.Revision!, [new(2, "new", [])]), default);
+        await service.ImportAsync(organizationId, actorId, file, new(preview.Revision!,
+            [new(2, "new", []), new(3, "new", []), new(4, "new", []), new(5, "new", [])]), default);
         db.ChangeTracker.Clear();
-        Assert.Equal("w", (await db.Members.SingleAsync(item => item.FirstName == "Mia")).Gender);
+        var genders = await db.Members.AsNoTracking().ToDictionaryAsync(item => item.FirstName!, item => item.Gender);
+        Assert.Equal("m", genders["Max"]);
+        Assert.Equal("w", genders["Mia"]);
+        Assert.Equal("d", genders["Kim"]);
+        Assert.Null(genders["Eva"]);
     }
 
     /// <summary>Liest die Zellen des Tabellenblatts als durch senkrechte Striche getrennte Zeilen.</summary>

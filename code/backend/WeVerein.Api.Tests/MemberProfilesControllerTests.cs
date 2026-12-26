@@ -16,7 +16,7 @@ public sealed class MemberProfilesControllerTests
 {
     /// <summary>Schließt einen Altnummernkonflikt nur nach expliziter Prüfung des erhaltenen Freifelds.</summary>
     [Fact]
-    public async Task OldNumberMigrationConflictRequiresExplicitConfirmation()
+    public async Task OldNumberConflictRequiresExplicitConfirmation()
     {
         var (controller, db) = CreateController();
         await using var disposableDb = db;

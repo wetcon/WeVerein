@@ -72,7 +72,7 @@ public sealed class EventInvitationTests
         var message = sender.Messages.First(item => item.Recipient == "ada@example.invalid");
         Assert.Contains("Einladung", message.Subject);
         Assert.Contains($"?mitgliederbereich=1#termin={eventId}", message.Body);
-        var attachment = Assert.Single(message.Attachments);
+        var attachment = Assert.Single(message.Attachments!);
         Assert.EndsWith(".ics", attachment.FileName);
         Assert.Equal("text/calendar", attachment.ContentType);
         var calendar = Encoding.UTF8.GetString(attachment.Content);

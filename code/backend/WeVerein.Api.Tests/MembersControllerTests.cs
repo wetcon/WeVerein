@@ -336,7 +336,7 @@ public sealed class MembersControllerTests
         {
             VisibleColumns = ["firstName"], AccessStatus = "Blocked"
         }, default)).Items.Select(item => item.MemberId));
-        Assert.Equal(new[] { noAccount.MemberId, former.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        Assert.Equal(new[] { noAccount.MemberId, former.MemberId }.OrderBy(id => id), ReadResponse(await controller.GetMembers(new MemberListQuery
         {
             VisibleColumns = ["firstName"], AccessStatus = "NoAccount"
         }, default)).Items.Select(item => item.MemberId).OrderBy(id => id));

@@ -83,7 +83,7 @@ public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationS
             await sender.SendAsync(organizationId, email, token, cancellationToken);
             await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, cancellationToken);
         }
-        catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException)
+        catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException or TimeoutException or InvalidOperationException)
         {
             await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, CancellationToken.None);
             await ClearUndeliveredInvitationAsync(organizationId, actorId, memberId, Hash(token));
@@ -135,7 +135,7 @@ public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationS
             await sender.SendAsync(organizationId, email, token, cancellationToken);
             await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, cancellationToken);
         }
-        catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException)
+        catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException or TimeoutException or InvalidOperationException)
         {
             await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, CancellationToken.None);
             throw;

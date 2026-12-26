@@ -99,5 +99,6 @@ test.describe('S2 Mitgliederaktionen auslösen', () => {
     await members.signIn('reader@example.invalid')
     await expect(page.getByRole('button', { name: 'Austritt erfassen' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Mitglieder löschen' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Einladen' })).toHaveCount(0)
   })
 })

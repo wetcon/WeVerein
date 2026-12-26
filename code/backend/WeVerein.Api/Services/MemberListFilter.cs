@@ -1,0 +1,99 @@
+using System.Globalization;
+using WeVerein.Api.Controllers;
+using WeVerein.Api.Contracts;
+using WeVerein.Api.Data;
+using WeVerein.Api.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace WeVerein.Api.Services;
+
+/// <summary>Wendet die Listen-, Such- und Auswahlregeln der Mitgliederliste einheitlich auf Anzeige, Export und Einladungen an.</summary>
+internal static class MemberListFilter
+{
+    /// <summary>Enthält die zulässigen Werte des Zugangsstatus-Filters der Mitgliederliste.</summary>
+    public static readonly HashSet<string> AllowedAccessStatuses =
+    [
+        "NoAccount", "InvitationRequired", "Invited", "Active", "Blocked", "WithoutActiveAccess"
+    ];
+
+    /// <summary>Löst die sichtbaren Spalten mit dem Standard auf die zugelassene Spaltenmenge auf.</summary>
+    public static HashSet<string> ResolveVisibleColumns(string[]? visibleColumns) =>
+        (visibleColumns ?? MembersController.DefaultVisibleColumns).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugsstatus, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
+    public static IQueryable<Member> Apply(
+        WeVereinDbContext db, Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns)
+    {
+        var members = db.Members.AsNoTracking().Where(member => member.OrganizationId == organizationId && !member.IsDeleted);
+        if (request.Status is { Length: > 0 }) members = members.Where(member => request.Status.Contains(member.Status));
+        if (request.MemberType is { Length: > 0 }) members = members.Where(member => request.MemberType.Contains(member.MemberType));
+        if (request.HasNoBankAccount is { } hasNoBankAccount)
+            members = members.Where(member => member.HasNoBankAccount == hasNoBankAccount);
+        if (request.EntryDateFrom is not null) members = members.Where(member => member.EntryDate >= request.EntryDateFrom);
+        if (request.EntryDateTo is not null) members = members.Where(member => member.EntryDate <= request.EntryDateTo);
+        if (!string.IsNullOrEmpty(request.AccessStatus)) members = ApplyAccessStatus(db, organizationId, members, request.AccessStatus);
+        var search = request.Search?.Trim();
+        if (!string.IsNullOrEmpty(search))
+        {
+            var dateSearch = DateOnly.TryParse(search, CultureInfo.GetCultureInfo("de-DE"), out var germanDate) ||
+                             DateOnly.TryParse(search, CultureInfo.InvariantCulture, out germanDate)
+                ? germanDate : (DateOnly?)null;
+            var normalizedSearch = search.ToLowerInvariant();
+            members = members.Where(member =>
+                (visibleColumns.Contains("firstName") && member.FirstName != null && member.FirstName.ToLower().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("lastName") && member.LastName != null && member.LastName.ToLower().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("companyName") && member.CompanyName != null && member.CompanyName.ToLower().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("primaryEmail") && member.PrimaryEmail != null && member.PrimaryEmail.ToLower().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("status") && member.Status.ToLower().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("memberNumber") && member.MemberNumber != null && member.MemberNumber.Value.ToString().Contains(normalizedSearch)) ||
+                (visibleColumns.Contains("entryDate") && dateSearch != null && member.EntryDate == dateSearch) ||
+                (visibleColumns.Contains("exitDate") && dateSearch != null && member.ExitDate == dateSearch));
+        }
+        return members;
+    }
+
+    /// <summary>Filtert Mitglieder nach dem aus dem verknüpften Mitgliederkonto abgeleiteten Zugangsstatus.</summary>
+    private static IQueryable<Member> ApplyAccessStatus(
+        WeVereinDbContext db, Guid organizationId, IQueryable<Member> members, string accessStatus) => accessStatus switch
+        {
+            "NoAccount" => members.Where(member => !db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId)),
+            "InvitationRequired" => members.Where(member => db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId &&
+                !account.IsBlocked && account.VerifiedAt == null && account.InvitationHash == null)),
+            "Invited" => members.Where(member => db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId &&
+                !account.IsBlocked && account.VerifiedAt == null && account.InvitationHash != null)),
+            "Active" => members.Where(member => db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId &&
+                !account.IsBlocked && account.VerifiedAt != null)),
+            "Blocked" => members.Where(member => db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId && account.IsBlocked)),
+            "WithoutActiveAccess" => members.Where(member => !db.MemberAccounts.Any(account =>
+                account.OrganizationId == organizationId && account.MemberId == member.MemberId &&
+                (account.IsBlocked || account.VerifiedAt != null))),
+            _ => throw new ArgumentException("Der Zugangsstatus ist ungültig.")
+        };
+
+    /// <summary>Löst eine Auswahl über Einzelkennungen oder alle gefilterten Mitglieder mit Ausschlüssen in Mitglieder auf.</summary>
+    public static async Task<List<Member>> SelectAsync(
+        WeVereinDbContext db, Guid organizationId, MemberListQuery filter, IReadOnlyList<Guid>? memberIds,
+        bool selectAll, IReadOnlyList<Guid>? excludedMemberIds, CancellationToken cancellationToken)
+    {
+        var members = Apply(db, organizationId, filter, ResolveVisibleColumns(filter.VisibleColumns));
+        if (selectAll)
+        {
+            if (excludedMemberIds is { Count: > 0 })
+            {
+                var excluded = excludedMemberIds.ToArray();
+                members = members.Where(item => !excluded.Contains(item.MemberId));
+            }
+        }
+        else
+        {
+            var ids = memberIds!.ToArray();
+            members = members.Where(item => ids.Contains(item.MemberId));
+        }
+        return await members.OrderBy(item => item.MemberId).ToListAsync(cancellationToken);
+    }
+}

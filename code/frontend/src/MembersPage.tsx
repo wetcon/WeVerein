@@ -12,6 +12,7 @@ import DfbNetPreview from './DfbNetPreview'
 import DfbNetPaymentDetails from './DfbNetPaymentDetails'
 import EmailLogsPanel from './EmailLogsPanel'
 import { MemberAccessManagement, MemberAccessOverview } from './MemberAccess'
+import { MemberInvitationDialogPanel, MemberInvitationRuns, type MemberInvitationSelection } from './MemberInvitations'
 import AdmissionRequestsPanel from './AdmissionRequestsPanel'
 
 type Member = {
@@ -337,6 +338,7 @@ function MembersPage({
   const [appliedSearch, setAppliedSearch] = useState('')
   const [statuses, setStatuses] = useState<string[]>([])
   const [memberTypes, setMemberTypes] = useState<string[]>([])
+  const [accessStatus, setAccessStatus] = useState('')
   const [noBankAccountFilter, setNoBankAccountFilter] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [allSelected, setAllSelected] = useState(false)
@@ -347,7 +349,9 @@ function MembersPage({
   const [exportConfirmed, setExportConfirmed] = useState(false)
   const [exportError, setExportError] = useState('')
   const [exporting, setExporting] = useState(false)
-  const [dialog, setDialog] = useState<'create' | 'bulkExit' | 'bulkDelete' | 'delete' | 'export' | null>(null)
+  const [dialog, setDialog] = useState<'create' | 'bulkExit' | 'bulkDelete' | 'delete' | 'export' | 'invite' | null>(null)
+  const [inviteSelection, setInviteSelection] = useState<MemberInvitationSelection | null>(null)
+  const [inviteBatchId, setInviteBatchId] = useState<string | null>(null)
   const [profile, setProfile] = useState<MemberProfile | null>(null)
   const [editing, setEditing] = useState(false)
   const [profileTab, setProfileTab] = useState<ProfileTab>('master')
@@ -430,6 +434,7 @@ function MembersPage({
     ...(canReadFinance ? [] : ['Finanzen (finance.read)']),
     ...(canReadAdministrationData ? [] : ['Administration (administration.read)']),
   ]
+  const canInvite = permissions.includes('members.write') && permissions.includes('administration.write')
   const selectedCount = allSelected ? Math.max(0, totalCount - excludedIds.length) : selectedIds.length
   const isMemberSelected = (memberId: string) => allSelected ? !excludedIds.includes(memberId) : selectedIds.includes(memberId)
   const allVisibleSelected = members.length > 0 && members.every((member) => isMemberSelected(member.memberId))
@@ -472,6 +477,7 @@ function MembersPage({
         addQueryValues(query, 'VisibleColumns', currentPreference.visibleColumns)
         addQueryValues(query, 'Status', section === 'exits' ? ['Former'] : statuses)
         addQueryValues(query, 'MemberType', memberTypes)
+        if (accessStatus) query.set('AccessStatus', accessStatus)
         if (noBankAccountFilter) query.set('HasNoBankAccount', 'true')
         if (appliedSearch.trim()) query.set('Search', appliedSearch.trim())
         const result = await requestJson<MemberResponse>(`/api/members?${query.toString()}`)
@@ -488,7 +494,7 @@ function MembersPage({
     }
     void loadMembers()
     return () => { active = false }
-  }, [appliedSearch, canRead, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
+  }, [accessStatus, appliedSearch, canRead, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
 
   useEffect(() => {
     if (!dialog) return
@@ -520,6 +526,18 @@ function MembersPage({
     return () => { active = false }
   }, [initialMemberId, profileTab, canWrite])
 
+  /** Erzeugt das aktuelle Filterobjekt für Export und Massen-Einladungen. */
+  function currentMemberFilter() {
+    return {
+      visibleColumns: preference?.visibleColumns ?? defaultPreference.visibleColumns,
+      status: section === 'exits' ? ['Former'] : statuses,
+      memberType: memberTypes,
+      ...(accessStatus ? { accessStatus } : {}),
+      ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
+      search: appliedSearch.trim(),
+    }
+  }
+
   /** Öffnet den Exportdialog standardmäßig mit dem vollständigen XML-Export. */
   function openExport() {
     setExportFormat('xml')
@@ -527,6 +545,29 @@ function MembersPage({
     setExportError('')
     setExporting(false)
     setDialog('export')
+  }
+
+  /** Öffnet die Vorschau der Massen-Einladung für die aktuelle Mitgliederauswahl. */
+  function openInviteDialog() {
+    setInviteSelection({
+      filter: currentMemberFilter(),
+      selectAll: allSelected,
+      memberIds: allSelected ? null : [...selectedIds],
+      excludedMemberIds: allSelected ? [...excludedIds] : null,
+    })
+    setInviteBatchId(null)
+    setError('')
+    setNotice('')
+    setDialog('invite')
+  }
+
+  /** Öffnet die Ergebnisansicht eines bestehenden Einladungslaufs. */
+  function openInvitationBatch(batchId: string) {
+    setInviteSelection(null)
+    setInviteBatchId(batchId)
+    setError('')
+    setNotice('')
+    setDialog('invite')
   }
 
   /** Exportiert ausgewählte Mitglieder mit aktuellen Filtern als CSV oder vollständiges XML. */
@@ -539,6 +580,7 @@ function MembersPage({
         visibleColumns: preference.visibleColumns,
         status: section === 'exits' ? ['Former'] : statuses,
         memberType: memberTypes,
+        ...(accessStatus ? { accessStatus } : {}),
         ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
         search: appliedSearch.trim(),
       }
@@ -1436,7 +1478,7 @@ function MembersPage({
               <button className="visually-hidden" type="submit">Suchen</button>
             </form>
             <details name="member-popovers" className="member-popover member-filter-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
+              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
               <div className="member-popover__panel">
                 <fieldset className="member-filter-group">
                   <legend>Status</legend>
@@ -1461,6 +1503,22 @@ function MembersPage({
                   <label className="dt-check">
                     <input type="checkbox" checked={noBankAccountFilter} onChange={() => { setPage(1); clearSelection(); setNoBankAccountFilter((current) => !current) }} />
                     Keine Bankverbindung
+                  </label>
+                </fieldset>
+                <fieldset className="member-filter-group">
+                  <legend>Zugang</legend>
+                  <label className="dt-field">
+                    <span className="visually-hidden">Zugang</span>
+                    <select className="dt-select" aria-label="Zugang" value={accessStatus}
+                      onChange={(event) => { setPage(1); clearSelection(); setAccessStatus(event.target.value) }}>
+                      <option value="">Alle</option>
+                      <option value="WithoutActiveAccess">Ohne aktiven Zugang</option>
+                      <option value="NoAccount">Kein Zugang</option>
+                      <option value="InvitationRequired">Einladung erforderlich</option>
+                      <option value="Invited">Eingeladen</option>
+                      <option value="Active">Aktiv</option>
+                      <option value="Blocked">Gesperrt</option>
+                    </select>
                   </label>
                 </fieldset>
               </div>
@@ -1488,12 +1546,14 @@ function MembersPage({
             <span>{selectedCount} Mitglieder ausgewählt</span>
             <button className="dt-btn dt-btn--secondary" type="button" onClick={() => clearSelection()}>Auswahl aufheben</button>
             {preference && <button className="dt-btn dt-btn--secondary" type="button" onClick={openExport}>Exportieren</button>}
+            {section === 'members' && canInvite && <button className="dt-btn dt-btn--secondary" type="button" onClick={openInviteDialog}>Einladen</button>}
             {canWrite && <button className="dt-btn dt-btn--secondary" type="button" disabled={allSelected} onClick={() => { setExitDate(today()); setDialog('bulkExit') }}>Austritt erfassen</button>}
             {canDeleteMember && <button className="dt-btn dt-btn--danger" type="button" disabled={allSelected || selectedIds.length > 100} onClick={() => { setError(''); setNotice(''); setDialog('bulkDelete') }}>Mitglieder löschen</button>}
           </div>}
-          {allSelected && <p className="dt-muted">Alle {totalCount} gefilterten Mitglieder sind für den Export ausgewählt. Für Sammelaktionen heben Sie die Auswahl auf und wählen höchstens 100 Mitglieder einzeln aus.</p>}
+          {allSelected && <p className="dt-muted">Alle {totalCount} gefilterten Mitglieder sind ausgewählt. „Einladen“ nutzt die gesamte Auswahl; für Austritt und Löschen heben Sie die Auswahl auf und wählen höchstens 100 Mitglieder einzeln aus.</p>}
           {!allSelected && selectedIds.length > 100 && <p className="dt-error" role="alert">Für gemeinsames Löschen können höchstens 100 Mitglieder ausgewählt werden.</p>}
           <MemberAccessOverview onOpenMember={(memberId) => openProfile(memberId)} />
+          {section === 'members' && canInvite && <MemberInvitationRuns onOpenBatch={openInvitationBatch} />}
           <section className="dt-tablecard" aria-label="Mitgliederliste">
             <div className="dt-table-scroll">
               <table className="dt-table">
@@ -1601,19 +1661,23 @@ function MembersPage({
           <section className={`dt-modal${dialog === 'create' ? ' dt-modal--member' : ''}`} role="dialog" aria-modal="true" aria-labelledby="member-dialog-title">
             <header className="dt-modal__head">
               <div>
-                <p className="dt-kicker">{dialog === 'bulkExit' || dialog === 'bulkDelete' ? 'Sammelaktion' : 'Mitgliederverwaltung'}</p>
+                <p className="dt-kicker">{dialog === 'bulkExit' || dialog === 'bulkDelete' || dialog === 'invite' ? 'Sammelaktion' : 'Mitgliederverwaltung'}</p>
                 <h2 id="member-dialog-title">
                   {dialog === 'delete' ? 'Mitglied löschen'
                     : dialog === 'bulkExit' ? 'Austritte bestätigen'
                       : dialog === 'bulkDelete' ? 'Mitglieder endgültig löschen'
                         : dialog === 'export' ? 'Mitglieder exportieren'
-                          : 'Mitglied anlegen'}
+                          : dialog === 'invite' ? 'Mitglieder einladen'
+                            : 'Mitglied anlegen'}
                   <span className="dt-dot">.</span>
                 </h2>
               </div>
               <button className="dt-modal__close" type="button" aria-label="Dialog schließen" onClick={() => { setDialog(null); setEditing(false) }}>Schließen</button>
             </header>
-            {dialog === 'export' ? (
+            {dialog === 'invite' ? (
+              <MemberInvitationDialogPanel selection={inviteSelection} batchId={inviteBatchId}
+                onClose={() => setDialog(null)} onChanged={() => setRefreshVersion((version) => version + 1)} />
+            ) : dialog === 'export' ? (
               <div className="dt-modal__body">
                 <p className="dt-muted">Der Export berücksichtigt die aktuelle Auswahl und Filter. Standardmäßig werden alle Informationen zu den ausgewählten Mitgliedern als vollständiges XML exportiert. Alternativ ist ein CSV-Export mit ausgewählten Feldern möglich.</p>
                 <fieldset className="member-export-fields">

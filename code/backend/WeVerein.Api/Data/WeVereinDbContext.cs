@@ -20,6 +20,8 @@ public sealed class WeVereinDbContext(
     public DbSet<AutomatedEmailDispatch> AutomatedEmailDispatches => Set<AutomatedEmailDispatch>();
     public DbSet<Member> Members => Set<Member>();
     public DbSet<MemberAccount> MemberAccounts => Set<MemberAccount>();
+    public DbSet<MemberInvitationBatch> MemberInvitationBatches => Set<MemberInvitationBatch>();
+    public DbSet<MemberInvitationBatchItem> MemberInvitationBatchItems => Set<MemberInvitationBatchItem>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<FeePlan> FeePlans => Set<FeePlan>();
     public DbSet<ContributionGroup> ContributionGroups => Set<ContributionGroup>();
@@ -284,6 +286,32 @@ public sealed class WeVereinDbContext(
                 .HasForeignKey(item => new { item.OrganizationId, item.MemberId })
                 .HasPrincipalKey(item => new { item.OrganizationId, item.MemberId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<MemberInvitationBatch>(entity =>
+        {
+            entity.HasKey(item => item.MemberInvitationBatchId);
+            entity.Property(item => item.Status).HasMaxLength(40).IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<MemberInvitationBatch>().WithMany()
+                .HasForeignKey(item => item.RetryOfMemberInvitationBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.OrganizationId, item.Status, item.CreatedAt });
+        });
+
+        builder.Entity<MemberInvitationBatchItem>(entity =>
+        {
+            entity.HasKey(item => item.MemberInvitationBatchItemId);
+            entity.Property(item => item.Email).HasMaxLength(320);
+            entity.Property(item => item.Status).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Reason).HasMaxLength(60);
+            entity.Property(item => item.ErrorMessage).HasMaxLength(1000);
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<MemberInvitationBatch>().WithMany()
+                .HasForeignKey(item => item.MemberInvitationBatchId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(item => new { item.MemberInvitationBatchId, item.Status });
+            entity.HasIndex(item => new { item.OrganizationId, item.MemberId });
         });
 
         builder.Entity<Membership>(entity =>

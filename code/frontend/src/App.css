@@ -797,3 +797,10 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .statistics-grid { grid-template-columns: minmax(0, 1fr); }
   .statistics-tier-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+/* Massen-Einladungen zum Mitgliederzugang */
+.member-invitation-list { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 6px; max-height: 280px; overflow-y: auto; }
+.member-invitation-list li { padding: 8px 10px; border: 1px solid var(--dt-line); border-radius: 6px; font-size: 13px; }
+.member-invitation-warning { margin: 16px 0 0; padding: 10px 12px; background: var(--dt-orange-soft); color: var(--dt-orange-ink); border-radius: 6px; font-size: 13px; }
+.member-invitation-confirm { display: grid; gap: 8px; margin-top: 12px; }
+.member-invitation-confirm .dt-modal__foot { margin: 0; padding: 12px 0 0; background: transparent; }

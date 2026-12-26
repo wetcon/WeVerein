@@ -62,6 +62,11 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             ModelState.AddModelError(nameof(request.SortField), "SortField must name a visible, supported column.");
         }
 
+        if (!string.IsNullOrEmpty(request.AccessStatus) && !MemberListFilter.AllowedAccessStatuses.Contains(request.AccessStatus))
+        {
+            ModelState.AddModelError(nameof(request.AccessStatus), "AccessStatus must name a supported access status.");
+        }
+
         if (request.SortDirection is not null &&
             request.SortDirection is not ("asc" or "desc"))
         {
@@ -133,7 +138,9 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             request.Fields.Any(field => !AllowedExportFields.Contains(field)) ||
             request.Fields.Distinct(StringComparer.Ordinal).Count() != request.Fields.Count ||
             request.Filter.VisibleColumns is { Length: 0 } ||
-            request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true)
+            request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true ||
+            (!string.IsNullOrEmpty(request.Filter.AccessStatus) &&
+                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)))
         {
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder und freigegebene Felder aus.");
             return ValidationProblem(ModelState);
@@ -193,7 +200,9 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
         if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
         if (request.Filter is null || !HasValidSelection(request.SelectAll, request.MemberIds, request.ExcludedMemberIds) ||
             request.Filter.VisibleColumns is { Length: 0 } ||
-            request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true)
+            request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true ||
+            (!string.IsNullOrEmpty(request.Filter.AccessStatus) &&
+                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)))
         {
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder aus.");
             return ValidationProblem(ModelState);
@@ -248,7 +257,7 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
         IReadOnlyList<Guid>? excludedMemberIds,
         CancellationToken cancellationToken)
     {
-        var members = FilterMembers(organizationId, filter, visibleColumns);
+        var members = MemberListFilter.Apply(dbContext, organizationId, filter, visibleColumns);
         if (selectAll)
         {
             if (excludedMemberIds is { Count: > 0 })
@@ -266,34 +275,8 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
     }
 
     /// <summary>Wendet dieselben Organisations-, Listen- und Suchfilter auf Anzeige und Export an.</summary>
-    private IQueryable<Member> FilterMembers(Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns)
-    {
-        var members = dbContext.Members.AsNoTracking().Where(member => member.OrganizationId == organizationId && !member.IsDeleted);
-        if (request.Status is { Length: > 0 }) members = members.Where(member => request.Status.Contains(member.Status));
-        if (request.MemberType is { Length: > 0 }) members = members.Where(member => request.MemberType.Contains(member.MemberType));
-        if (request.HasNoBankAccount is { } hasNoBankAccount)
-            members = members.Where(member => member.HasNoBankAccount == hasNoBankAccount);
-        if (request.EntryDateFrom is not null) members = members.Where(member => member.EntryDate >= request.EntryDateFrom);
-        if (request.EntryDateTo is not null) members = members.Where(member => member.EntryDate <= request.EntryDateTo);
-        var search = request.Search?.Trim();
-        if (!string.IsNullOrEmpty(search))
-        {
-            var dateSearch = DateOnly.TryParse(search, CultureInfo.GetCultureInfo("de-DE"), out var germanDate) ||
-                             DateOnly.TryParse(search, CultureInfo.InvariantCulture, out germanDate)
-                ? germanDate : (DateOnly?)null;
-            var normalizedSearch = search.ToLowerInvariant();
-            members = members.Where(member =>
-                (visibleColumns.Contains("firstName") && member.FirstName != null && member.FirstName.ToLower().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("lastName") && member.LastName != null && member.LastName.ToLower().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("companyName") && member.CompanyName != null && member.CompanyName.ToLower().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("primaryEmail") && member.PrimaryEmail != null && member.PrimaryEmail.ToLower().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("status") && member.Status.ToLower().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("memberNumber") && member.MemberNumber != null && member.MemberNumber.Value.ToString().Contains(normalizedSearch)) ||
-                (visibleColumns.Contains("entryDate") && dateSearch != null && member.EntryDate == dateSearch) ||
-                (visibleColumns.Contains("exitDate") && dateSearch != null && member.ExitDate == dateSearch));
-        }
-        return members;
-    }
+    private IQueryable<Member> FilterMembers(Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns) =>
+        MemberListFilter.Apply(dbContext, organizationId, request, visibleColumns);
 
     /// <summary>Liefert ausschließlich ein für den Mitgliederexport zugelassenes Profilfeld.</summary>
     private static string? ExportValue(Member member, string field) => field switch

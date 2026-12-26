@@ -988,6 +988,161 @@ public sealed partial class AdministrationService(
             .ToArray();
     }
 
+    /// <summary>Leitet die Familiengruppen eines Familienbeitrags zum Stichtag ohne Datenänderung ab.</summary>
+    public async Task<FamilyGroupEvaluationResponse?> ListFamilyGroupsAsync(
+        Guid organizationId, Guid contributionGroupId, CancellationToken cancellationToken)
+    {
+        var contributionGroup = await db.ContributionGroups.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.ContributionGroupId == contributionGroupId, cancellationToken);
+        if (contributionGroup is null) return null;
+        if (!contributionGroup.IsFamilyContribution)
+            throw new ArgumentException("Die Auswertung ist nur für Familienbeiträge verfügbar.");
+        var today = await GetLocalTodayAsync(organizationId, cancellationToken);
+        var contributionGroups = await db.ContributionGroups.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId)
+            .ToListAsync(cancellationToken);
+        var groupsById = contributionGroups.ToDictionary(item => item.ContributionGroupId);
+        var validAssignments = await db.ContributionGroupAssignments.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId &&
+                           item.ValidFrom <= today && (item.ValidUntil == null || item.ValidUntil >= today))
+            .ToListAsync(cancellationToken);
+        var assignmentsByMember = validAssignments.GroupBy(item => item.MemberId)
+            .ToDictionary(grouping => grouping.Key, grouping => grouping.ToList());
+        bool IsFamilyAssignment(ContributionGroupAssignment assignment) =>
+            groupsById.TryGetValue(assignment.ContributionGroupId, out var item) && item.IsFamilyContribution;
+        bool IsPositiveFamilyAssignment(ContributionGroupAssignment assignment) =>
+            IsFamilyAssignment(assignment) && groupsById[assignment.ContributionGroupId].AnnualAmount is > 0;
+        var familyMemberIds = validAssignments.Where(IsFamilyAssignment)
+            .Select(item => item.MemberId).Distinct().ToHashSet();
+        var selectedMemberIds = validAssignments
+            .Where(item => item.ContributionGroupId == contributionGroupId)
+            .Select(item => item.MemberId).ToHashSet();
+        var payerAssignmentsByMember = (await db.ContributionPayerAssignments.AsNoTracking()
+                .Where(item => item.OrganizationId == organizationId)
+                .ToListAsync(cancellationToken))
+            .GroupBy(item => item.MemberId)
+            .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
+        var rootCache = new Dictionary<Guid, Guid>();
+        Guid ResolveRoot(Guid memberId)
+        {
+            if (rootCache.TryGetValue(memberId, out var cached)) return cached;
+            var visited = new HashSet<Guid>();
+            var current = memberId;
+            while (visited.Add(current) &&
+                   payerAssignmentsByMember.TryGetValue(current, out var assignment) &&
+                   assignment.PayerMemberId is { } payerMemberId &&
+                   payerMemberId != current)
+            {
+                current = payerMemberId;
+            }
+            rootCache[memberId] = current;
+            return current;
+        }
+        var familyMembersByRoot = new Dictionary<Guid, List<Guid>>();
+        foreach (var memberId in familyMemberIds)
+        {
+            var rootId = ResolveRoot(memberId);
+            if (!familyMembersByRoot.TryGetValue(rootId, out var memberIds))
+            {
+                memberIds = [];
+                familyMembersByRoot[rootId] = memberIds;
+            }
+            if (!memberIds.Contains(memberId)) memberIds.Add(memberId);
+        }
+        var candidateIds = new HashSet<Guid>(familyMemberIds);
+        foreach (var rootId in familyMembersByRoot.Keys) candidateIds.Add(rootId);
+        foreach (var memberId in selectedMemberIds) candidateIds.Add(memberId);
+        var members = await db.Members.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId &&
+                           candidateIds.Contains(item.MemberId) && !item.IsDeleted)
+            .Select(item => new
+            {
+                item.MemberId, item.MemberType, item.FirstName, item.LastName,
+                item.CompanyName, item.MemberNumber, item.BirthDate
+            })
+            .ToListAsync(cancellationToken);
+        var membersById = members.ToDictionary(item => item.MemberId);
+
+        var responseGroups = new List<FamilyGroupResponse>();
+        foreach (var (rootId, memberIds) in familyMembersByRoot)
+        {
+            var activeMemberIds = memberIds.Where(membersById.ContainsKey).Distinct().ToList();
+            if (activeMemberIds.Count == 0) continue;
+            if (!activeMemberIds.Any(selectedMemberIds.Contains)) continue;
+            var rootMember = membersById.TryGetValue(rootId, out var root) ? root : membersById[activeMemberIds[0]];
+            var communityMembers = new List<FamilyGroupMemberResponse>();
+            var adultCount = 0;
+            var personsUpTo18Count = 0;
+            var membersWithPositiveFamilyContribution = 0;
+            foreach (var memberId in activeMemberIds)
+            {
+                var member = membersById[memberId];
+                var assignments = assignmentsByMember.TryGetValue(memberId, out var currentAssignments)
+                    ? currentAssignments : [];
+                var labels = assignments
+                    .Where(item => groupsById.ContainsKey(item.ContributionGroupId))
+                    .Select(item => groupsById[item.ContributionGroupId].Name)
+                    .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                    .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray();
+                var hasSelectedContribution = assignments.Any(item =>
+                    item.ContributionGroupId == contributionGroupId);
+                if (assignments.Any(IsPositiveFamilyAssignment)) membersWithPositiveFamilyContribution++;
+                var age = AgeAt(member.BirthDate, today);
+                if (age is { } completedAge && completedAge <= 18) personsUpTo18Count++;
+                else adultCount++;
+                communityMembers.Add(new FamilyGroupMemberResponse(
+                    memberId, DisplayName(member.MemberType, member.FirstName, member.LastName, member.CompanyName),
+                    member.MemberNumber, memberId == rootId ? "Payer" : "Paid", hasSelectedContribution, labels, age));
+            }
+            var violations = new List<FamilyGroupViolationResponse>();
+            if (contributionGroup.MaxAdults is { } maxAdults && adultCount > maxAdults)
+                violations.Add(new FamilyGroupViolationResponse("MaxAdults", adultCount, maxAdults));
+            if (contributionGroup.MaxPersonsUpTo18 is { } maxPersons && personsUpTo18Count > maxPersons)
+                violations.Add(new FamilyGroupViolationResponse("MaxPersonsUpTo18", personsUpTo18Count, maxPersons));
+            if (membersWithPositiveFamilyContribution != 1)
+                violations.Add(new FamilyGroupViolationResponse("ContributionComposition", membersWithPositiveFamilyContribution, 1));
+            if (activeMemberIds.Count == 1 && membersWithPositiveFamilyContribution == 1)
+                violations.Add(new FamilyGroupViolationResponse("MissingFamilyMember", activeMemberIds.Count, null));
+            responseGroups.Add(new FamilyGroupResponse(
+                rootId, DisplayName(rootMember.MemberType, rootMember.FirstName, rootMember.LastName, rootMember.CompanyName),
+                rootMember.MemberNumber, adultCount, personsUpTo18Count, violations,
+                communityMembers
+                    .OrderBy(item => item.MemberId == rootId ? 0 : 1)
+                    .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(item => item.MemberNumber)
+                    .ThenBy(item => item.MemberId)
+                    .ToArray()));
+        }
+        return new FamilyGroupEvaluationResponse(
+            contributionGroup.ContributionGroupId, contributionGroup.Name, contributionGroup.AnnualAmount,
+            contributionGroup.Currency, contributionGroup.IsFamilyContribution,
+            contributionGroup.MaxAdults, contributionGroup.MaxPersonsUpTo18, today,
+            responseGroups
+                .OrderBy(item => item.PayerName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(item => item.PayerMemberNumber)
+                .ThenBy(item => item.PayerMemberId)
+                .ToArray());
+    }
+
+    /// <summary>Ermittelt den lesbaren Namen eines Mitglieds oder einen Ersatztext.</summary>
+    private static string DisplayName(string memberType, string? firstName, string? lastName, string? companyName)
+    {
+        var name = memberType == "Company"
+            ? companyName
+            : string.Join(" ", new[] { firstName, lastName }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        return string.IsNullOrWhiteSpace(name) ? "Unbekanntes Mitglied" : name;
+    }
+
+    /// <summary>Ermittelt das am Stichtag vollendete Alter oder null, wenn kein Geburtsdatum hinterlegt ist.</summary>
+    private static int? AgeAt(DateOnly? birthDate, DateOnly cutoffDate)
+    {
+        if (birthDate is not { } birth) return null;
+        var age = cutoffDate.Year - birth.Year;
+        if (cutoffDate.Month < birth.Month || (cutoffDate.Month == birth.Month && cutoffDate.Day < birth.Day)) age--;
+        return age;
+    }
+
     /// <summary>Entfernt ausschließlich eine Mitgliedszuordnung aus einer Gruppe.</summary>
     public async Task<bool> RemoveMemberGroupAssignmentAsync(
         Guid organizationId, Guid actorId, Guid groupId, Guid assignmentId, CancellationToken cancellationToken)

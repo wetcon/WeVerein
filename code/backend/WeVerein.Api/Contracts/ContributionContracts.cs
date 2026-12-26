@@ -15,9 +15,12 @@ public sealed record ContributionGroupRequest(
     bool IsActive,
     IReadOnlyList<ContributionAgeTierRequest>? AgeTiers = null,
     string? Scope = null,
-    bool? IsMandatory = null);
+    bool? IsMandatory = null,
+    bool? IsFamilyContribution = null,
+    int? MaxAdults = null,
+    int? MaxPersonsUpTo18 = null);
 
-/// <summary>Gibt eine gespeicherte Beitragsgruppe einschließlich Geltungsbereich, Gruppenzuordnung und Zuordnungsart zurück.</summary>
+/// <summary>Gibt eine gespeicherte Beitragsgruppe einschließlich Geltungsbereich, Gruppenzuordnung, Zuordnungsart, Familienbeitrag und Personengrenzen zurück.</summary>
 public sealed record ContributionGroupResponse(
     Guid ContributionGroupId,
     string Name,
@@ -29,7 +32,45 @@ public sealed record ContributionGroupResponse(
     string Scope = "Main",
     Guid? GroupId = null,
     string? GroupName = null,
-    bool IsMandatory = false);
+    bool IsMandatory = false,
+    bool IsFamilyContribution = false,
+    int? MaxAdults = null,
+    int? MaxPersonsUpTo18 = null);
+
+/// <summary>Beschreibt einen Verstoß einer Familiengruppe gegen eine Personen- oder Beitragsregel.</summary>
+public sealed record FamilyGroupViolationResponse(string Type, int ActualCount, int? MaxAllowed);
+
+/// <summary>Beschreibt ein Mitglied einer Familiengruppe mit Alter, Rolle und gültigen Beitragsbezeichnungen.</summary>
+public sealed record FamilyGroupMemberResponse(
+    Guid MemberId,
+    string Name,
+    long? MemberNumber,
+    string Role,
+    bool HasSelectedContribution,
+    IReadOnlyList<string> ContributionGroupNames,
+    int? Age);
+
+/// <summary>Beschreibt eine aus einer Zahlergemeinschaft abgeleitete Familiengruppe.</summary>
+public sealed record FamilyGroupResponse(
+    Guid PayerMemberId,
+    string PayerName,
+    long? PayerMemberNumber,
+    int AdultCount,
+    int PersonsUpTo18Count,
+    IReadOnlyList<FamilyGroupViolationResponse> Violations,
+    IReadOnlyList<FamilyGroupMemberResponse> Members);
+
+/// <summary>Enthält die Auswertung der Familiengruppen eines Familienbeitrags am Stichtag.</summary>
+public sealed record FamilyGroupEvaluationResponse(
+    Guid ContributionGroupId,
+    string ContributionGroupName,
+    decimal? AnnualAmount,
+    string Currency,
+    bool IsFamilyContribution,
+    int? MaxAdults,
+    int? MaxPersonsUpTo18,
+    DateOnly CutoffDate,
+    IReadOnlyList<FamilyGroupResponse> FamilyGroups);
 
 /// <summary>Fordert die zusätzliche Zuordnung einer aktiven Beitragsgruppe, bei Gruppenbeiträgen mit Gruppe oder Abteilung, an.</summary>
 public sealed record AssignContributionGroupRequest(Guid ContributionGroupId, Guid? GroupId = null);

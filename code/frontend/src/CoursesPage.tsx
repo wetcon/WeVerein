@@ -13,7 +13,7 @@ type Course = {
   courseId: string; title: string; description: string | null; category: string | null
   locationId: string | null; locationName: string | null; memberPrice: number; externalPrice: number
   currency: string; minParticipants: number; maxParticipants: number; registrationDeadline: string
-  cancellationFee: number; requiresParticipationProof: boolean; isPublished: boolean
+  cancellationFee: number; requiresParticipationProof: boolean; isPublished: boolean; isMembersOnly: boolean
   leaderName: string | null
   sessions: Session[]; leaderAdministratorIds: string[]; leaderNames: string[]; formFields: FormField[]
   confirmedCount: number; waitlistCount: number; createdAt: string; updatedAt: string
@@ -56,6 +56,7 @@ type CourseDraft = {
   courseId?: string; title: string; description: string; category: string; locationName: string
   memberPrice: string; externalPrice: string; currency: string; minParticipants: string; maxParticipants: string
   registrationDeadline: string; cancellationFee: string; requiresParticipationProof: boolean; isPublished: boolean
+  isMembersOnly: boolean
   leaderName: string
   repeatCount: string; repeatInterval: RepeatInterval
   sessions: SessionDraft[]
@@ -199,7 +200,7 @@ function emptyDraft(): CourseDraft {
   return {
     title: '', description: '', category: '', locationName: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',
-    requiresParticipationProof: true, isPublished: false, leaderName: '',
+    requiresParticipationProof: true, isPublished: false, isMembersOnly: false, leaderName: '',
     repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: [{ title: '', startsAt: start, endsAt: end }], leaderIds: [], formFields: [],
   }
@@ -214,6 +215,7 @@ function draftFromCourse(course: Course): CourseDraft {
     minParticipants: String(course.minParticipants), maxParticipants: String(course.maxParticipants),
     registrationDeadline: toLocalInput(course.registrationDeadline), cancellationFee: String(course.cancellationFee),
     requiresParticipationProof: course.requiresParticipationProof, isPublished: course.isPublished,
+    isMembersOnly: course.isMembersOnly,
     leaderName: course.leaderName ?? '',
     repeatCount: '0', repeatInterval: 'wöchentlich',
     sessions: course.sessions.map((session) => ({
@@ -320,7 +322,7 @@ export default function CoursesPage({
       minParticipants: Number(value.minParticipants), maxParticipants: Number(value.maxParticipants),
       registrationDeadline: new Date(value.registrationDeadline).toISOString(),
       cancellationFee: Number(value.cancellationFee), requiresParticipationProof: value.requiresParticipationProof,
-      isPublished: value.isPublished, leaderName: value.leaderName.trim(),
+      isPublished: value.isPublished, isMembersOnly: value.isMembersOnly, leaderName: value.leaderName.trim(),
       sessions: value.sessions.map((session) => ({
         courseSessionId: session.courseSessionId ?? null, title: session.title || null,
         startsAt: new Date(session.startsAt).toISOString(), endsAt: new Date(session.endsAt).toISOString(),
@@ -588,6 +590,7 @@ export default function CoursesPage({
               </div>
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" rows={3} maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <label className="dt-check"><input type="checkbox" checked={draft.requiresParticipationProof} onChange={(event) => setDraft({ ...draft, requiresParticipationProof: event.target.checked })} />Teilnahmenachweis erforderlich (Name nach Kursende aufbewahren)</label>
+              <label className="dt-check"><input type="checkbox" checked={draft.isMembersOnly} onChange={(event) => setDraft({ ...draft, isMembersOnly: event.target.checked })} />Nur für Mitglieder buchbar</label>
               <label className="dt-check"><input type="checkbox" checked={draft.isPublished} onChange={(event) => setDraft({ ...draft, isPublished: event.target.checked })} />Kurs veröffentlichen</label>
               <div className="event-form-grid">
                 <div className={`dt-field${repeatCountValid ? '' : ' is-error'}`}>
@@ -662,7 +665,7 @@ export default function CoursesPage({
                 <td>{money(course.memberPrice, course.currency)}</td>
                 <td>{money(course.externalPrice, course.currency)}</td>
                 <td>{course.confirmedCount} / {course.maxParticipants}{course.waitlistCount > 0 && <span className="dt-muted"> · {course.waitlistCount} Warteliste</span>}</td>
-                <td><span className={`dt-badge ${course.isPublished ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{course.isPublished ? 'Veröffentlicht' : 'Entwurf'}</span></td>
+                <td><span className={`dt-badge ${course.isPublished ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{course.isPublished ? 'Veröffentlicht' : 'Entwurf'}</span>{course.isMembersOnly && <> <span className="dt-badge dt-badge--orange">Nur für Mitglieder</span></>}</td>
                 <td className="member-table-actions">
                   <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openEnrollments(course.courseId)}>Anmeldungen</button>
                   {canWrite && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setDraft(draftFromCourse(course)); setError(''); setNotice('') }}>Bearbeiten</button>}

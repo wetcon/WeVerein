@@ -1,7 +1,7 @@
 type NavigationIconProps = {
   name: 'dashboard' | 'home' | 'wallet' | 'menu' | 'profile' | 'asc' | 'desc' | 'filter' | 'columns' | 'members' | 'exits' | 'import' | 'install' | 'administration' | 'organization' | 'administrators' | 'roles' | 'groups' | 'customFields' | 'audit' | 'login' | 'notifications' | 'recycle' | 'quality' | 'contacts' | 'contributions' | 'finance' | 'email' | 'calendar' | 'meetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'courses'
     | 'forum' | 'poll' | 'add' | 'back' | 'send' | 'flag' | 'lock' | 'unlock' | 'close' | 'refresh' | 'search' | 'save' | 'check'
-    | 'file' | 'image' | 'link' | 'more' | 'upload' | 'associations' | 'statistics' | 'share' | 'help' | 'honors'
+    | 'file' | 'image' | 'link' | 'more' | 'upload' | 'associations' | 'statistics' | 'share' | 'help' | 'honors' | 'assistant' | 'info'
 }
 
 /** Zeigt das zur Navigation gehörende Symbol. */
@@ -64,6 +64,8 @@ function NavigationIcon({ name }: NavigationIconProps) {
       {name === 'share' && <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" /></>}
       {name === 'help' && <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .75-1.5 1.25-1.5 2.25M12 17v.01" /></>}
       {name === 'honors' && <><circle cx="12" cy="9" r="5" /><path d="m8 13.5-1.5 8L12 18l5.5 3.5L16 13.5" /></>}
+      {name === 'assistant' && <><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" /></>}
+      {name === 'info' && <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></>}
     </svg>
   )
 }

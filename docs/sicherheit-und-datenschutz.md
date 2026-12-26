@@ -1,7 +1,7 @@
 # Sicherheits- und Datenschutzprüfung
 
 ## Meta
-- **Stand:** 2026-12-24
+- **Stand:** 2026-12-26
 - **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Security/`, `Services/`, `Controllers/`, `Services/BackupService.cs`, `code/frontend/docker-entrypoint.sh`, `installer/`
 
 ## Geltungsbereich
@@ -19,7 +19,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 - Öffentliche Endpunkte liefern nur veröffentlichte Kurs-, Aufnahme- und Vereinsdaten ohne Teilnehmerdaten und sind von der Ratenbegrenzung `PublicForms` erfasst.
 - Rollenverwaltung verhindert die Vergabe nicht eigener Rechte; die neuen Kursrechte kann ein Konto mit `roles.manage` zur Einführung selbst über Rollen vergeben. Der letzte fähige Rollenverwalter kann nicht ausgesperrt werden.
 - Mitgliederstatistiken speichern ausschließlich aggregierte Zahlen und keine Mitgliederlisten oder personenbezogenen Einzelwerte; CSV-Exporte unterliegen dem Mitgliederleserecht.
-- Neue Rechte werden nicht per Migration an bestehende Konten vergeben.
+- Neue Rechte werden nicht automatisch an bestehende Konten vergeben.
 
 ## Produktions-Erststart und Geheimnisse
 - Eine leere Datenbank startet im Produktionsmodus ohne `Bootstrap:OrganizationName`, `Bootstrap:AdministratorEmail` und `Bootstrap:AdministratorPassword` nicht. Der Standardzugang `admin@meinverein` / `admin` bleibt ausschließlich Entwicklung und Test vorbehalten.
@@ -41,6 +41,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 
 ## Datenschutz und Aufbewahrung
 - Mitglieder sehen im Mitgliederbereich nur eigene oder ausdrücklich freigegebene Daten.
+- Herbert verarbeitet die Eingaben ausschließlich lokal über das in der Organisation konfigurierte Ollama und speichert keine Gesprächsverläufe, Prompts oder Antworten. Der Assistent nutzt bestehende Mitgliederservices mit den Sichtbarkeitsregeln der Mitgliedersitzung und durchsucht ausschließlich freigegebene öffentliche Webseiten über einen lokalen Index; beim Verbindungstest und der Indexierung werden keine Mitgliedsdaten an das Modell übertragen. Die Mitgliederfilterung per Frage sendet ausschließlich den Prompt und das Filter-Schema an das Modell.
 - Teilnehmerdaten externer Kursanmeldungen werden nach Kursende bereinigt: Kontaktdaten werden gelöscht, `ContactDeletedAt` wird gesetzt; bei Nachweispflicht bleibt der Name mit Kursbezug erhalten, sonst wird anonymisiert. Laufende weitere Kurse schützen die Kontaktdaten.
 - Rechnungs- und Zahlungsdaten bleiben für die gesetzliche Aufbewahrung erhalten; die konkrete Frist ist vor Produktivbetrieb rechtlich zu bestätigen.
 - Sicherungen werden unverschlüsselt im konfigurierten lokalen Ordner abgelegt. Der Betreiber muss Zugriff auf Dateisystemebene begrenzen und die Aufbewahrung verantworten. Eine automatische Löschung findet nicht statt.

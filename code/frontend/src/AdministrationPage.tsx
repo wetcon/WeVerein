@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
+import NavigationIcon from './NavigationIcon'
 import { OrganizationLogoView } from './OrganizationBrand'
 import OperationsPage from './OperationsPage'
 import { isValidIban, normalizeIban } from './iban'
@@ -178,6 +179,39 @@ type SepaFieldErrors = {
   leadDays?: string
 }
 
+type OllamaSourceDraft = {
+  sourceId: string | null
+  key: string
+  name: string
+  url: string
+  isEnabled: boolean
+  lastIndexedAt: string | null
+  lastIndexError: string | null
+}
+
+type OllamaSettings = {
+  isEnabled: boolean
+  baseUrl: string
+  model: string
+  embeddingModel: string
+  sources: {
+    sourceId: string
+    name: string
+    url: string
+    isEnabled: boolean
+    lastIndexedAt: string | null
+    lastIndexError: string | null
+  }[]
+}
+
+type OllamaDraft = {
+  isEnabled: boolean
+  baseUrl: string
+  model: string
+  embeddingModel: string
+  sources: OllamaSourceDraft[]
+}
+
 type AdministrationPageProps = {
   initialSection?: Section
   email: string
@@ -289,6 +323,36 @@ async function loadSmtpSettings(reportError: (message: string) => void): Promise
   }
 }
 
+/** Lädt die Herbert-Einstellungen und meldet Ladefehler sichtbar am Herbert-Bereich. */
+async function loadOllamaSettings(reportError: (message: string) => void): Promise<OllamaSettings | null> {
+  try {
+    const settings = await requestJson<OllamaSettings>('/api/organization/ollama-settings')
+    reportError('')
+    return settings
+  } catch (requestError) {
+    reportError(requestError instanceof Error ? requestError.message : 'Die Herbert-Einstellungen konnten nicht geladen werden.')
+    return null
+  }
+}
+
+/** Baut den bearbeitbaren Entwurf der Herbert-Einstellungen aus der API-Antwort. */
+function ollamaDraftFrom(settings: OllamaSettings): OllamaDraft {
+  return {
+    isEnabled: settings.isEnabled,
+    baseUrl: settings.baseUrl,
+    model: settings.model,
+    embeddingModel: settings.embeddingModel,
+    sources: settings.sources.map((source) => ({ ...source, key: source.sourceId })),
+  }
+}
+
+/** Formatiert einen Indexierungszeitpunkt für die Wissensquellenliste. */
+function displayIndexedAt(value: string | null) {
+  if (!value) return 'Noch nicht aktualisiert'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : `Zuletzt aktualisiert: ${date.toLocaleString('de-DE')}`
+}
+
 /** Liest einen Text- oder Zahlenwert aus den Systemeinstellungen für ein Eingabefeld. */
 function settingText(settings: Record<string, unknown>, key: string) {
   const value = settings[key]
@@ -374,6 +438,15 @@ function AdministrationPage({
   })
   const [locationSaving, setLocationSaving] = useState(false)
   const [smtpSaving, setSmtpSaving] = useState(false)
+  const [ollamaLoadError, setOllamaLoadError] = useState('')
+  const [ollamaDraft, setOllamaDraft] = useState<OllamaDraft>({
+    isEnabled: false, baseUrl: 'http://localhost:11434', model: '', embeddingModel: '', sources: [],
+  })
+  const [ollamaSaving, setOllamaSaving] = useState(false)
+  const [ollamaTesting, setOllamaTesting] = useState(false)
+  const [ollamaRefreshing, setOllamaRefreshing] = useState(false)
+  const [ollamaTestResult, setOllamaTestResult] = useState<{ connected: boolean; message: string } | null>(null)
+  const [ollamaRefreshResult, setOllamaRefreshResult] = useState('')
   const [inviteDraft, setInviteDraft] = useState({ email: '', firstName: '', lastName: '' })
   const [inviteRoleIds, setInviteRoleIds] = useState<string[]>([])
   const [inviteLink, setInviteLink] = useState('')
@@ -427,7 +500,7 @@ function AdministrationPage({
 
   const reloadData = useCallback(async () => {
     try {
-      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
+      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations, nextOllama] =
         await Promise.all([
           requestJson<Organization>('/api/organization'),
           requestJson<Administrator[]>('/api/administrators'),
@@ -438,12 +511,14 @@ function AdministrationPage({
           canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
           loadSmtpSettings(setSmtpLoadError),
           requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
+          loadOllamaSettings(setOllamaLoadError),
         ])
       setOrganization(nextOrganization)
       setOrganizationDraft(organizationDraftFrom(nextOrganization))
       setSepaErrors({})
       setSmtpSettings(nextSmtp)
       if (nextSmtp) setSmtpDraft({ host: nextSmtp.host, port: String(nextSmtp.port), from: nextSmtp.from, publicBaseUrl: nextSmtp.publicBaseUrl, username: nextSmtp.username ?? '', password: '', clearPassword: false })
+      if (nextOllama) setOllamaDraft(ollamaDraftFrom(nextOllama))
       setAdministrators(nextAdministrators)
       setInvitations(nextInvitations)
       setRoles(nextRoles)
@@ -474,7 +549,7 @@ function AdministrationPage({
         return
       }
       try {
-        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
+        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations, nextOllama] =
           await Promise.all([
             requestJson<Organization>('/api/organization'),
             requestJson<Administrator[]>('/api/administrators'),
@@ -485,6 +560,7 @@ function AdministrationPage({
             canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
             loadSmtpSettings(setSmtpLoadError),
             requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
+            loadOllamaSettings(setOllamaLoadError),
           ])
         if (!active) return
         setOrganization(nextOrganization)
@@ -492,6 +568,7 @@ function AdministrationPage({
         setSepaErrors({})
         setSmtpSettings(nextSmtp)
         if (nextSmtp) setSmtpDraft({ host: nextSmtp.host, port: String(nextSmtp.port), from: nextSmtp.from, publicBaseUrl: nextSmtp.publicBaseUrl, username: nextSmtp.username ?? '', password: '', clearPassword: false })
+        if (nextOllama) setOllamaDraft(ollamaDraftFrom(nextOllama))
         setAdministrators(nextAdministrators)
         setInvitations(nextInvitations)
         setRoles(nextRoles)
@@ -678,6 +755,96 @@ function AdministrationPage({
     } finally {
       setSmtpSaving(false)
     }
+  }
+
+  /** Speichert die Herbert-Einstellungen samt Wissensquellen der Organisation. */
+  async function saveOllamaSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setOllamaSaving(true)
+    setError('')
+    setNotice('')
+    setOllamaTestResult(null)
+    try {
+      const updated = await requestJson<OllamaSettings>('/api/organization/ollama-settings', {
+        ...jsonBody({
+          isEnabled: ollamaDraft.isEnabled,
+          baseUrl: ollamaDraft.baseUrl,
+          model: ollamaDraft.model,
+          embeddingModel: ollamaDraft.embeddingModel,
+          sources: ollamaDraft.sources.map((source) => ({
+            sourceId: source.sourceId, name: source.name, url: source.url, isEnabled: source.isEnabled,
+          })),
+        }),
+        method: 'PUT',
+      })
+      setOllamaDraft(ollamaDraftFrom(updated))
+      setOllamaLoadError('')
+      setNotice('Die Herbert-Einstellungen wurden gespeichert.')
+    } catch (requestError) {
+      showError(requestError, 'Die Herbert-Einstellungen konnten nicht gespeichert werden.')
+    } finally {
+      setOllamaSaving(false)
+    }
+  }
+
+  /** Prüft mit den aktuellen Eingabewerten die Verbindung zu Ollama. */
+  async function testOllamaConnection() {
+    setOllamaTesting(true)
+    setOllamaTestResult(null)
+    setOllamaLoadError('')
+    try {
+      const result = await requestJson<{ connected: boolean; message: string }>('/api/organization/ollama-settings/test',
+        jsonBody({ baseUrl: ollamaDraft.baseUrl, model: ollamaDraft.model, embeddingModel: ollamaDraft.embeddingModel }))
+      setOllamaTestResult(result)
+    } catch (requestError) {
+      setOllamaTestResult({ connected: false, message: requestError instanceof Error ? requestError.message : 'Die Verbindung konnte nicht geprüft werden.' })
+    } finally {
+      setOllamaTesting(false)
+    }
+  }
+
+  /** Stößt die Indexierung der freigegebenen Wissensquellen an und lädt die aktualisierten Statusdaten. */
+  async function refreshOllamaIndex() {
+    setOllamaRefreshing(true)
+    setOllamaRefreshResult('')
+    setError('')
+    try {
+      const result = await requestJson<{ sourcesUpdated: number; pagesIndexed: number; chunksIndexed: number; errors: string[] }>(
+        '/api/organization/ollama-settings/refresh', { method: 'POST' })
+      setOllamaRefreshResult(result.errors.length > 0
+        ? `Index teilweise aktualisiert: ${result.sourcesUpdated} Quellen, ${result.pagesIndexed} Seiten, ${result.chunksIndexed} Abschnitte. Hinweise: ${result.errors.join(' ')}`
+        : `Index aktualisiert: ${result.sourcesUpdated} Quellen, ${result.pagesIndexed} Seiten, ${result.chunksIndexed} Abschnitte.`)
+      const next = await loadOllamaSettings(setOllamaLoadError)
+      if (next) setOllamaDraft(ollamaDraftFrom(next))
+    } catch (requestError) {
+      showError(requestError, 'Die Wissensquellen konnten nicht aktualisiert werden.')
+    } finally {
+      setOllamaRefreshing(false)
+    }
+  }
+
+  /** Fügt der Quellenliste einen leeren Entwurf hinzu. */
+  function addOllamaSource() {
+    setOllamaDraft((current) => ({
+      ...current,
+      sources: [...current.sources, {
+        sourceId: null, key: `new-${Date.now()}-${current.sources.length}`, name: '', url: '',
+        isEnabled: true, lastIndexedAt: null, lastIndexError: null,
+      }],
+    }))
+  }
+
+  /** Ändert ein Feld einer Wissensquelle im Entwurf. */
+  function updateOllamaSource(key: string, patch: Partial<OllamaSourceDraft>) {
+    setOllamaDraft((current) => ({
+      ...current,
+      sources: current.sources.map((source) => source.key === key ? { ...source, ...patch } : source),
+    }))
+  }
+
+  /** Entfernt eine Wissensquelle aus dem Entwurf. */
+  function removeOllamaSource(key: string) {
+    setOllamaDraft((current) => ({ ...current, sources: current.sources.filter((source) => source.key !== key) }))
   }
 
   /** Lädt ein Vereinslogo hoch und aktualisiert danach den Markenbereich. */
@@ -1309,6 +1476,55 @@ function AdministrationPage({
                 {canWrite && smtpSettings?.hasPassword && <label className="dt-check"><input type="checkbox" checked={smtpDraft.clearPassword} onChange={(event) => setSmtpDraft({ ...smtpDraft, clearPassword: event.target.checked, password: '' })} />Gespeichertes Passwort entfernen</label>}
                 <span className="dt-field__note">{smtpSettings?.hasPassword ? 'Passwort gesetzt. ' : 'Kein Passwort gesetzt. '}Leer lassen behält das bisherige Passwort bei.</span>
                 {canWrite && <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={smtpSaving}>{smtpSaving ? 'SMTP wird gespeichert' : 'SMTP-Einstellungen speichern'}</button></div>}
+              </form>
+            </section>
+            <section className="dt-card" aria-labelledby="ollama-heading">
+              <div className="ollama-card-head">
+                <h2 id="ollama-heading">Herbert (lokales Sprachmodell)</h2>
+                <span className={`dt-badge ${ollamaDraft.isEnabled ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{ollamaDraft.isEnabled ? 'Aktiviert' : 'Deaktiviert'}</span>
+              </div>
+              <p className="dt-muted">Herbert beantwortet Fragen in der Mitglieder-App. Dasselbe Modell übersetzt Fragen in der Mitgliederliste in Filter. Die Verarbeitung erfolgt lokal über Ollama; es werden keine Daten an externe Anbieter übertragen.</p>
+              {ollamaLoadError && <p className="dt-error" role="alert">{ollamaLoadError}</p>}
+              <form className="dt-form admin-form" onSubmit={saveOllamaSettings}>
+                <label className="dt-check admin-field-wide">
+                  <input type="checkbox" checked={ollamaDraft.isEnabled} disabled={!canWrite} onChange={(event) => setOllamaDraft({ ...ollamaDraft, isEnabled: event.target.checked })} />
+                  Herbert aktivieren
+                </label>
+                <label className="dt-field admin-field-wide">
+                  <span className="dt-field__label">Ollama-Basis-URL</span>
+                  <input className="dt-input" type="url" required maxLength={500} placeholder="http://localhost:11434" value={ollamaDraft.baseUrl} disabled={!canWrite} onChange={(event) => setOllamaDraft({ ...ollamaDraft, baseUrl: event.target.value })} />
+                </label>
+                <label className="dt-field">
+                  <span className="dt-field__label">Modell</span>
+                  <input className="dt-input" required maxLength={200} placeholder="qwen2.5:7b" value={ollamaDraft.model} disabled={!canWrite} onChange={(event) => setOllamaDraft({ ...ollamaDraft, model: event.target.value })} />
+                </label>
+                <label className="dt-field">
+                  <span className="dt-field__label">Embedding-Modell</span>
+                  <input className="dt-input" required maxLength={200} placeholder="nomic-embed-text" value={ollamaDraft.embeddingModel} disabled={!canWrite} onChange={(event) => setOllamaDraft({ ...ollamaDraft, embeddingModel: event.target.value })} />
+                </label>
+                <div className="ollama-sources admin-field-wide">
+                  <h3>Wissensquellen</h3>
+                  {ollamaDraft.sources.length === 0 && <p className="dt-muted">Es sind keine Wissensquellen freigegeben.</p>}
+                  {ollamaDraft.sources.map((source) => <div className="ollama-source" key={source.key}>
+                    <input type="checkbox" aria-label={`${source.name || 'Wissensquelle'} aktivieren`} checked={source.isEnabled} disabled={!canWrite} onChange={(event) => updateOllamaSource(source.key, { isEnabled: event.target.checked })} />
+                    <input className="dt-input" type="text" aria-label="Name der Wissensquelle" placeholder="Name" maxLength={200} value={source.name} disabled={!canWrite} onChange={(event) => updateOllamaSource(source.key, { name: event.target.value })} />
+                    <input className="dt-input ollama-source__url" type="url" aria-label="Adresse der Wissensquelle" placeholder="https://…" maxLength={500} value={source.url} disabled={!canWrite} onChange={(event) => updateOllamaSource(source.key, { url: event.target.value })} />
+                    {canWrite && <button className="dt-iconbtn" type="button" aria-label={`${source.name || 'Wissensquelle'} entfernen`} title="Quelle entfernen" onClick={() => removeOllamaSource(source.key)}><NavigationIcon name="close" /></button>}
+                    {(source.lastIndexedAt || source.lastIndexError) && <span className={`ollama-source__meta${source.lastIndexError ? ' is-error' : ''}`}>
+                      {source.lastIndexError || displayIndexedAt(source.lastIndexedAt)}
+                    </span>}
+                  </div>)}
+                  {canWrite && <div className="ollama-actions">
+                    <button className="dt-btn dt-btn--secondary" type="button" onClick={addOllamaSource}>Quelle hinzufügen</button>
+                  </div>}
+                </div>
+                {ollamaTestResult && <p className={ollamaTestResult.connected ? 'dt-success' : 'dt-error'} role={ollamaTestResult.connected ? 'status' : 'alert'}>{ollamaTestResult.message}</p>}
+                {ollamaRefreshResult && <p className="dt-muted" role="status">{ollamaRefreshResult}</p>}
+                {canWrite && <div className="admin-form-actions">
+                  <button className="dt-btn dt-btn--secondary" type="button" disabled={ollamaTesting} onClick={() => void testOllamaConnection()}>{ollamaTesting ? 'Verbindung wird geprüft' : 'Verbindung testen'}</button>
+                  <button className="dt-btn dt-btn--secondary" type="button" disabled={ollamaRefreshing || !ollamaDraft.isEnabled} onClick={() => void refreshOllamaIndex()}>{ollamaRefreshing ? 'Index wird aktualisiert' : 'Jetzt aktualisieren'}</button>
+                  <button className="dt-btn dt-btn--primary" type="submit" disabled={ollamaSaving}>{ollamaSaving ? 'Einstellungen werden gespeichert' : 'Einstellungen speichern'}</button>
+                </div>}
               </form>
             </section>
             </>

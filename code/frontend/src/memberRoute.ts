@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type PortalTab = 'start' | 'events' | 'contributions' | 'community' | 'profile'
 export type CommunitySection = 'chat' | 'forum' | 'polls' | 'files'
-export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'directory' | 'notifications' | 'folder'
+export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'directory' | 'notifications' | 'folder' | 'assistant'
 export type PortalRoute = { tab: PortalTab; section?: CommunitySection; view?: PortalView; id?: string; title?: string }
 type RouteState = { memberRoute?: PortalRoute; memberDepth?: number } | null
 

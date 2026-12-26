@@ -19,6 +19,7 @@ public sealed class MemberInvitationBatchService(
         Guid organizationId, MemberInvitationSelectionRequest request, CancellationToken cancellationToken)
     {
         ValidateSelection(request.Filter, request.MemberIds, request.SelectAll, request.ExcludedMemberIds);
+        await ValidateGroupAsync(organizationId, request.Filter!, cancellationToken);
         var members = await ResolveSelectionAsync(organizationId, request.Filter!, request.MemberIds, request.SelectAll,
             request.ExcludedMemberIds, cancellationToken);
         var evaluations = await EvaluateAsync(organizationId, members, cancellationToken);
@@ -37,6 +38,7 @@ public sealed class MemberInvitationBatchService(
     {
         if (!request.Confirmed) throw new ArgumentException("Der Versand muss ausdrücklich bestätigt werden.");
         ValidateSelection(request.Filter, request.MemberIds, request.SelectAll, request.ExcludedMemberIds);
+        await ValidateGroupAsync(organizationId, request.Filter!, cancellationToken);
         await EnsureSmtpConfiguredAsync(organizationId, cancellationToken);
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         if (await HasActiveBatchAsync(organizationId, cancellationToken))
@@ -346,6 +348,14 @@ public sealed class MemberInvitationBatchService(
             throw new ArgumentException("Die sichtbaren Spalten sind ungültig.");
         if (!string.IsNullOrEmpty(filter.AccessStatus) && !MemberListFilter.AllowedAccessStatuses.Contains(filter.AccessStatus))
             throw new ArgumentException("Der Zugangsstatus ist ungültig.");
+    }
+
+    /// <summary>Lehnt Auswahlen mit fremden oder gelöschten Gruppenkennungen ab.</summary>
+    private async Task ValidateGroupAsync(Guid organizationId, MemberListQuery filter, CancellationToken cancellationToken)
+    {
+        if (filter.GroupId is { } groupId &&
+            !await MemberListFilter.IsValidGroupAsync(db, organizationId, groupId, cancellationToken))
+            throw new ArgumentException("Die gewählte Gruppe ist ungültig.");
     }
 
     /// <summary>Löst die bestätigte Auswahl serverseitig in Mitglieder der Organisation auf.</summary>

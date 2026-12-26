@@ -34,6 +34,59 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
 
   /**
    * Deckt ab:
+   * - AC 27: Der Filterbereich bietet ein Auswahlfeld „Gruppe“ mit „Alle Gruppen“ und allen nicht gelöschten Gruppen.
+   * - AC 28: Gruppen erscheinen wie in der Gruppenübersicht sortiert; inaktive Gruppen bleiben wählbar.
+   * - AC 29: Bei gewählter Gruppe erscheinen nur Mitglieder mit gültiger Zuordnung zu genau dieser Gruppe.
+   * - AC 31: Gruppenfilter kombinierbar mit Status und in „Austritte“ zusammen mit festem Status „Ausgetreten“.
+   * - AC 32: Gruppenfilter zählt im Filterzähler mit.
+   */
+  test('Mitglieder nach Gruppe filtern und mit Status kombinieren', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const listResponse = await page.request.get('/api/members')
+    expect(listResponse.ok()).toBeTruthy()
+    const { items } = await listResponse.json() as {
+      items: { memberId: string; firstName: string | null; companyName: string | null }[]
+    }
+    const adaId = items.find((item) => item.firstName === 'Ada')!.memberId
+    const formerId = items.find((item) => item.companyName === 'Analytical Engines GmbH')!.memberId
+    const groupResponse = await page.request.post('/api/groups', { data: { name: 'Tennis' } })
+    expect(groupResponse.ok()).toBeTruthy()
+    const tennis = await groupResponse.json() as { groupId: string }
+    expect((await page.request.post('/api/groups', { data: { name: 'Archiv', isActive: false } })).ok()).toBeTruthy()
+    for (const memberId of [adaId, formerId]) {
+      expect((await page.request.post(`/api/member-groups/${tennis.groupId}/members`, { data: { memberId } })).ok()).toBeTruthy()
+    }
+
+    await page.reload()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    await page.getByText('Filter', { exact: false }).first().click()
+    await expect(page.getByRole('combobox', { name: 'Gruppe' }).locator('option'))
+      .toHaveText(['Alle Gruppen', 'Hauptverein', 'Archiv', 'Tennis'])
+    await page.getByLabel('Ada Lovelace auswählen').check()
+    await expect(page.getByRole('status')).toContainText('1 Mitglieder ausgewählt')
+    await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Tennis' })
+    await expect(page.locator('.member-selection-bar')).toHaveCount(0)
+    await expect(members.memberRow('Ada Lovelace')).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
+    await expect(page.getByText('Filter (1)', { exact: true })).toBeVisible()
+
+    await page.getByRole('checkbox', { name: 'Person' }).check()
+    await expect(members.memberRow('Ada Lovelace')).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
+    await expect(page.getByText('Filter (2)', { exact: true })).toBeVisible()
+
+    await page.getByRole('checkbox', { name: 'Person' }).uncheck()
+    await page.getByRole('button', { name: 'Austritte' }).click()
+    await expect(page.getByRole('heading', { name: 'Austritte.' })).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Ada Lovelace')).toHaveCount(0)
+    await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
+  })
+
+  /**
+   * Deckt ab:
    * - AC 4: Administrierende können die Ergebnisliste nach einer sichtbaren Spalte auf- oder absteigend sortieren.
    * - AC 5: Die Auswahl sichtbarer Spalten und die Seitengröße werden je Administrationskonto gespeichert.
    */

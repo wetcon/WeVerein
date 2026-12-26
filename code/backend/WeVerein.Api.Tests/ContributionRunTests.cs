@@ -671,6 +671,107 @@ public sealed class ContributionRunTests
         Assert.Equal(21, run.PreNotificationLeadDays);
     }
 
+    /// <summary>Befreit Forderungen durch Ehrungen, aktualisiert offene Forderungen und schließt sie von Lastschrift und Vorabinformation aus.</summary>
+    [Fact]
+    public async Task FeeExemptionHonorsZeroClaimsExcludeThemAndUpdateOpenClaims()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateDatabase(connection);
+        await db.Database.MigrateAsync();
+        var (organizationId, actorId, memberIds) = await SeedAsync(db, 3);
+        var year = TestYear();
+        var mainGroup = AddRunGroup(db, organizationId, "Hauptverein", isMainGroup: true);
+        var mainFee = AddGroup(db, organizationId, "Hauptbeitrag", 100m, scope: "Main");
+        foreach (var memberId in memberIds)
+            AddAssignment(db, organizationId, memberId, mainFee, year, mainGroup.GroupId);
+        AddReadyPayer(db, organizationId, memberIds[2], 2);
+        var mainHonor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied", FeeExemptionScope = "Main"
+        };
+        var allHonor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenbürger", FeeExemptionScope = "All"
+        };
+        db.Honors.AddRange(mainHonor, allHonor);
+        db.MemberHonors.AddRange(
+            new MemberHonor
+            {
+                MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberIds[0],
+                HonorId = mainHonor.HonorId, AwardedAt = new DateOnly(2020, 1, 1)
+            },
+            new MemberHonor
+            {
+                MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberIds[1],
+                HonorId = allHonor.HonorId
+            });
+        var memberWithoutBank = await db.Members.SingleAsync(item => item.MemberId == memberIds[0]);
+        memberWithoutBank.HasNoBankAccount = true;
+        await db.SaveChangesAsync();
+        var sender = new FakeNotificationSender();
+        var service = new ContributionRunService(db, sender);
+
+        var run = await service.CreateAsync(organizationId, actorId,
+            new(mainGroup.GroupId, year, "PerPayer", CollectionDate(), null), default);
+
+        Assert.Equal(3, run.Claims.Count);
+        Assert.Equal(100m, run.TotalAmount);
+        Assert.Equal(2, run.HintClaimCount);
+        Assert.Equal(0, run.SkippedClaimCount);
+        var exemptMain = run.Claims.Single(item => item.MemberId == memberIds[0]);
+        Assert.Equal(0m, exemptMain.Amount);
+        Assert.False(exemptMain.IncludedInRun);
+        Assert.Null(exemptMain.SkipReason);
+        Assert.Equal("Beitragsfrei durch Ehrung: Ehrenmitglied", exemptMain.Hint);
+        var exemptAll = run.Claims.Single(item => item.MemberId == memberIds[1]);
+        Assert.Equal(0m, exemptAll.Amount);
+        Assert.Equal("Beitragsfrei durch Ehrung: Ehrenbürger", exemptAll.Hint);
+        var regular = run.Claims.Single(item => item.MemberId == memberIds[2]);
+        Assert.Equal(100m, regular.Amount);
+        Assert.True(regular.IncludedInRun);
+        Assert.Null(regular.Hint);
+        var transaction = Assert.Single(run.Transactions);
+        Assert.Equal(memberIds[2], transaction.PayerMemberId);
+        var storedExempt = await db.ContributionClaims.AsNoTracking().SingleAsync(item => item.MemberId == memberIds[0]);
+        Assert.Equal(mainHonor.HonorId, storedExempt.FeeExemptionHonorId);
+        Assert.Equal(0m, storedExempt.Amount);
+
+        await service.SendPreNotificationsAsync(organizationId, actorId, run.ContributionRunId, default);
+        Assert.Equal(["mitglied2@example.invalid"], sender.Recipients);
+
+        db.MemberHonors.Add(new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberIds[2],
+            HonorId = mainHonor.HonorId
+        });
+        await db.SaveChangesAsync();
+        var fullyExempt = await service.UpdateAsync(organizationId, actorId, run.ContributionRunId,
+            new(mainGroup.GroupId, null, null, null), default);
+        Assert.Equal(0m, fullyExempt!.TotalAmount);
+        Assert.Empty(fullyExempt.Transactions);
+        Assert.Equal(3, fullyExempt.HintClaimCount);
+        var claimAfterExemption = await db.ContributionClaims.SingleAsync(item => item.MemberId == memberIds[2]);
+        Assert.Equal(0m, claimAfterExemption.Amount);
+        Assert.Equal(mainHonor.HonorId, claimAfterExemption.FeeExemptionHonorId);
+
+        db.MemberHonors.Remove(await db.MemberHonors.SingleAsync(item => item.MemberId == memberIds[2]));
+        await db.SaveChangesAsync();
+        var restored = await service.UpdateAsync(organizationId, actorId, run.ContributionRunId,
+            new(mainGroup.GroupId, null, null, null), default);
+        Assert.Equal(100m, restored!.TotalAmount);
+        Assert.Single(restored.Transactions);
+        var claimRestored = await db.ContributionClaims.SingleAsync(item => item.MemberId == memberIds[2]);
+        Assert.Equal(100m, claimRestored.Amount);
+        Assert.Null(claimRestored.FeeExemptionHonorId);
+
+        await service.ExportAsync(organizationId, actorId, run.ContributionRunId, new(true, false), default);
+        Assert.Equal("Included", (await db.ContributionClaims.AsNoTracking()
+            .SingleAsync(item => item.MemberId == memberIds[2])).Status);
+        Assert.Equal("Open", (await db.ContributionClaims.AsNoTracking()
+            .SingleAsync(item => item.MemberId == memberIds[0])).Status);
+    }
+
     /// <summary>Erzeugt eine isolierte SQLite-Datenbank für Beitragslauftests.</summary>
     private static WeVereinDbContext CreateDatabase(SqliteConnection connection) =>
         new(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);

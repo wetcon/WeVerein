@@ -1,0 +1,62 @@
+import { expect, test } from '../fixtures/test'
+import { MembersListPage } from '../pages/MembersListPage'
+
+test.describe('S3 Ehrungen verwalten und zuweisen', () => {
+  /** Prüft Katalogpflege, Deaktivierung, bestätigtes Löschen und Zuordnung im Stammdatenbereich. */
+  test('Ehrungen verwalten und im Mitgliederprofil Stammdaten zuweisen', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await page.getByRole('button', { name: 'Administration', exact: true }).click()
+    await page.getByRole('button', { name: 'Ehrungen', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Ehrungen.' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Ehrung anlegen' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Bezeichnung').fill('Ehrenmitglied')
+    await dialog.getByLabel('Beschreibung').fill('Langjährige Verdienste')
+    await dialog.getByLabel('Beitragsbefreiung').selectOption('Main')
+    await dialog.getByRole('button', { name: 'Ehrung speichern' }).click()
+    await expect(page.getByRole('status')).toContainText('Die Ehrung wurde angelegt.')
+    const honorRow = page.getByRole('row', { name: /Ehrenmitglied/ })
+    await expect(honorRow).toContainText('Langjährige Verdienste')
+    await expect(honorRow).toContainText('Beiträge des Hauptvereins')
+    await expect(honorRow).toContainText('Aktiv')
+
+    await page.getByRole('button', { name: 'Ehrung anlegen' }).click()
+    await dialog.getByLabel('Bezeichnung').fill('ehrenmitglied')
+    await dialog.getByRole('button', { name: 'Ehrung speichern' }).click()
+    await expect(dialog).toContainText('Eine Ehrung mit diesem Namen existiert bereits.')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+
+    await honorRow.getByRole('button', { name: 'Deaktivieren' }).click()
+    await expect(honorRow).toContainText('Deaktiviert')
+    await honorRow.getByRole('button', { name: 'Aktivieren' }).click()
+    await expect(honorRow).toContainText('Aktiv')
+
+    await page.getByRole('button', { name: 'Ehrung anlegen' }).click()
+    await dialog.getByLabel('Bezeichnung').fill('Nicht mehr verwendet')
+    await dialog.getByRole('button', { name: 'Ehrung speichern' }).click()
+    const deleteRow = page.getByRole('row', { name: /Nicht mehr verwendet/ })
+    await deleteRow.getByRole('button', { name: 'Löschen' }).click()
+    const deleteDialog = page.getByRole('dialog')
+    await expect(deleteDialog).toContainText('Möchten Sie „Nicht mehr verwendet“ endgültig löschen?')
+    await deleteDialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(deleteRow).toBeVisible()
+    await deleteRow.getByRole('button', { name: 'Löschen' }).click()
+    await deleteDialog.getByRole('button', { name: 'Ehrung löschen' }).click()
+    await expect(page.getByRole('status')).toContainText('Die Ehrung wurde gelöscht.')
+    await expect(deleteRow).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Mitglieder', exact: true }).click()
+    await members.openProfile('Ada Lovelace')
+    const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
+    await expect(profile.getByRole('tab', { name: 'Ehrungen' })).toHaveCount(0)
+    await profile.getByLabel('Ehrung auswählen').selectOption({ label: 'Ehrenmitglied' })
+    await profile.getByLabel('Verleihdatum', { exact: true }).fill('2024-05-01')
+    await profile.getByRole('button', { name: 'Ehrung hinzufügen' }).click()
+    await profile.getByRole('button', { name: 'Ehrungen speichern' }).click()
+    await expect(page.getByRole('status')).toContainText('Die Ehrungen wurden gespeichert.')
+    await expect(profile.getByLabel('Verleihdatum Ehrenmitglied')).toHaveValue('2024-05-01')
+    await expect(profile).toContainText('Langjährige Verdienste')
+  })
+})

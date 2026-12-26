@@ -28,7 +28,7 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         var account = await LoadAccountAsync(memberAccountId, cancellationToken);
         var member = await LoadMemberAsync(account, cancellationToken);
         var preference = await EnsurePreferenceAsync(account.OrganizationId, account.MemberId, cancellationToken);
-        return ToProfileResponse(member, preference);
+        return await ToProfileResponseAsync(member, preference, cancellationToken);
     }
 
     /// <summary>Ändert ausschließlich freigegebene eigene Profilfelder des Mitglieds.</summary>
@@ -41,7 +41,7 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         ValidateProfileUpdate(member, preference, request);
         ApplyProfileUpdate(member, request);
         await db.SaveChangesAsync(cancellationToken);
-        return ToProfileResponse(member, preference);
+        return await ToProfileResponseAsync(member, preference, cancellationToken);
     }
 
     /// <summary>Liefert die persönlichen Portal-Einstellungen des Mitglieds.</summary>
@@ -704,13 +704,25 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         _ => null
     };
 
-    /// <summary>Erzeugt das Profil mit seinen bearbeitbaren Feldern und Einstellungen.</summary>
-    private static MemberPortalProfileResponse ToProfileResponse(Member member, PortalPreference preference) =>
-        new(member.MemberId, member.MemberType, member.FirstName, member.LastName, member.CompanyName,
+    /// <summary>Erzeugt das Profil mit seinen bearbeitbaren Feldern, Einstellungen und schreibgeschützten Ehrungen.</summary>
+    private async Task<MemberPortalProfileResponse> ToProfileResponseAsync(
+        Member member, PortalPreference preference, CancellationToken cancellationToken)
+    {
+        var honors = await (from assignment in db.MemberHonors.AsNoTracking()
+            join honor in db.Honors.AsNoTracking()
+                on new { assignment.OrganizationId, assignment.HonorId } equals new { honor.OrganizationId, honor.HonorId }
+            where assignment.OrganizationId == member.OrganizationId && assignment.MemberId == member.MemberId
+            select new MemberPortalHonorResponse(honor.HonorId, honor.Name, honor.Description, assignment.AwardedAt))
+            .ToListAsync(cancellationToken);
+        var orderedHonors = honors.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.HonorId).ToArray();
+        return new(member.MemberId, member.MemberType, member.FirstName, member.LastName, member.CompanyName,
             member.BirthDate,
             member.Address is null ? null : new MemberAddressResponse(member.Address.Street, member.Address.City,
                 member.Address.PostalCode),
-            member.Phone, member.Mobile, ReadProfileFields(preference), ReadNotificationSettings(preference));
+            member.Phone, member.Mobile, ReadProfileFields(preference), ReadNotificationSettings(preference),
+            orderedHonors);
+    }
 
     /// <summary>Wandelt eine gespeicherte Portal-Einstellung in die API-Antwort um.</summary>
     private static PortalPreferenceResponse ToPreferenceResponse(PortalPreference preference) =>

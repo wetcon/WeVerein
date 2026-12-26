@@ -22,7 +22,6 @@ public sealed class MemberProfileRequest
     public DateOnly? ExitDate { get; init; }
     public string? Status { get; init; }
     public IReadOnlyList<MembershipRequest>? Memberships { get; init; }
-    public IReadOnlyList<string?>? Honors { get; init; }
     public IReadOnlyDictionary<Guid, string?>? CustomFieldValues { get; init; }
     public bool? HasNoBankAccount { get; init; }
     public string? EmailConsentStatus { get; init; }
@@ -64,7 +63,7 @@ public sealed record MemberProfileResponse(
     IReadOnlyDictionary<Guid, string?> CustomFieldValues,
     string? Phone,
     string? Mobile,
-    IReadOnlyList<string> Honors,
+    IReadOnlyList<MemberHonorResponse> Honors,
     long? MemberNumber,
     Guid? OldMemberNumberFieldId,
     bool OldMemberNumberConflict,

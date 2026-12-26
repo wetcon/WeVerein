@@ -226,21 +226,34 @@ public sealed class DfbNetPreviewTests
         var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid(); var memberId = Guid.NewGuid();
         db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Verein" });
         db.Users.Add(new Administrator { Id = actorId, OrganizationId = organizationId, UserName = "admin" });
+        var initialHonors = new[]
+        {
+            new Honor { HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied" },
+            new Honor { HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Vorhanden" }
+        };
         db.Members.Add(new Member
         {
             MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active",
             FirstName = "Mia", LastName = "Test", BirthDate = new DateOnly(2000, 1, 1),
-            Address = new MemberAddress { Street = "Weg", City = "Ort", PostalCode = "12345" },
-            Honors = JsonSerializer.Serialize(new[] { "Ehrenmitglied", "Vorhanden" })
+            Address = new MemberAddress { Street = "Weg", City = "Ort", PostalCode = "12345" }
         });
+        db.Honors.AddRange(initialHonors);
+        db.MemberHonors.AddRange(initialHonors.Select(honor => new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberId, HonorId = honor.HonorId
+        }));
         await db.SaveChangesAsync();
         var service = new DfbNetImportService(db, new DfbNetPreviewService(db), new EphemeralDataProtectionProvider());
         const string header = "Mitglieds-Nr;Vorname;Nachname;Geburtsdatum;Straße;Ort;PLZ;Ehrungen\n";
         var file = Encoding.UTF8.GetBytes(header + "42;Mia;Test;01.01.2000;Weg;Ort;12345;\" ehrenmitglied ; Silber\r\nGold; Silber \"");
         var preview = await service.PreviewAsync(organizationId, actorId, file, default);
         var request = new DfbNetImportRequest(preview.Revision!, [new(2, memberId.ToString(), [])]);
-        var member = await db.Members.SingleAsync();
-        member.Honors = JsonSerializer.Serialize(new[] { "Ehrenmitglied", "Vorhanden", "Zwischenzeitlich" });
+        var between = new Honor { HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Zwischenzeitlich" };
+        db.Honors.Add(between);
+        db.MemberHonors.Add(new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberId, HonorId = between.HonorId
+        });
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<DfbNetImportConflictException>(() => service.ImportAsync(organizationId, actorId, file, request, default));
         db.ChangeTracker.Clear();
@@ -248,19 +261,28 @@ public sealed class DfbNetPreviewTests
         preview = await service.PreviewAsync(organizationId, actorId, file, default);
         await service.ImportAsync(organizationId, actorId, file, new(preview.Revision!, [new(2, memberId.ToString(), [])]), default);
         db.ChangeTracker.Clear();
-        var expected = new[] { "Ehrenmitglied", "Vorhanden", "Zwischenzeitlich", "Silber", "Gold" };
-        Assert.Equal(expected, JsonSerializer.Deserialize<string[]>((await db.Members.SingleAsync()).Honors) ?? []);
+        var expected = new[] { "Ehrenmitglied", "Gold", "Silber", "Vorhanden", "Zwischenzeitlich" };
+        async Task<string[]> MemberHonorNamesAsync() =>
+            (await (from assignment in db.MemberHonors.AsNoTracking()
+                join honor in db.Honors.AsNoTracking() on assignment.HonorId equals honor.HonorId
+                where assignment.OrganizationId == organizationId && assignment.MemberId == memberId
+                orderby honor.Name
+                select honor.Name).ToListAsync()).ToArray();
+        Assert.Equal(expected, await MemberHonorNamesAsync());
+        Assert.Equal(expected, (await db.Honors.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .OrderBy(item => item.Name).Select(item => item.Name).ToListAsync()).ToArray());
+        Assert.All(await db.MemberHonors.AsNoTracking().ToListAsync(), item => Assert.Null(item.AwardedAt));
 
         var repeat = await service.PreviewAsync(organizationId, actorId, file, default);
         await service.ImportAsync(organizationId, actorId, file, new(repeat.Revision!, [new(2, memberId.ToString(), [])]), default);
         db.ChangeTracker.Clear();
-        Assert.Equal(expected, JsonSerializer.Deserialize<string[]>((await db.Members.SingleAsync()).Honors) ?? []);
+        Assert.Equal(expected, await MemberHonorNamesAsync());
 
         var emptyFile = Encoding.UTF8.GetBytes(header + "42;Mia;Test;01.01.2000;Weg;Ort;12345;");
         var emptyPreview = await service.PreviewAsync(organizationId, actorId, emptyFile, default);
         await service.ImportAsync(organizationId, actorId, emptyFile, new(emptyPreview.Revision!, [new(2, memberId.ToString(), [])]), default);
         db.ChangeTracker.Clear();
-        Assert.Equal(expected, JsonSerializer.Deserialize<string[]>((await db.Members.SingleAsync()).Honors) ?? []);
+        Assert.Equal(expected, await MemberHonorNamesAsync());
     }
 
     /// <summary>Ermittelt den frühesten Abteilungseintritt und nutzt andernfalls das Eintrittsdatum der Datei.</summary>

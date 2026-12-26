@@ -35,7 +35,15 @@ public sealed class MemberXmlExportTests
             dependent.Mobile = "+49 2";
             dependent.EntryDate = new DateOnly(2020, 1, 1);
             dependent.ExitDate = new DateOnly(2025, 12, 31);
-            dependent.Honors = JsonSerializer.Serialize(new[] { "Ehre & Preis" });
+            var dependentHonor = new Honor
+            {
+                HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehre & Preis"
+            };
+            var dependentMemberHonor = new MemberHonor
+            {
+                MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId,
+                MemberId = dependent.MemberId, HonorId = dependentHonor.HonorId
+            };
             dependent.HasNoBankAccount = true;
             var internalPayer = Member(organizationId, "Peter", "Zahler");
             internalPayer.MemberNumber = 2;
@@ -155,6 +163,8 @@ public sealed class MemberXmlExportTests
             await using var db = await CreateDatabaseAsync(organizationId, actorId,
                 "members.read", "contacts.read", "finance.read", "administration.read");
             db.Members.AddRange(dependent, internalPayer, externalDependent, foreign);
+            db.Honors.Add(dependentHonor);
+            db.MemberHonors.Add(dependentMemberHonor);
             db.CustomFieldDefinitions.Add(customField);
             db.Groups.AddRange(group, timedGroup);
             db.Memberships.AddRange(oldMembership, currentMembership);

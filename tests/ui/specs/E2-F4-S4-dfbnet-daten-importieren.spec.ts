@@ -129,7 +129,7 @@ test.describe('S4 DFBNet-Daten importieren', () => {
     await page.getByRole('button', { name: 'Mitglieder', exact: true }).click()
     await members.openProfile('Mia Beispiel')
     const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
-    await profile.getByRole('tab', { name: 'Ehrungen' }).click()
+    await expect(profile.getByRole('tab', { name: 'Ehrungen' })).toHaveCount(0)
     await expect(profile).toContainText('Ehrenmitglied')
     await expect(profile).toContainText('Silber')
     await expect(profile).toContainText('Gold')

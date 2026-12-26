@@ -76,6 +76,9 @@ public sealed class DfbNetImportService(
         await db.MemberBankAccounts.Where(item => item.OrganizationId == organizationId).LoadAsync(cancellationToken);
         await db.DirectDebitMandates.Where(item => item.OrganizationId == organizationId).LoadAsync(cancellationToken);
         await db.ExternalPayers.Where(item => item.OrganizationId == organizationId).LoadAsync(cancellationToken);
+        var honors = await db.Honors.Where(item => item.OrganizationId == organizationId).ToListAsync(cancellationToken);
+        await db.MemberHonors.Where(item => item.OrganizationId == organizationId).LoadAsync(cancellationToken);
+        var createdHonors = new Dictionary<string, Honor>(StringComparer.OrdinalIgnoreCase);
         var today = await TodayAsync(organizationId, cancellationToken);
         var results = new List<DfbNetImportMemberResult>();
         var pendingPayers = new List<(DfbNetMemberDecision Decision, Member Member, bool PayerIsSelf, bool PayerHolderIsSelf, Dictionary<string, string> Values, List<string> Imported, List<string> Issues)>();
@@ -159,6 +162,7 @@ public sealed class DfbNetImportService(
             }
 
             ApplyMember(row, values, member, issues);
+            ApplyImportedHonors(organizationId, member, values, issues, honors, createdHonors);
             if (oldField is not null && !DfbNetOldNumberField.Write(member, oldField.CustomFieldId, row.ExternalNumber))
                 issues.Add("Alte Mitgliedsnummer: Der vorhandene Freifeldwert weicht ab und wurde nicht überschrieben. Bitte prüfen.");
             db.DfbNetImportSources.Add(new DfbNetImportSource
@@ -530,16 +534,6 @@ public sealed class DfbNetImportService(
         member.Phone = Value("Telefon") ?? member.Phone;
         member.Mobile = Value("Mobil") ?? member.Mobile;
         if (row.PaysForOthers) member.PaysForOthers = true;
-        var honors = ImportedHonors.Parse(Value("Ehrungen"));
-        if (honors.Length > 0)
-        {
-            var existing = JsonSerializer.Deserialize<string[]>(member.Honors)
-                ?? throw new InvalidOperationException("Die gespeicherten Ehrungen sind ungültig.");
-            var merged = existing.ToList();
-            foreach (var honor in honors)
-                if (!merged.Contains(honor, StringComparer.OrdinalIgnoreCase)) merged.Add(honor);
-            member.Honors = JsonSerializer.Serialize(merged);
-        }
         var departmentEntry = row.Departments
             .Select(department => TryDate(department.Start, null, out var start) ? start : null)
             .Min();
@@ -551,11 +545,64 @@ public sealed class DfbNetImportService(
                 issues.Add($"{column}: Der Wert ist zu lang.");
     }
 
+    /// <summary>Übernimmt die getrennten Ehrungen der CSV-Spalte in den Katalog und ordnet sie dem Mitglied ohne Duplikate zu.</summary>
+    private void ApplyImportedHonors(
+        Guid organizationId,
+        Member member,
+        Dictionary<string, string> values,
+        List<string> issues,
+        List<Honor> honors,
+        Dictionary<string, Honor> createdHonors)
+    {
+        if (!values.TryGetValue("Ehrungen", out var raw) || string.IsNullOrWhiteSpace(raw)) return;
+        foreach (var value in ImportedHonors.Parse(raw))
+        {
+            var name = value.Trim();
+            if (name.Length == 0) continue;
+            if (name.Length > 200)
+            {
+                issues.Add($"Ehrungen: Der Wert „{name[..40]}…“ überschreitet 200 Zeichen und wurde nicht übernommen.");
+                continue;
+            }
+            var honor = createdHonors.TryGetValue(name, out var known) ? known
+                : honors.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (honor is null)
+            {
+                honor = new Honor
+                {
+                    HonorId = Guid.NewGuid(),
+                    OrganizationId = organizationId,
+                    Name = name,
+                    FeeExemptionScope = "None",
+                    IsActive = true
+                };
+                db.Honors.Add(honor);
+                honors.Add(honor);
+                createdHonors[name] = honor;
+            }
+            var exists = db.MemberHonors.Local.Any(item =>
+                item.OrganizationId == organizationId && item.MemberId == member.MemberId && item.HonorId == honor.HonorId);
+            if (exists) continue;
+            db.MemberHonors.Add(new MemberHonor
+            {
+                MemberHonorId = Guid.NewGuid(),
+                OrganizationId = organizationId,
+                MemberId = member.MemberId,
+                HonorId = honor.HonorId,
+                AwardedAt = null
+            });
+        }
+    }
+
     /// <summary>Berechnet einen an Datei, Konto und relevante Vereinsdaten gebundenen Prüfsummenwert.</summary>
     private async Task<string> FingerprintAsync(Guid organizationId, Guid actorId, byte[] file, CancellationToken cancellationToken)
     {
         var members = await db.Members.AsNoTracking().Where(item => item.OrganizationId == organizationId)
-            .OrderBy(item => item.MemberId).Select(item => new { item.MemberId, item.MemberType, item.FirstName, item.LastName, item.BirthDate, item.Address, item.PrimaryEmail, item.Phone, item.Mobile, item.Honors, item.CustomFieldValues, item.EntryDate, item.ExitDate, item.Status, item.PaysForOthers, item.IsDeleted }).ToListAsync(cancellationToken);
+            .OrderBy(item => item.MemberId).Select(item => new { item.MemberId, item.MemberType, item.FirstName, item.LastName, item.BirthDate, item.Address, item.PrimaryEmail, item.Phone, item.Mobile, item.CustomFieldValues, item.EntryDate, item.ExitDate, item.Status, item.PaysForOthers, item.IsDeleted }).ToListAsync(cancellationToken);
+        var honors = await db.Honors.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .OrderBy(item => item.HonorId).ToListAsync(cancellationToken);
+        var memberHonors = await db.MemberHonors.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .OrderBy(item => item.MemberHonorId).ToListAsync(cancellationToken);
         var groups = await db.ContributionGroups.AsNoTracking().Where(item => item.OrganizationId == organizationId).OrderBy(item => item.ContributionGroupId).ToListAsync(cancellationToken);
         var assignments = await db.ContributionGroupAssignments.AsNoTracking().Where(item => item.OrganizationId == organizationId).OrderBy(item => item.ContributionGroupAssignmentId).ToListAsync(cancellationToken);
         var fields = await db.CustomFieldDefinitions.AsNoTracking().Where(item => item.OrganizationId == organizationId && item.EntityType == "Member")
@@ -576,7 +623,7 @@ public sealed class DfbNetImportService(
             .OrderBy(item => item.DirectDebitMandateId).ToListAsync(cancellationToken);
         var zone = await db.Organizations.AsNoTracking().Where(item => item.OrganizationId == organizationId).Select(item => item.TimeZone).SingleAsync(cancellationToken);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
-        var json = JsonSerializer.Serialize(new { organizationId, actorId, FileHash = Convert.ToHexString(SHA256.HashData(file)), members, groups, assignments, fields, recycleBin, drafts, departments, departmentAssignments, payers, externalPayers, bankAccounts, mandates, zone, today });
+        var json = JsonSerializer.Serialize(new { organizationId, actorId, FileHash = Convert.ToHexString(SHA256.HashData(file)), members, honors, memberHonors, groups, assignments, fields, recycleBin, drafts, departments, departmentAssignments, payers, externalPayers, bankAccounts, mandates, zone, today });
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 

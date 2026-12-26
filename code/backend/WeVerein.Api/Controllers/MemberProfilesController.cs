@@ -76,7 +76,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             EntryDate = request.EntryDate,
             ExitDate = request.ExitDate,
             Status = request.Status!,
-            Honors = JsonSerializer.Serialize(NormalizeHonors(request.Honors)),
             CustomFieldValues = JsonSerializer.Serialize(request.CustomFieldValues ?? new Dictionary<Guid, string?>()),
             HasNoBankAccount = request.HasNoBankAccount ?? false,
             EmailConsentStatus = request.EmailConsentStatus is "Granted" or "Revoked" ? request.EmailConsentStatus : "Unknown",
@@ -146,7 +145,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             request.ExitDate is null &&
             request.Status is null &&
             request.Memberships is null &&
-            request.Honors is null &&
             request.HasNoBankAccount is null &&
             request.EmailConsentStatus is null &&
             request.AutomatedEmailsEnabled is null &&
@@ -197,9 +195,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
         AddChangedField(changedFields, nameof(member.HasNoBankAccount), member.HasNoBankAccount, mergedRequest.HasNoBankAccount ?? false);
         AddChangedField(changedFields, nameof(member.EmailConsentStatus), member.EmailConsentStatus, mergedRequest.EmailConsentStatus ?? "Unknown");
         AddChangedField(changedFields, nameof(member.AutomatedEmailsEnabled), member.AutomatedEmailsEnabled, mergedRequest.AutomatedEmailsEnabled ?? false);
-        var mergedHonors = request.Honors is null
-            ? JsonSerializer.Deserialize<string[]>(member.Honors) ?? []
-            : NormalizeHonors(request.Honors);
         var updatedAddress = NormalizeAddress(mergedRequest.Address);
         AddChangedField(changedFields, "Address.Street", member.Address?.Street, updatedAddress?.Street);
         AddChangedField(changedFields, "Address.City", member.Address?.City, updatedAddress?.City);
@@ -222,15 +217,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
         member.HasNoBankAccount = mergedRequest.HasNoBankAccount ?? false;
         member.EmailConsentStatus = mergedRequest.EmailConsentStatus is "Granted" or "Revoked" ? mergedRequest.EmailConsentStatus : "Unknown";
         member.AutomatedEmailsEnabled = mergedRequest.AutomatedEmailsEnabled ?? false;
-        if (request.Honors is not null)
-        {
-            var existingHonors = JsonSerializer.Deserialize<string[]>(member.Honors) ?? [];
-            if (!existingHonors.SequenceEqual(mergedHonors, StringComparer.Ordinal))
-            {
-                changedFields.Add(nameof(member.Honors));
-                member.Honors = JsonSerializer.Serialize(mergedHonors);
-            }
-        }
 
         if (request.Memberships is not null)
         {
@@ -525,7 +511,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             ExitDate = request.ExitDate ?? member.ExitDate,
             Status = request.Status ?? member.Status,
             Memberships = request.Memberships,
-            Honors = request.Honors,
             HasNoBankAccount = request.HasNoBankAccount ?? member.HasNoBankAccount,
             EmailConsentStatus = request.EmailConsentStatus ?? member.EmailConsentStatus,
             AutomatedEmailsEnabled = request.AutomatedEmailsEnabled ?? member.AutomatedEmailsEnabled,
@@ -598,14 +583,6 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
     /// <summary>Wandelt optionale Leerwerte in null um und entfernt äußere Leerzeichen.</summary>
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    /// <summary>Entfernt leere Ehrungseinträge und normalisiert den Freitext vor dem Speichern.</summary>
-    private static string[] NormalizeHonors(IEnumerable<string?>? honors) =>
-        (honors ?? [])
-            .Select(honor => honor?.Trim())
-            .Where(honor => !string.IsNullOrWhiteSpace(honor))
-            .Select(honor => honor!)
-            .ToArray();
 
     /// <summary>Normalisiert die Pflichtfelder einer validierten Adresse vor dem Speichern.</summary>
     private static MemberAddress? NormalizeAddress(MemberAddressRequest? address) =>
@@ -763,9 +740,21 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
         var paymentHistory = includePaymentHistory
             ? await BuildPaymentHistoryAsync(member, includeCoursePayments, cancellationToken)
             : new MemberPaymentHistoryResponse([], []);
+        var honorRows = await (from assignment in dbContext.MemberHonors.AsNoTracking()
+            join honor in dbContext.Honors.AsNoTracking()
+                on new { assignment.OrganizationId, assignment.HonorId } equals new { honor.OrganizationId, honor.HonorId }
+            where assignment.OrganizationId == member.OrganizationId && assignment.MemberId == member.MemberId
+            select new { honor.HonorId, honor.Name, honor.Description, honor.FeeExemptionScope, honor.IsActive, assignment.AwardedAt })
+            .ToListAsync(cancellationToken);
+        var honors = honorRows
+            .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.HonorId)
+            .Select(item => new MemberHonorResponse(
+                item.HonorId, item.Name, item.Description, item.FeeExemptionScope, item.IsActive, item.AwardedAt))
+            .ToArray();
         if (timedAssignments.Count == 0) return ToResponse(member, groupIds, oldFieldId, oldNumberConflict,
             paysForOthers, paidForMembers, payerMemberId, payerMemberName, externalPayerId, externalPayerName,
-            mainMembership, memberGroups, paymentHistory);
+            mainMembership, honors, memberGroups, paymentHistory);
         var zone = await dbContext.Organizations.AsNoTracking().Where(item => item.OrganizationId == member.OrganizationId)
             .Select(item => item.TimeZone).SingleAsync(cancellationToken);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
@@ -773,7 +762,7 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             .Select(item => item.GroupId);
         return ToResponse(member, groupIds.Union(activeGroups).ToArray(), oldFieldId, oldNumberConflict,
             paysForOthers, paidForMembers, payerMemberId, payerMemberName, externalPayerId, externalPayerName,
-            mainMembership, memberGroups, paymentHistory);
+            mainMembership, honors, memberGroups, paymentHistory);
     }
 
     /// <summary>Liest die Beitragsforderungen sowie SEPA-Abbuchungen und Stornierungen aus Beiträgen und Kursen eines Mitglieds.</summary>
@@ -873,7 +862,8 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
     private static MemberProfileResponse ToResponse(Member member, IReadOnlyList<Guid> groupIds, Guid? oldFieldId,
         bool oldNumberConflict, bool paysForOthers, IReadOnlyList<MemberPaidForResponse> paidForMembers,
         Guid? payerMemberId, string? payerMemberName, Guid? externalPayerId, string? externalPayerName,
-        MainMembershipResponse? mainMembership, IReadOnlyList<MemberGroupResponse>? groups = null,
+        MainMembershipResponse? mainMembership, IReadOnlyList<MemberHonorResponse> honors,
+        IReadOnlyList<MemberGroupResponse>? groups = null,
         MemberPaymentHistoryResponse? paymentHistory = null) =>
         new(
             member.MemberId,
@@ -906,7 +896,7 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             JsonSerializer.Deserialize<Dictionary<Guid, string?>>(member.CustomFieldValues) ?? [],
             member.Phone,
             member.Mobile,
-            JsonSerializer.Deserialize<string[]>(member.Honors) ?? [],
+            honors,
             member.MemberNumber,
             oldFieldId,
             oldNumberConflict,

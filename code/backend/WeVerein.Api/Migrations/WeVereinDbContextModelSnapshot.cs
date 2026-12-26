@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225221946_Stage20MemberInvitationBatches";
+    public override string LastMigrationId => "20261226091554_AddHonors";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -987,6 +987,9 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("FeeExemptionHonorId")
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid?>("GroupId")
                     .HasColumnType("TEXT");
 
@@ -1020,6 +1023,8 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrganizationId", "ContributionRunId");
 
                 b.HasIndex("OrganizationId", "ExternalPayerId");
+
+                b.HasIndex("OrganizationId", "FeeExemptionHonorId");
 
                 b.HasIndex("OrganizationId", "MemberId");
 
@@ -2849,6 +2854,45 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.Honor", b =>
+            {
+                b.Property<Guid>("HonorId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FeeExemptionScope")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("None");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("HonorId");
+
+                b.HasIndex("OrganizationId", "Name")
+                    .IsUnique();
+
+                b.ToTable("Honors");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Location", b =>
             {
                 b.Property<Guid>("LocationId")
@@ -3058,12 +3102,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
 
-                b.Property<string>("Honors")
-                    .IsRequired()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("TEXT")
-                    .HasDefaultValueSql("'[]'");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
@@ -3218,6 +3256,34 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_MemberBankAccounts_Identifier", "\"Iban\" IS NOT NULL OR \"AccountHolder\" IS NOT NULL");
                     });
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberHonor", b =>
+            {
+                b.Property<Guid>("MemberHonorId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly?>("AwardedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("HonorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberHonorId");
+
+                b.HasIndex("OrganizationId", "HonorId");
+
+                b.HasIndex("OrganizationId", "MemberId", "HonorId")
+                    .IsUnique();
+
+                b.ToTable("MemberHonors");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.MemberImportIdentity", b =>
@@ -4594,6 +4660,12 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasPrincipalKey("OrganizationId", "ExternalPayerId")
                     .OnDelete(DeleteBehavior.Restrict);
 
+                b.HasOne("WeVerein.Api.Domain.Honor", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "FeeExemptionHonorId")
+                    .HasPrincipalKey("OrganizationId", "HonorId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 b.HasOne("WeVerein.Api.Domain.Group", null)
                     .WithMany()
                     .HasForeignKey("OrganizationId", "GroupId")
@@ -5245,6 +5317,15 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.Honor", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Location", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
@@ -5351,6 +5432,29 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("OrganizationId", "PayerMemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberHonor", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Honor", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "HonorId")
+                    .HasPrincipalKey("OrganizationId", "HonorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Member", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MemberId")
+                    .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.MemberImportIdentity", b =>

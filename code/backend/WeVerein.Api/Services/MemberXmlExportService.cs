@@ -149,6 +149,15 @@ public sealed class MemberXmlExportService(WeVereinDbContext db, string? tempDir
                 .Where(item => item.OrganizationId == organizationId && item.EntityType == "Member" && !item.IsDeleted)
                 .OrderBy(item => item.SortOrder).ThenBy(item => item.Label).ThenBy(item => item.CustomFieldId)
                 .ToListAsync(cancellationToken);
+            var honorRows = await (from assignment in db.MemberHonors.AsNoTracking()
+                join honor in db.Honors.AsNoTracking()
+                    on new { assignment.OrganizationId, assignment.HonorId } equals new { honor.OrganizationId, honor.HonorId }
+                where assignment.OrganizationId == organizationId && includedIds.Contains(assignment.MemberId)
+                select new { assignment.MemberId, honor.Name }).ToListAsync(cancellationToken);
+            var honorsByMember = honorRows.GroupBy(item => item.MemberId)
+                .ToDictionary(group => group.Key,
+                    group => group.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList());
 
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
@@ -170,7 +179,7 @@ public sealed class MemberXmlExportService(WeVereinDbContext db, string? tempDir
                     await WriteMemberAsync(writer, included, payingForOthersIds.Contains(included.Member.MemberId),
                         membershipsByMember, membershipGroupIds, contributionAssignmentsByMember, contributionGroupsById,
                         payerAssignmentByMemberId, allBankAccounts, allMandates, contactsByMember, groupAssignments,
-                        memberGroupIds, groupNames, mainGroupIds, customFieldDefinitions);
+                        memberGroupIds, groupNames, mainGroupIds, customFieldDefinitions, honorsByMember);
                 await writer.WriteEndElementAsync();
                 await writer.WriteStartElementAsync(null, "ExternalPayers", null);
                 foreach (var externalPayer in externalPayers)
@@ -241,7 +250,8 @@ public sealed class MemberXmlExportService(WeVereinDbContext db, string? tempDir
         IReadOnlyDictionary<Guid, Guid[]> memberGroupIds,
         IReadOnlyDictionary<Guid, string> groupNames,
         IReadOnlyDictionary<Guid, Guid> mainGroupIds,
-        IReadOnlyList<CustomFieldDefinition> customFieldDefinitions)
+        IReadOnlyList<CustomFieldDefinition> customFieldDefinitions,
+        IReadOnlyDictionary<Guid, List<string>> honorsByMember)
     {
         var member = included.Member;
         await writer.WriteStartElementAsync(null, "Member", null);
@@ -267,10 +277,10 @@ public sealed class MemberXmlExportService(WeVereinDbContext db, string? tempDir
         await WriteElementAsync(writer, "Status", member.Status);
 
         await writer.WriteStartElementAsync(null, "Honors", null);
-        foreach (var honor in ParseStringArray(member.Honors))
+        if (honorsByMember.TryGetValue(member.MemberId, out var memberHonors))
         {
-            if (string.IsNullOrWhiteSpace(honor)) continue;
-            await WriteElementAsync(writer, "Honor", honor);
+            foreach (var honor in memberHonors.Where(honor => !string.IsNullOrWhiteSpace(honor)))
+                await WriteElementAsync(writer, "Honor", honor);
         }
         await writer.WriteEndElementAsync();
 

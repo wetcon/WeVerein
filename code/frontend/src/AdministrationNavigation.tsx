@@ -3,7 +3,7 @@ import NavigationIcon from './NavigationIcon'
 import type { OperationsSection } from './OperationsPage'
 
 export type AdministrationSection = 'organization' | 'administrators' | 'roles' | 'groups' | 'customFields' | OperationsSection
-type AdministrationTarget = AdministrationSection | 'contributions'
+export type AdministrationTarget = AdministrationSection | 'contributions' | 'honors'
 
 type AdministrationNavigationProps = {
   /** Markiert den aktuell geöffneten Bereich innerhalb der Administration. */
@@ -14,6 +14,8 @@ type AdministrationNavigationProps = {
   onSelectSection: (section: AdministrationSection) => void
   /** Öffnet die Beitragsverwaltung. */
   onNavigateContributions: () => void
+  /** Öffnet die Katalogverwaltung der Ehrungen. */
+  onNavigateHonors?: () => void
 }
 
 /** Zeigt unter „Administration“ auf jeder Seite dieselben berechtigten Menüeinträge und blendet sie ein oder aus. */
@@ -22,6 +24,7 @@ export default function AdministrationNavigation({
   permissions,
   onSelectSection,
   onNavigateContributions,
+  onNavigateHonors,
 }: AdministrationNavigationProps) {
   const canReadAdministration = permissions.includes('administration.read')
   const canReadMembers = permissions.includes('members.read')
@@ -68,7 +71,7 @@ export default function AdministrationNavigation({
             {renderSection('groups', 'Gruppen', 'groups')}
             {renderSection('customFields', 'Individuelle Felder', 'customFields')}
           </>}
-          {canReadMembers && (
+          {canReadMembers && <>
             <button
               className={`dt-nav__item ${active === 'contributions' ? 'is-active' : ''}`}
               type="button"
@@ -77,7 +80,15 @@ export default function AdministrationNavigation({
             >
               <NavigationIcon name="contributions" />Beiträge
             </button>
-          )}
+            <button
+              className={`dt-nav__item ${active === 'honors' ? 'is-active' : ''}`}
+              type="button"
+              aria-current={active === 'honors' ? 'page' : undefined}
+              onClick={onNavigateHonors ?? (() => window.location.assign('/?bereich=ehrungen'))}
+            >
+              <NavigationIcon name="honors" />Ehrungen
+            </button>
+          </>}
           {canReadAudit && <>
             {renderSection('audit', 'Änderungsprotokoll', 'audit')}
             {renderSection('login', 'Anmeldeprotokoll', 'login')}

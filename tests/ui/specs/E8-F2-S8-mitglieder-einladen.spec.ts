@@ -44,7 +44,7 @@ test.describe('S8 Mitglieder gesammelt zum Zugang einladen', () => {
       expect((await response.json() as { token: string }).token).toBeTruthy()
     }
 
-    await dialog.getByRole('button', { name: 'Schließen' }).click()
+    await dialog.getByRole('button', { name: 'Schließen', exact: true }).click()
     await page.getByText('Einladungsläufe anzeigen').click()
     const runs = page.locator('.member-access-overview').filter({ hasText: 'Einladungsläufe anzeigen' })
     await expect(runs).toContainText('Abgeschlossen')

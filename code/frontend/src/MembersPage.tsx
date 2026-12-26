@@ -14,6 +14,7 @@ import EmailLogsPanel from './EmailLogsPanel'
 import { MemberAccessManagement, MemberAccessOverview } from './MemberAccess'
 import { MemberInvitationDialogPanel, MemberInvitationRuns, type MemberInvitationSelection } from './MemberInvitations'
 import AdmissionRequestsPanel from './AdmissionRequestsPanel'
+import FamilyGroupsPanel from './FamilyGroupsPanel'
 
 type Member = {
   memberId: string
@@ -450,6 +451,7 @@ function MembersPage({
   const [section, setSection] = useState<MembersSection>(() => {
     const requested = new URLSearchParams(window.location.search).get('mitgliederabschnitt')
     if (requested === 'exits' || requested === 'emailLogs' || requested === 'admissions') return requested
+    if (requested === 'familyGroups' && canRead && canReadAdministrationData) return requested
     if (requested === 'import' && canWrite && canPreviewDfbNet) return requested
     return 'members'
   })
@@ -1499,11 +1501,12 @@ function MembersPage({
         <header className="dt-topbar">
           <div>
             <p className="dt-kicker">Mitgliederverwaltung</p>
-            <h1>{section === 'import' ? 'Import' : section === 'exits' ? 'Austritte' : section === 'admissions' ? 'Aufnahmen' : section === 'emailLogs' ? 'Email Logs' : 'Mitglieder'}<span className="dt-dot">.</span></h1>
+            <h1>{section === 'import' ? 'Import' : section === 'exits' ? 'Austritte' : section === 'admissions' ? 'Aufnahmen' : section === 'familyGroups' ? 'Familiengruppen' : section === 'emailLogs' ? 'Email Logs' : 'Mitglieder'}<span className="dt-dot">.</span></h1>
           </div>
-          {canWrite && section !== 'import' && section !== 'emailLogs' && section !== 'admissions' && <button className="dt-btn dt-btn--primary" type="button" onClick={openCreate}>Mitglied anlegen</button>}
+          {canWrite && section !== 'import' && section !== 'emailLogs' && section !== 'admissions' && section !== 'familyGroups' && <button className="dt-btn dt-btn--primary" type="button" onClick={openCreate}>Mitglied anlegen</button>}
         </header>
         <div className="dt-content">
+          {section === 'familyGroups' && <FamilyGroupsPanel onOpenMember={openProfile} />}
           {section === 'admissions' && <AdmissionRequestsPanel canWrite={canWrite} onOpenMember={openProfile} />}
           {section === 'import' && canWrite && canPreviewDfbNet && <DfbNetPreview canRestoreMember={canDeleteMember} />}
           {section === 'emailLogs' && <EmailLogsPanel module="member-portal" canRead={canRead} onOpenRelated={(type, _id, recipient) => {

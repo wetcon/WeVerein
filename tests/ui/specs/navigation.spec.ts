@@ -34,7 +34,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   const members = nav.getByRole('button', { name: 'Mitglieder', exact: true })
   const exits = nav.getByRole('button', { name: 'Austritte', exact: true })
   const administration = nav.getByRole('button', { name: 'Administration', exact: true })
-  await expect(nav.getByRole('button')).toHaveCount(8)
+  await expect(nav.getByRole('button')).toHaveCount(9)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
@@ -107,7 +107,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await nav.getByRole('button', { name: 'Mitglieder', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Mitglieder', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(administration).toHaveAttribute('aria-expanded', 'false')
-  await expect(nav.getByRole('button')).toHaveCount(8)
+  await expect(nav.getByRole('button')).toHaveCount(9)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
   await expect(nav.getByRole('button')).toHaveCount(17)

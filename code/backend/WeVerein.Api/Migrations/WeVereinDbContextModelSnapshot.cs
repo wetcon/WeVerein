@@ -1113,10 +1113,21 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("IsFamilyContribution")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<bool>("IsMandatory")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
+
+                b.Property<int?>("MaxAdults")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("MaxPersonsUpTo18")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()

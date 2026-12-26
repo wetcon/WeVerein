@@ -642,6 +642,77 @@ public sealed class AuthenticationTests
         Assert.Equal(1, member.MemberNumber);
     }
 
+    /// <summary>Verlangt für die Familiengruppen-Auswertung beide Leserechte und weist Nicht-Familienbeiträge ab.</summary>
+    [Fact]
+    public async Task FamilyGroupEvaluationRequiresBothReadPermissionsAndRejectsNonFamilyContributions()
+    {
+        await using var factory = new TestApplication();
+        using var client = CreateClient(factory);
+        var administratorId = await SeedAdministratorAsync(factory);
+        var familyId = Guid.NewGuid();
+        var normalId = Guid.NewGuid();
+        var foreignId = Guid.NewGuid();
+        var foreignOrganizationId = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
+            var organizationId = await db.Users.Where(user => user.Id == administratorId)
+                .Select(user => user.OrganizationId).SingleAsync();
+            db.Organizations.Add(new Organization
+            {
+                OrganizationId = foreignOrganizationId, Name = "Fremdverein", CreatedAt = DateTimeOffset.UtcNow
+            });
+            db.ContributionGroups.AddRange(
+                new ContributionGroup
+                {
+                    ContributionGroupId = familyId, OrganizationId = organizationId, Name = "Familienbeitrag",
+                    AnnualAmount = 100m, Currency = "EUR", EntryRule = "FullYear", IsActive = true,
+                    Scope = "Main", IsFamilyContribution = true, MaxAdults = 2
+                },
+                new ContributionGroup
+                {
+                    ContributionGroupId = normalId, OrganizationId = organizationId, Name = "Normaltarif",
+                    AnnualAmount = 70m, Currency = "EUR", EntryRule = "FullYear", IsActive = true,
+                    Scope = "Main", IsFamilyContribution = false
+                },
+                new ContributionGroup
+                {
+                    ContributionGroupId = foreignId, OrganizationId = foreignOrganizationId, Name = "Fremder Familienbeitrag",
+                    AnnualAmount = 100m, Currency = "EUR", EntryRule = "FullYear", IsActive = true,
+                    Scope = "Main", IsFamilyContribution = true
+                });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        var url = $"/api/contributions/groups/{familyId}/family-groups";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(url)).StatusCode);
+        await AddPermissionAsync(factory, administratorId, "administration.read");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(url)).StatusCode);
+        await AddPermissionAsync(factory, administratorId, "members.read");
+        var response = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var evaluation = await response.Content.ReadFromJsonAsync<FamilyGroupEvaluationResponse>();
+        Assert.Equal(familyId, evaluation!.ContributionGroupId);
+        Assert.True(evaluation.IsFamilyContribution);
+        Assert.Equal(2, evaluation.MaxAdults);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await userManager.FindByIdAsync(administratorId.ToString());
+            var adminReadClaim = (await userManager.GetClaimsAsync(administrator!))
+                .Single(claim => claim.Type == "permission" && claim.Value == "administration.read");
+            Assert.True((await userManager.RemoveClaimAsync(administrator!, adminReadClaim)).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(url)).StatusCode);
+        await AddPermissionAsync(factory, administratorId, "administration.read");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(
+            $"/api/contributions/groups/{normalId}/family-groups")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
+            $"/api/contributions/groups/{Guid.NewGuid()}/family-groups")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
+            $"/api/contributions/groups/{foreignId}/family-groups")).StatusCode);
+    }
+
     /// <summary>Ergänzt eine Berechtigung für ein vorhandenes Administrationskonto im Testhost.</summary>
     private static async Task AddPermissionAsync(TestApplication factory, Guid administratorId, string permission)
     {

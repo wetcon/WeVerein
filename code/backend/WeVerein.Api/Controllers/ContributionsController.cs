@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Security;
 using WeVerein.Api.Services;
@@ -10,7 +11,7 @@ namespace WeVerein.Api.Controllers;
 [ApiController]
 [Authorize(Policy = "MembersRead")]
 [Route("api/contributions")]
-public sealed class ContributionsController(IContributionService service) : ControllerBase
+public sealed class ContributionsController(IContributionService service, AdministrationService administration) : ControllerBase
 {
     /// <summary>Liefert die Beitragsgruppen des Vereins.</summary>
     [HttpGet("groups")]
@@ -126,6 +127,29 @@ public sealed class ContributionsController(IContributionService service) : Cont
             var payer = await service.SetPayerAsync(organizationId, actorId, memberId, request, cancellationToken);
             return payer is null ? NotFound() : Ok(payer);
         });
+
+    /// <summary>Liefert die Familiengruppen-Auswertung eines Familienbeitrags zum aktuellen Stichtag.</summary>
+    [HttpGet("groups/{contributionGroupId:guid}/family-groups")]
+    [Authorize(Policy = "AdministrationRead")]
+    public async Task<IActionResult> FamilyGroups(Guid contributionGroupId, CancellationToken cancellationToken)
+    {
+        if (!TryGetOrganization(out var organizationId)) return Forbid();
+        try
+        {
+            var result = await administration.ListFamilyGroupsAsync(organizationId, contributionGroupId, cancellationToken);
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(contributionGroupId), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    /// <summary>Liest die Organisation der angemeldeten Administrationssitzung.</summary>
+    private bool TryGetOrganization(out Guid organizationId) =>
+        Guid.TryParse(User.FindFirstValue("organization_id"), out organizationId) &&
+        organizationId != Guid.Empty;
 
     /// <summary>Prüft den Organisationskontext und übersetzt erwartete Fachfehler in HTTP-Antworten.</summary>
     private async Task<IActionResult> ExecuteAsync(Func<Guid, Guid, Task<IActionResult>> action)

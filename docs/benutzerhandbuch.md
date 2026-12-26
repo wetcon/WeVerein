@@ -2,7 +2,7 @@
 
 ## Meta
 - **Stand:** 2026-12-26
-- **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
+- **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `ContributionsPage.tsx`, `FamilyGroupsPanel.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
 
 ## Worum geht es hier?
 WeVerein besteht aus zwei Bereichen. Die **Vereinsverwaltung** ist für Administrierende und Vereinsämter. Der **Mitgliederbereich** ist die persönliche App für Mitglieder. Beide Bereiche sind über den Kopf der Anmeldeseite erreichbar und trennen ihre Sitzungen voneinander.
@@ -17,7 +17,7 @@ WeVerein besteht aus zwei Bereichen. Die **Vereinsverwaltung** ist für Administ
 Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. Welche Einträge sichtbar sind, hängt von den Rechten des Kontos ab.
 
 - **Dashboard:** Kennzahlen, aktuelle Änderungen, Handlungsbedarf wie offene Anträge sowie persönlich auswählbare Widgets.
-- **Mitglieder:** Mitglieder suchen, filtern, anlegen, bearbeiten, austreten lassen oder endgültig löschen. Im Profil stehen Stammdaten (einschließlich Ehrungen), Mitgliedschaften, Finanzen und Zugang. Die Zahlungshistorie zeigt Beiträge, SEPA-Ereignisse und – mit Finanz- und Kurs-Leserecht – ausgeführte Kurs-Einzüge.
+- **Mitglieder:** Mitglieder suchen, filtern, anlegen, bearbeiten, austreten lassen oder endgültig löschen. Im Profil stehen Stammdaten, Mitgliedschaften, Ehrungen, Finanzen und Zugang. Die Zahlungshistorie zeigt Beiträge, SEPA-Ereignisse und – mit Finanz- und Kurs-Leserecht – ausgeführte Kurs-Einzüge. Unter **Mitglieder → Familiengruppen** wählt man einen Familienbeitrag und sieht nur Mitglieder mit diesem Beitrag sowie je Mitglied die weiteren Personen der Familiengruppe mit Alter, Beiträgen und rot/grünem Regelstatus („OK“ / „Nicht OK“). Die Liste lässt sich nach Regelstatus filtern.
 - **BLSV-Bestandserhebung:** In der Mitgliederliste und unter **Verbände → BLSV → Export** erstellt diese Aktion die Excel-Datei für verein360. Hinterlegen Sie vorher unter **Administration**, **Gruppen** je Sparte das Kürzel aus verein360 und markieren Sie die Abteilungen, die für die Verbandsmeldung relevant sind, oder nutzen Sie **Verbände → BLSV → Zuordnen der Gruppen auf Basis der Liste**: Dort importieren Sie die BLSV-Zuordnungsliste als CSV, lassen aktive, relevante Gruppen automatisch abgleichen und ergänzen offene Gruppen manuell. Der Dialog nennt Mitglieder, bei denen noch Angaben oder eine Gruppe mit Kürzel fehlen.
 - **Mitgliederstatistiken:** Unter **Verbände → Mitgliederstatistiken** Statistikvorlagen mit Altersstufen, Altersberechnung und optionaler Geschlechteraufschlüsselung pflegen; Auswertungen für einen Stichtag und den Gesamtverein oder ausgewählte Gruppen erstellen, als Tabelle und Balkendiagramm ansehen, als CSV exportieren und bestätigt löschen. Gespeicherte Auswertungen bleiben unverändert. Reguläre Gruppenzugehörigkeiten werden in **Administration → Gruppen → Zuordnungen** mit „Beenden“ samt Zeitraum erhalten; „Zuordnung entfernen“ bleibt die ausdrückliche Korrektur einer irrtümlichen Erfassung.
 - **Online-Aufnahme:** Aufnahmeformular konfigurieren und veröffentlichen, Link und iframe-Einbettungscode kopieren, Aufnahmeanträge prüfen und als Mitglied übernehmen.
@@ -28,7 +28,7 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 - **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
 - **Verbände:** BLSV-Bestandserhebung exportieren oder die BLSV-Zuordnungsliste importieren und Gruppen den Sparten zuordnen (benötigt Mitgliederlese-, Administrationslese- und für Schreibaktionen Administrationsschreibrecht).
 - **Buchhaltung und Finanzen:** Beitragslauf für SEPA-Lastschriften vorbereiten, exportieren, Einzug bestätigen und Rückgaben erfassen.
-- **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität.
+- **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität. Unter **Administration → Beiträge** werden Familienbeiträge gekennzeichnet und deren Personengrenzen gepflegt; die Auswertung erfolgt unter **Mitglieder → Familiengruppen**.
 
 ## Mitglieder-App
 Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.

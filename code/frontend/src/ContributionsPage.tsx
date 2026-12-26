@@ -8,7 +8,7 @@ type Rule = 'FullYear' | 'MonthlyProrated' | 'NextYear'
 type ContributionScope = 'Main' | 'Group'
 type AgeTier = { ageFrom: number; ageTo: number | null; annualAmount: number }
 type AgeTierDraft = { ageFrom: string; ageTo: string; annualAmount: string }
-type Group = { contributionGroupId: string; name: string; annualAmount: number | null; currency: string; entryRule: Rule; isActive: boolean; scope: ContributionScope; isMandatory: boolean; ageTiers: AgeTier[]; groupId?: string | null; groupName?: string | null }
+type Group = { contributionGroupId: string; name: string; annualAmount: number | null; currency: string; entryRule: Rule; isActive: boolean; scope: ContributionScope; isMandatory: boolean; isFamilyContribution?: boolean; maxAdults?: number | null; maxPersonsUpTo18?: number | null; ageTiers: AgeTier[]; groupId?: string | null; groupName?: string | null }
 type Assignment = {
   assignmentId: string
   contributionGroupId: string
@@ -117,6 +117,9 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
   const [ageTiers, setAgeTiers] = useState<AgeTierDraft[]>([])
   const [isActive, setIsActive] = useState(true)
   const [isMandatory, setIsMandatory] = useState(false)
+  const [isFamilyContribution, setIsFamilyContribution] = useState(false)
+  const [maxAdults, setMaxAdults] = useState('')
+  const [maxPersonsUpTo18, setMaxPersonsUpTo18] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [working, setWorking] = useState(false)
@@ -205,6 +208,9 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
     })))
     setIsActive(group?.isActive ?? true)
     setIsMandatory(group?.isMandatory ?? false)
+    setIsFamilyContribution(group?.isFamilyContribution ?? false)
+    setMaxAdults(group?.maxAdults != null ? String(group.maxAdults) : '')
+    setMaxPersonsUpTo18(group?.maxPersonsUpTo18 != null ? String(group.maxPersonsUpTo18) : '')
     setEditing(group ?? 'new')
   }
 
@@ -228,6 +234,19 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
       }
       parsedTiers.push({ ageFrom, ageTo, annualAmount: tierAmount })
     }
+    const showFamilyLimits = isFamilyContribution && parsedAmount > 0
+    let parsedMaxAdults: number | null = null
+    let parsedMaxPersonsUpTo18: number | null = null
+    if (showFamilyLimits) {
+      if (maxAdults.trim() !== '') {
+        if (!/^\d+$/.test(maxAdults.trim())) { setError('Bitte geben Sie für die maximale Anzahl Erwachsene eine nichtnegative ganze Zahl ein.'); return }
+        parsedMaxAdults = Number(maxAdults)
+      }
+      if (maxPersonsUpTo18.trim() !== '') {
+        if (!/^\d+$/.test(maxPersonsUpTo18.trim())) { setError('Bitte geben Sie für die maximale Anzahl Personen bis einschließlich 18 Jahre eine nichtnegative ganze Zahl ein.'); return }
+        parsedMaxPersonsUpTo18 = Number(maxPersonsUpTo18)
+      }
+    }
     setWorking(true)
     setError('')
     try {
@@ -237,6 +256,7 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
         body: JSON.stringify({
           name: groupName, annualAmount: parsedAmount, currency: 'EUR', entryRule: rule, isActive, scope,
           isMandatory: scope === 'Group' && isMandatory, ageTiers: parsedTiers,
+          isFamilyContribution, maxAdults: parsedMaxAdults, maxPersonsUpTo18: parsedMaxPersonsUpTo18,
         }),
       })
       setEditing(null)
@@ -363,6 +383,10 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
     } finally { setWorking(false) }
   }
 
+  const parsedAmountForFamilyLimits = amount.trim() === '' ? null : Number(amount.replace(',', '.'))
+  const showFamilyLimits = isFamilyContribution && parsedAmountForFamilyLimits !== null &&
+    Number.isFinite(parsedAmountForFamilyLimits) && parsedAmountForFamilyLimits > 0
+
   return <div className="dt-app">
     <AppSidebar
       email={email}
@@ -426,7 +450,12 @@ function ContributionsPage({ email, organizationName, organizationLogoUrl, organ
       </div>
     </main>
     {editing && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !working) setEditing(null) }}><section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="contribution-title"><div className="dt-modal__head"><h2 id="contribution-title">{editing === 'new' ? 'Beitragsgruppe anlegen' : 'Beitragsgruppe bearbeiten'}</h2><button className="dt-modal__close" type="button" aria-label="Schließen" disabled={working} onClick={() => setEditing(null)}>×</button></div>
-      <form onSubmit={(event) => void saveGroup(event)}><div className="dt-modal__body"><div className="dt-form"><label className="dt-field"><span className="dt-field__label">Name</span><input className="dt-input" required maxLength={200} value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label><label className="dt-field"><span className="dt-field__label">Geltungsbereich</span><select className="dt-select" aria-label="Geltungsbereich" required value={scope} onChange={(event) => { const nextScope = event.target.value as ContributionScope; setScope(nextScope); if (nextScope === 'Main') setIsMandatory(false) }}><option value="Main">Beitrag für den Hauptverein</option><option value="Group">Gruppenbeitrag</option></select></label>{scope === 'Group' && <label className="dt-check"><input type="checkbox" aria-label="Obligatorischer Gruppenbeitrag" checked={isMandatory} onChange={(event) => setIsMandatory(event.target.checked)} />Obligatorischer Gruppenbeitrag (wird bei Gruppenzuordnung automatisch zugewiesen)</label>}<label className="dt-field"><span className="dt-field__label">Jahresbetrag in Euro</span><input className="dt-input" inputMode="decimal" required value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label className="dt-field"><span className="dt-field__label">Eintrittsregel</span><select className="dt-select" value={rule} onChange={(event) => setRule(event.target.value as Rule)}>{Object.entries(ruleLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+      <form onSubmit={(event) => void saveGroup(event)}><div className="dt-modal__body"><div className="dt-form"><label className="dt-field"><span className="dt-field__label">Name</span><input className="dt-input" required maxLength={200} value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label><label className="dt-field"><span className="dt-field__label">Geltungsbereich</span><select className="dt-select" aria-label="Geltungsbereich" required value={scope} onChange={(event) => { const nextScope = event.target.value as ContributionScope; setScope(nextScope); if (nextScope === 'Main') setIsMandatory(false) }}><option value="Main">Beitrag für den Hauptverein</option><option value="Group">Gruppenbeitrag</option></select></label>{scope === 'Group' && <label className="dt-check"><input type="checkbox" aria-label="Obligatorischer Gruppenbeitrag" checked={isMandatory} onChange={(event) => setIsMandatory(event.target.checked)} />Obligatorischer Gruppenbeitrag (wird bei Gruppenzuordnung automatisch zugewiesen)</label>}<label className="dt-field"><span className="dt-field__label">Jahresbetrag in Euro</span><input className="dt-input" inputMode="decimal" required value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label className="dt-check"><input type="checkbox" aria-label="Familienbeitrag" checked={isFamilyContribution} onChange={(event) => setIsFamilyContribution(event.target.checked)} />Familienbeitrag</label><label className="dt-field"><span className="dt-field__label">Eintrittsregel</span><select className="dt-select" value={rule} onChange={(event) => setRule(event.target.value as Rule)}>{Object.entries(ruleLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        {showFamilyLimits && <>
+          <label className="dt-field"><span className="dt-field__label">Maximale Erwachsene</span><input className="dt-input" type="number" min={0} step={1} placeholder="Keine Begrenzung" value={maxAdults} onChange={(event) => setMaxAdults(event.target.value)} /></label>
+          <label className="dt-field"><span className="dt-field__label">Maximale Personen bis einschließlich 18 Jahre</span><input className="dt-input" type="number" min={0} step={1} placeholder="Keine Begrenzung" value={maxPersonsUpTo18} onChange={(event) => setMaxPersonsUpTo18(event.target.value)} /></label>
+          <p className="dt-muted dt-field--12">Leer lassen bedeutet keine Begrenzung. Der Wert 0 bedeutet, dass keine Person dieser Altersgruppe zugelassen ist. Die zulässige Personenzahl kann je Familienbeitrag unterschiedlich sein.</p>
+        </>}
         <div className="dt-field dt-field--12">
           <span className="dt-field__label">Altersstaffelung</span>
           <p className="dt-muted">Ohne Altersstufen gilt der Jahresbetrag für alle Mitglieder. Altersstufen müssen ab 0 lückenlos sein; die letzte Stufe hat kein Bis-Alter.</p>

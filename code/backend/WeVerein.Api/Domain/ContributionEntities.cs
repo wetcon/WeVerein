@@ -20,6 +20,15 @@ public sealed class ContributionGroup
     /// <summary>Kennzeichnet einen Gruppenbeitrag, der bei der Gruppenzuordnung eines Mitglieds automatisch zugewiesen wird.</summary>
     public bool IsMandatory { get; set; }
 
+    /// <summary>Kennzeichnet einen Beitrag unabhängig vom Geltungsbereich als Familienbeitrag.</summary>
+    public bool IsFamilyContribution { get; set; }
+
+    /// <summary>Optionale Höchstzahl erwachsener Personen in einer Familiengruppe.</summary>
+    public int? MaxAdults { get; set; }
+
+    /// <summary>Optionale Höchstzahl von Personen bis einschließlich 18 Jahren in einer Familiengruppe.</summary>
+    public int? MaxPersonsUpTo18 { get; set; }
+
     public bool CreatedFromDfbNet { get; set; }
     public decimal? SourceAmount { get; set; }
     public string? SourceInterval { get; set; }

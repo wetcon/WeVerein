@@ -2,7 +2,7 @@ import { useState } from 'react'
 import NavigationIcon from './NavigationIcon'
 import IntegrationsNavigation, { type IntegrationSection } from './IntegrationsNavigation'
 
-export type MembersSection = 'members' | 'import' | 'exits' | 'admissions' | 'emailLogs'
+export type MembersSection = 'members' | 'import' | 'exits' | 'admissions' | 'familyGroups' | 'emailLogs'
 
 type Props = {
   active: MembersSection | null
@@ -17,6 +17,7 @@ type Props = {
 export default function MembersNavigation({ active, integrationsActive = null, permissions, onNavigateMembers, onNavigateSection, onNavigateIntegrations }: Props) {
   const canRead = permissions.includes('members.read')
   const canReadIntegrations = permissions.includes('administration.read') || permissions.includes('administration.write')
+  const canEvaluateFamilyGroups = canRead && permissions.includes('administration.read')
   const canWrite = permissions.includes('members.write')
   const canPreviewDfbNet = permissions.includes('administration.read') && canWrite &&
     permissions.includes('finance.read') && permissions.includes('finance.write')
@@ -67,6 +68,7 @@ export default function MembersNavigation({ active, integrationsActive = null, p
         {canWrite && canPreviewDfbNet && item('import', 'Import', 'import')}
         {item('exits', 'Austritte', 'exits')}
         {item('admissions', 'Aufnahmen', 'members')}
+        {canEvaluateFamilyGroups && item('familyGroups', 'Familiengruppen', 'groups')}
         {item('emailLogs', 'Email Logs', 'email')}
       </>}
       {canReadIntegrations && <IntegrationsNavigation active={integrationsActive} permissions={permissions}

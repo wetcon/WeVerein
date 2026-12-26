@@ -409,6 +409,25 @@ if (applyMigrations)
         }
     }
 }
+// WAL erlaubt parallele Lesezugriffe während Schreibvorgängen und verhindert still zurückgerollte Updates bei gleichzeitigen Listenaktualisierungen.
+await using (var sqliteScope = app.Services.CreateAsyncScope())
+{
+    var sqliteDbContext = sqliteScope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
+    if (sqliteDbContext.Database.IsSqlite())
+    {
+        await sqliteDbContext.Database.OpenConnectionAsync();
+        try
+        {
+            await using var journalCommand = sqliteDbContext.Database.GetDbConnection().CreateCommand();
+            journalCommand.CommandText = "PRAGMA journal_mode=WAL;";
+            await journalCommand.ExecuteScalarAsync();
+        }
+        finally
+        {
+            await sqliteDbContext.Database.CloseConnectionAsync();
+        }
+    }
+}
 if (trustForwardedHeaders) app.UseForwardedHeaders();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseDefaultFiles();

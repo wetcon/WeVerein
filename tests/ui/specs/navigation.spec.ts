@@ -55,7 +55,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(members).not.toHaveAttribute('aria-current', 'page')
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(18)
   for (const button of await nav.getByRole('button').all()) {
     await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   }
@@ -110,7 +110,7 @@ test('Navigation markiert den aktiven Bereich und bleibt auf schmalen Bildschirm
   await expect(nav.getByRole('button')).toHaveCount(9)
   await administration.click()
   await expect(administration).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.getByRole('button')).toHaveCount(17)
+  await expect(nav.getByRole('button')).toHaveCount(18)
   await nav.getByRole('button', { name: 'Beiträge', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Beiträge.' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Beiträge', exact: true })).toHaveAttribute('aria-current', 'page')

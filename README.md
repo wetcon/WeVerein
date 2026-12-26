@@ -61,7 +61,7 @@ Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen 
 
 - **Frontend:** React, TypeScript und Vite
 - **Backend:** ASP.NET Core Web API mit .NET 11
-- **Datenhaltung:** SQLite und Entity Framework Core
+- **Datenhaltung:** SQLite im WAL-Modus und Entity Framework Core
 - **Tests:** .NET-Integrationstests und Playwright-UI-Tests
 - **Lokaler Betrieb:** Frontend und Backend einzeln oder Backend mit Docker Compose
 

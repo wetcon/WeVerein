@@ -1,7 +1,7 @@
 # WeVerein entwickeln
 
 ## Meta
-- **Stand:** 2026-12-25
+- **Stand:** 2026-12-26
 - **Bezug:** `code/WeVerein.slnx`, `code/backend/WeVerein.Api/Program.cs`, `code/frontend/vite.config.ts`, `docker-compose.tests.yml`, `.github/workflows/ci.yml`, `data/fc-musterstadt.db`, `data/fc-musterstadt.md`
 
 > **Geltungsbereich:** Aufbau der Anwendung, Konfiguration und isolierte Integrationstests. Die Startbefehle stehen im [Schnellstart](../README.md#schnellstart).
@@ -14,7 +14,7 @@
 
 ## Daten und Tests
 
-Beim ersten Entwicklungsstart erzeugt das Backend die SQLite-Datei und wendet die EF-Core-Migrationen an. Für eine andere Entwicklungsdatenbank vor dem Start `ConnectionStrings__Database` setzen, etwa auf `Data Source=C:/Temp/weverein-dev.db;Foreign Keys=True`. Automatische Sicherungen sind im lokalen Standardprofil abgeschaltet. Vor einer Schemaänderung eine wiederherstellbare Kopie erstellen.
+Beim ersten Entwicklungsstart erzeugt das Backend die SQLite-Datei und wendet die EF-Core-Migrationen an. Die Datenbank läuft im WAL-Modus, damit parallele Lesezugriffe Schreibvorgänge nicht blockieren; dabei können `-wal`- und `-shm`-Dateien neben der Datenbankdatei entstehen. Für eine andere Entwicklungsdatenbank vor dem Start `ConnectionStrings__Database` setzen, etwa auf `Data Source=C:/Temp/weverein-dev.db;Foreign Keys=True`. Automatische Sicherungen sind im lokalen Standardprofil abgeschaltet. Vor einer Schemaänderung eine wiederherstellbare Kopie erstellen.
 
 Die [CI](../.github/workflows/ci.yml) prüft Backend, Frontend und Browser getrennt. Der [Test-Stack](../docker-compose.tests.yml) verwendet die Umgebung `Testing`, ein eigenes Volume und eine separate SQLite-Datei. `Security/UiTestDatabaseGuard.cs` beschränkt die Testendpunkte auf den vorgesehenen Datenbankpfad. Nur diesen Stack für Playwright verwenden. Vor `npm test` unter `tests/ui/` muss `http://localhost:8082/api/testdata/ready` erfolgreich antworten. Beim Aufräumen ausschließlich das zugehörige Compose-Projekt und dessen Testvolume entfernen.
 

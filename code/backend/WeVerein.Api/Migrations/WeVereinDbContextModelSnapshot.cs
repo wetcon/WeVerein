@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225094339_AddCourseLeaderName";
+    public override string LastMigrationId => "20261225221946_Stage20MemberInvitationBatches";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3239,6 +3239,88 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MemberImportIdentities");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatch", b =>
+            {
+                b.Property<Guid>("MemberInvitationBatchId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("CompletedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("RetryOfMemberInvitationBatchId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberInvitationBatchId");
+
+                b.HasIndex("RetryOfMemberInvitationBatchId");
+
+                b.HasIndex("OrganizationId", "Status", "CreatedAt");
+
+                b.ToTable("MemberInvitationBatches");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatchItem", b =>
+            {
+                b.Property<Guid>("MemberInvitationBatchItemId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ErrorMessage")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberInvitationBatchId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("ProcessedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(60)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("MemberInvitationBatchItemId");
+
+                b.HasIndex("MemberInvitationBatchId", "Status");
+
+                b.HasIndex("OrganizationId", "MemberId");
+
+                b.ToTable("MemberInvitationBatchItems");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MemberLoginEntry", b =>
             {
                 b.Property<Guid>("MemberLoginEntryId")
@@ -5278,6 +5360,35 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatch", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.MemberInvitationBatch", null)
+                    .WithMany()
+                    .HasForeignKey("RetryOfMemberInvitationBatchId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberInvitationBatchItem", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberInvitationBatch", null)
+                    .WithMany()
+                    .HasForeignKey("MemberInvitationBatchId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

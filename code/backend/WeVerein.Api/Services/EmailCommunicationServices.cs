@@ -522,7 +522,7 @@ public sealed class EmailCampaignService(
                     (member.CompanyName?.ToLowerInvariant().Contains(memberSearch) ?? false) ||
                     (member.PrimaryEmail?.ToLowerInvariant().Contains(memberSearch) ?? false));
             foreach (var member in selected.OrderBy(item => item.LastName).ThenBy(item => item.FirstName).ThenBy(item => item.MemberId))
-                AddRecipient(new CampaignRecipient(member.MemberId, DisplayMemberName(member), member.PrimaryEmail?.Trim(),
+                AddRecipient(new CampaignRecipientCandidate(member.MemberId, DisplayMemberName(member), member.PrimaryEmail?.Trim(),
                     "Mitglied", member.EmailConsentStatus), recipients, skipped, seenEmails);
         }
         if (includeContacts)
@@ -540,14 +540,14 @@ public sealed class EmailCampaignService(
                     (contact.CompanyName?.ToLowerInvariant().Contains(contactSearch) ?? false) ||
                     (contact.Email?.ToLowerInvariant().Contains(contactSearch) ?? false));
             foreach (var contact in selected.OrderBy(item => item.LastName).ThenBy(item => item.CompanyName).ThenBy(item => item.ContactId))
-                AddRecipient(new CampaignRecipient(contact.ContactId, DisplayContactName(contact), contact.Email?.Trim(),
+                AddRecipient(new CampaignRecipientCandidate(contact.ContactId, DisplayContactName(contact), contact.Email?.Trim(),
                     "Kontakt", contact.EmailConsentStatus), recipients, skipped, seenEmails);
         }
         return (recipients, skipped);
     }
 
     /// <summary>Fügt einen gültigen Empfänger hinzu oder dokumentiert den Ausschlussgrund.</summary>
-    private static void AddRecipient(CampaignRecipient candidate, List<CampaignRecipient> recipients,
+    private static void AddRecipient(CampaignRecipientCandidate candidate, List<CampaignRecipient> recipients,
         List<EmailCampaignSkippedRecipient> skipped, HashSet<string> seenEmails)
     {
         if (candidate.ConsentStatus == "Revoked")
@@ -566,7 +566,7 @@ public sealed class EmailCampaignService(
             skipped.Add(new EmailCampaignSkippedRecipient(candidate.Name, candidate.Email, "Doppelte E-Mail-Adresse"));
             return;
         }
-        recipients.Add(candidate);
+        recipients.Add(new CampaignRecipient(candidate.Id, candidate.Name, candidate.Email, candidate.Source, candidate.ConsentStatus));
     }
 
     /// <summary>Ermittelt die Platzhalterwerte eines Empfängers für Betreff und Text.</summary>
@@ -629,7 +629,10 @@ public sealed class EmailCampaignService(
             OccurredAt = DateTimeOffset.UtcNow, ChangeSummary = summary
         });
 
-    private sealed record CampaignRecipient(Guid Id, string Name, string? Email, string Source, string ConsentStatus);
+    private sealed record CampaignRecipient(Guid Id, string Name, string Email, string Source, string ConsentStatus);
+
+    /// <summary>Hält einen noch zu prüfenden Empfängerkandidaten mit optionaler E-Mail-Adresse fest.</summary>
+    private sealed record CampaignRecipientCandidate(Guid Id, string Name, string? Email, string Source, string ConsentStatus);
 }
 
 /// <summary>Verwaltet Automatisierungsregeln und erzeugt beziehungsweise verarbeitet fällige Versandaufträge.</summary>

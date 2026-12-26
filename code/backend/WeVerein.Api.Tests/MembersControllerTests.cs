@@ -288,6 +288,95 @@ public sealed class MembersControllerTests
         Assert.Contains(nameof(MemberListQuery.VisibleColumns), listError.Errors.Keys);
     }
 
+    /// <summary>Filtert die Mitgliederliste nach Zugangsstatus und berücksichtigt diesen Filter auch beim Export.</summary>
+    [Fact]
+    public async Task FiltersMembersByAccessStatusAndExportsMatchingMembers()
+    {
+        var organizationId = Guid.NewGuid();
+        var noAccount = Member(organizationId, firstName: "Kein", lastName: "Zugang");
+        var invitationRequired = Member(organizationId, firstName: "Offen", lastName: "Zugang");
+        var invited = Member(organizationId, firstName: "Eingeladen", lastName: "Zugang");
+        var active = Member(organizationId, firstName: "Aktiv", lastName: "Zugang");
+        var blocked = Member(organizationId, firstName: "Gesperrt", lastName: "Zugang");
+        var former = Member(organizationId, firstName: "Ehemalig", lastName: "Zugang", status: "Former");
+        await using var db = CreateDatabase(noAccount, invitationRequired, invited, active, blocked, former);
+        db.MemberAccounts.AddRange(
+            Account(organizationId, invitationRequired.MemberId, "offen@example.invalid"),
+            Account(organizationId, invited.MemberId, "eingeladen@example.invalid", invitationHash: "INVITE"),
+            Account(organizationId, active.MemberId, "aktiv@example.invalid", verifiedAt: DateTimeOffset.UtcNow),
+            Account(organizationId, blocked.MemberId, "gesperrt@example.invalid", blocked: true));
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var withoutActive = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName", "lastName"], AccessStatus = "WithoutActiveAccess"
+        }, default));
+        Assert.Equal(new[] { noAccount.MemberId, invitationRequired.MemberId, invited.MemberId, former.MemberId }.OrderBy(id => id),
+            withoutActive.Items.Select(item => item.MemberId).OrderBy(id => id));
+        var activeOnly = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName", "lastName"], AccessStatus = "WithoutActiveAccess", Status = ["Active"]
+        }, default));
+        Assert.Equal(new[] { noAccount.MemberId, invitationRequired.MemberId, invited.MemberId }.OrderBy(id => id),
+            activeOnly.Items.Select(item => item.MemberId).OrderBy(id => id));
+        Assert.Equal(new[] { invitationRequired.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "InvitationRequired"
+        }, default)).Items.Select(item => item.MemberId));
+        Assert.Equal(new[] { invited.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "Invited"
+        }, default)).Items.Select(item => item.MemberId));
+        Assert.Equal(new[] { active.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "Active"
+        }, default)).Items.Select(item => item.MemberId));
+        Assert.Equal(new[] { blocked.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "Blocked"
+        }, default)).Items.Select(item => item.MemberId));
+        Assert.Equal(new[] { noAccount.MemberId, former.MemberId }.OrderBy(id => id), ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "NoAccount"
+        }, default)).Items.Select(item => item.MemberId).OrderBy(id => id));
+        Assert.Equal(new[] { noAccount.MemberId }, ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AccessStatus = "NoAccount", Status = ["Active"]
+        }, default)).Items.Select(item => item.MemberId));
+
+        var export = Assert.IsType<FileStreamResult>(await controller.Export(new MemberExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName", "lastName"], AccessStatus = "WithoutActiveAccess" },
+            null, ["firstName"], SelectAll: true), default));
+        await using var stream = export.FileStream;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var csv = await reader.ReadToEndAsync();
+        Assert.Contains("Kein", csv);
+        Assert.Contains("Offen", csv);
+        Assert.Contains("Eingeladen", csv);
+        Assert.Contains("Ehemalig", csv);
+        Assert.DoesNotContain("Aktiv", csv);
+        Assert.DoesNotContain("Gesperrt", csv);
+
+        var invalid = await controller.GetMembers(new MemberListQuery { AccessStatus = "Unbekannt" }, default);
+        var problem = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalid.Result).Value);
+        Assert.Contains(nameof(MemberListQuery.AccessStatus), problem.Errors.Keys);
+    }
+
+    private static MemberAccount Account(Guid organizationId, Guid memberId, string email, string? invitationHash = null,
+        DateTimeOffset? verifiedAt = null, bool blocked = false) =>
+        new()
+        {
+            MemberAccountId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            MemberId = memberId,
+            Email = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            InvitationHash = invitationHash,
+            VerifiedAt = verifiedAt,
+            IsBlocked = blocked
+        };
+
     private static WeVereinDbContext CreateDatabase(params Member[] members)
     {
         var options = new DbContextOptionsBuilder<WeVereinDbContext>()

@@ -982,6 +982,42 @@ public sealed class AuthenticationTests
             new BulkMemberExitRequest([ownMemberId], new DateOnly(2025, 6, 30)))).StatusCode);
     }
 
+    /// <summary>Prüft, dass Massen-Einladungen sowohl Mitglieder- als auch Administrationsschreibrecht erfordern.</summary>
+    [Fact]
+    public async Task MemberInvitationBatchesRequireBothWritePermissions()
+    {
+        await using var factory = new TestApplication();
+        using var client = CreateClient(factory);
+        var administratorId = await SeedAdministratorAsync(factory);
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/member-access/invitation-batches")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await userManager.FindByIdAsync(administratorId.ToString());
+            Assert.True((await userManager.AddClaimAsync(administrator!, new Claim("permission", "members.write"))).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/member-access/invitation-batches")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/member-access/invitations/preview",
+            new MemberInvitationSelectionRequest(new MemberListQuery(), null))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var administrator = await userManager.FindByIdAsync(administratorId.ToString());
+            Assert.True((await userManager.AddClaimAsync(administrator!, new Claim("permission", "administration.write"))).Succeeded);
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/member-access/invitation-batches")).StatusCode);
+        var invalidPreview = await client.PostAsJsonAsync("/api/member-access/invitations/preview",
+            new MemberInvitationSelectionRequest(new MemberListQuery(), null));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidPreview.StatusCode);
+    }
+
     /// <summary>Erstellt ein aktives Administrationskonto in der isolierten Testdatenbank.</summary>
     private static async Task<Guid> SeedAdministratorAsync(TestApplication factory)
     {

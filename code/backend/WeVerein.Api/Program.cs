@@ -117,6 +117,8 @@ builder.Services.AddSingleton<IBackupFileSystem, BackupFileSystem>();
 builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddHostedService<BackupBackgroundService>();
 builder.Services.AddScoped<IMemberAccessService, MemberAccessService>();
+builder.Services.AddScoped<IMemberInvitationBatchService, MemberInvitationBatchService>();
+builder.Services.AddHostedService<MemberInvitationBackgroundService>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
 builder.Services.AddScoped<IAdmissionService, AdmissionService>();

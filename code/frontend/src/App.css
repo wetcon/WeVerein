@@ -204,8 +204,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .profile-tab[aria-selected="true"] { color: var(--dt-ink); border-bottom-color: var(--dt-orange); }
 .profile-tab:focus-visible { outline-offset: -2px; }
 .profile-panel { align-content: start; }
-.member-profile-page { padding: 0; overflow: hidden; }
-.member-profile-page .profile-tabs { margin: 0; }
+.member-profile-page { padding: 0; overflow: visible; }
+.member-profile-page .profile-tabs { margin: 0; border-radius: 6px 6px 0 0; }
 .profile-tabs.login-tabs { margin-bottom: 24px; padding: 0; }
 .member-profile-page .dt-modal__body { overflow: visible; }
 .member-profile-page .member-form .dt-modal__foot { margin: 8px 0 0; border-radius: 0; }
@@ -214,7 +214,29 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .profile-section { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid var(--dt-line); }
 .profile-section--first { padding-top: 0; border-top: 0; }
 .profile-section h3 { margin: 0; font-size: 16px; line-height: 1.4; }
+.profile-section__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .profile-section__text { margin: 0; font-size: 14px; }
+.honor-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.honor-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; padding: 16px 20px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); }
+.honor-row__main { display: grid; gap: 4px; min-width: 0; }
+.honor-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.honor-row__name { font-size: 16px; line-height: 24px; font-weight: 700; }
+.honor-row__description { margin: 0; color: var(--dt-muted); }
+.honor-row__meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; color: var(--dt-muted); }
+.honor-row__comment { margin-top: 8px; padding: 10px 12px; border-radius: 4px; background: var(--dt-panel); }
+.honor-row__comment-label { margin: 0 0 4px; color: var(--dt-muted); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.honor-row__comment-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.honor-menu { position: relative; }
+.honor-menu .dt-iconbtn.is-open { background: var(--dt-orange-soft); color: var(--dt-orange-ink); }
+.honor-menu__list { position: absolute; top: 36px; right: 0; z-index: 3; min-width: 176px; padding: 6px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); display: grid; gap: 2px; }
+.honor-menu__item { display: flex; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--dt-ink); font: inherit; text-align: left; cursor: pointer; }
+.honor-menu__item:hover { background: var(--dt-panel); }
+.honor-menu__item--danger { color: var(--dt-error); }
+.honor-menu__item--danger:hover { background: #fde8e6; }
+.honor-menu__item:focus-visible { outline: 2px solid var(--dt-orange-ink); outline-offset: -2px; }
+.honor-dialog__static { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--dt-panel); font-weight: 700; }
+.honor-form { margin-top: 0; }
+.honor-form textarea.dt-input { min-height: 96px; resize: vertical; font-family: inherit; }
 .profile-section__toggle { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--dt-ink); }
 .profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .profile-confirm { display: grid; gap: 8px; }

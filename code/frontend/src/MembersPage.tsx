@@ -106,6 +106,7 @@ type MemberHonor = {
   feeExemptionScope: 'None' | 'Main' | 'All'
   isActive: boolean
   awardedAt: string | null
+  comment: string | null
 }
 
 type HonorCatalogItem = {
@@ -201,7 +202,7 @@ type MemberDraft = {
   automatedEmailsEnabled: boolean
 }
 
-type ProfileTab = 'master' | 'membership' | 'payments' | 'finance' | 'access'
+type ProfileTab = 'master' | 'membership' | 'honors' | 'payments' | 'finance' | 'access'
 
 type MembersPageProps = {
   email: string
@@ -357,6 +358,7 @@ function MembersPage({
   const [memberTypes, setMemberTypes] = useState<string[]>([])
   const [accessStatus, setAccessStatus] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
+  const [honorFilter, setHonorFilter] = useState<string[]>([])
   const [filterGroups, setFilterGroups] = useState<{ groupId: string; name: string }[]>([])
   const [noBankAccountFilter, setNoBankAccountFilter] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -375,10 +377,14 @@ function MembersPage({
   const [editing, setEditing] = useState(false)
   const [profileTab, setProfileTab] = useState<ProfileTab>('master')
   const [honorCatalog, setHonorCatalog] = useState<HonorCatalogItem[]>([])
-  const [honorDraft, setHonorDraft] = useState<MemberHonor[]>([])
-  const [newHonorId, setNewHonorId] = useState('')
-  const [newHonorAwardedAt, setNewHonorAwardedAt] = useState('')
+  const [honorDialog, setHonorDialog] = useState<
+    { mode: 'assign' } | { mode: 'edit'; honorId: string } | { mode: 'remove'; honorId: string } | null
+  >(null)
+  const [honorForm, setHonorForm] = useState({ honorId: '', awardedAt: '', comment: '' })
+  const [honorMenuFor, setHonorMenuFor] = useState<string | null>(null)
+  const [honorDialogError, setHonorDialogError] = useState('')
   const [honorSaving, setHonorSaving] = useState(false)
+  const honorMenuRef = useRef<HTMLDivElement | null>(null)
   const [availableGroups, setAvailableGroups] = useState<{ groupId: string; name: string; isActive: boolean; isMainGroup: boolean; contributionGroupId: string | null }[]>([])
   const [contributionGroups, setContributionGroups] = useState<ContributionGroup[]>([])
   const [groupToAssign, setGroupToAssign] = useState('')
@@ -425,16 +431,15 @@ function MembersPage({
     setProfileTab(initialRequestId ? 'access' : 'master')
     setGroupToAssign('')
     setGroupValidFrom(today())
-    setNewHonorId('')
-    setNewHonorAwardedAt('')
-    setHonorDraft([])
+    setHonorDialog(null)
+    setHonorMenuFor(null)
+    setHonorDialogError('')
     setError('')
     setNotice('')
     requestJson<MemberProfile>(`/api/members/${encodeURIComponent(initialMemberId)}`)
       .then((member) => {
         if (!active) return
         setProfile(member)
-        setHonorDraft(member.honors.map((honor) => ({ ...honor })))
         if (canWrite) fillDraft(member)
       })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Mitgliederprofil konnte nicht geladen werden.') })
@@ -481,6 +486,8 @@ function MembersPage({
     ...(canReadAdministrationData ? [] : ['Administration (administration.read)']),
   ]
   const canInvite = permissions.includes('members.write') && permissions.includes('administration.write')
+  const activeFilterCount = statuses.length + memberTypes.length + honorFilter.length +
+    (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0)
   const selectedCount = allSelected ? Math.max(0, totalCount - excludedIds.length) : selectedIds.length
   const isMemberSelected = (memberId: string) => allSelected ? !excludedIds.includes(memberId) : selectedIds.includes(memberId)
   const allVisibleSelected = members.length > 0 && members.every((member) => isMemberSelected(member.memberId))
@@ -525,6 +532,7 @@ function MembersPage({
         addQueryValues(query, 'MemberType', memberTypes)
         if (accessStatus) query.set('AccessStatus', accessStatus)
         if (groupFilter) query.set('GroupId', groupFilter)
+        addQueryValues(query, 'HonorIds', honorFilter)
         if (noBankAccountFilter) query.set('HasNoBankAccount', 'true')
         if (appliedSearch.trim()) query.set('Search', appliedSearch.trim())
         const result = await requestJson<MemberResponse>(`/api/members?${query.toString()}`)
@@ -541,7 +549,7 @@ function MembersPage({
     }
     void loadMembers()
     return () => { active = false }
-  }, [accessStatus, appliedSearch, canRead, groupFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
+  }, [accessStatus, appliedSearch, canRead, groupFilter, honorFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
 
   useEffect(() => {
     if (!dialog) return
@@ -581,6 +589,7 @@ function MembersPage({
       memberType: memberTypes,
       ...(accessStatus ? { accessStatus } : {}),
       ...(groupFilter ? { groupId: groupFilter } : {}),
+      honorIds: honorFilter,
       ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
       search: appliedSearch.trim(),
     }
@@ -804,7 +813,6 @@ function MembersPage({
           body: JSON.stringify(body),
         })
         setProfile(updated)
-        setHonorDraft(updated.honors.map((honor) => ({ ...honor })))
         if (canWrite) fillDraft(updated)
         setNotice('Mitgliederprofil wurde gespeichert.')
         setEditing(false)
@@ -818,38 +826,140 @@ function MembersPage({
     }
   }
 
-  /** Übernimmt eine aktive Katalog-Ehrung in den lokalen Zuordnungsentwurf. */
-  function addHonorToDraft() {
-    const selected = honorCatalog.find((honor) => honor.honorId === newHonorId && honor.isActive)
-    if (!selected || honorDraft.some((honor) => honor.honorId === selected.honorId)) return
-    setHonorDraft((current) => [...current, { ...selected, awardedAt: newHonorAwardedAt || null }])
-    setNewHonorId('')
-    setNewHonorAwardedAt('')
+  /** Schließt das offene Drei-Punkte-Menü bei Klick außerhalb oder Escape und führt den Fokus zurück. */
+  useEffect(() => {
+    if (!honorMenuFor) return
+    function handlePointer(event: MouseEvent) {
+      if (honorMenuRef.current && !honorMenuRef.current.contains(event.target as Node)) setHonorMenuFor(null)
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      const trigger = document.getElementById(`honor-menu-button-${honorMenuFor}`)
+      setHonorMenuFor(null)
+      trigger?.focus()
+    }
+    document.addEventListener('mousedown', handlePointer)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handlePointer)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [honorMenuFor])
+
+  /** Schließt den offenen Ehrungsdialog per Escape, solange nicht gespeichert wird. */
+  useEffect(() => {
+    if (!honorDialog) return
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !honorSaving) closeHonorDialog()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [honorDialog, honorSaving])
+
+  /** Schließt den aktuellen Ehrungsdialog und setzt dessen Fehlermeldung zurück. */
+  function closeHonorDialog() {
+    setHonorDialog(null)
+    setHonorDialogError('')
   }
 
-  /** Speichert die vollständige Ehrungsliste des Mitglieds einschließlich Verleihdaten. */
-  async function saveHonors() {
-    if (!profile) return
+  /** Öffnet den Dialog zum Zuweisen einer aktiven Katalog-Ehrung. */
+  function openAssignHonorDialog() {
+    setHonorForm({ honorId: '', awardedAt: '', comment: '' })
+    setHonorDialogError('')
+    setHonorDialog({ mode: 'assign' })
+  }
+
+  /** Öffnet den Bearbeiten-Dialog für Verleihdatum und Kommentar einer Zuordnung. */
+  function openEditHonorDialog(honor: MemberHonor) {
+    setHonorForm({ honorId: honor.honorId, awardedAt: honor.awardedAt ?? '', comment: honor.comment ?? '' })
+    setHonorMenuFor(null)
+    setHonorDialogError('')
+    setHonorDialog({ mode: 'edit', honorId: honor.honorId })
+  }
+
+  /** Öffnet den Bestätigungsdialog zum Entfernen einer Zuordnung. */
+  function openRemoveHonorDialog(honor: MemberHonor) {
+    setHonorForm({ honorId: honor.honorId, awardedAt: '', comment: '' })
+    setHonorMenuFor(null)
+    setHonorDialogError('')
+    setHonorDialog({ mode: 'remove', honorId: honor.honorId })
+  }
+
+  /** Speichert die vollständige Ehrungsliste des Mitglieds und meldet Fehler im Dialog. */
+  async function persistHonors(
+    next: { honorId: string; awardedAt: string | null; comment: string | null }[],
+    successMessage: string,
+  ) {
+    if (!profile) return false
     setHonorSaving(true)
+    setHonorDialogError('')
     setError('')
     setNotice('')
     try {
       const saved = await requestJson<MemberHonor[]>(`/api/members/${encodeURIComponent(profile.memberId)}/honors`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          honors: honorDraft.map((honor) => ({ honorId: honor.honorId, awardedAt: honor.awardedAt || null })),
-        }),
+        body: JSON.stringify({ honors: next }),
       })
-      setProfile({ ...profile, honors: saved })
-      setHonorDraft(saved.map((honor) => ({ ...honor })))
-      setNotice('Die Ehrungen wurden gespeichert.')
+      setProfile((current) => current ? { ...current, honors: saved } : current)
+      setNotice(successMessage)
       setRefreshVersion((version) => version + 1)
+      return true
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Die Ehrungen konnten nicht gespeichert werden.')
+      setHonorDialogError(requestError instanceof Error ? requestError.message : 'Die Ehrungen konnten nicht gespeichert werden.')
+      return false
     } finally {
       setHonorSaving(false)
     }
+  }
+
+  /** Weist dem Mitglied eine ausgewählte aktive Ehrung mit Datum und Kommentar zu. */
+  async function submitAssignHonor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!profile || !honorForm.honorId || honorSaving) return
+    const selected = honorCatalog.find((honor) => honor.honorId === honorForm.honorId && honor.isActive)
+    if (!selected) {
+      setHonorDialogError('Die ausgewählte Ehrung ist nicht verfügbar.')
+      return
+    }
+    if (profile.honors.some((honor) => honor.honorId === selected.honorId)) {
+      setHonorDialogError('Diese Ehrung ist dem Mitglied bereits zugeordnet.')
+      return
+    }
+    const next = [
+      ...profile.honors.map((honor) => ({
+        honorId: honor.honorId, awardedAt: honor.awardedAt, comment: honor.comment,
+      })),
+      {
+        honorId: honorForm.honorId,
+        awardedAt: honorForm.awardedAt || null,
+        comment: honorForm.comment.trim() || null,
+      },
+    ]
+    if (await persistHonors(next, 'Die Ehrung wurde zugewiesen.')) closeHonorDialog()
+  }
+
+  /** Speichert geändertes Verleihdatum und geänderten Kommentar einer Zuordnung. */
+  async function submitEditHonor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!profile || honorSaving) return
+    const next = profile.honors.map((honor) => honor.honorId === honorForm.honorId
+      ? {
+          honorId: honor.honorId,
+          awardedAt: honorForm.awardedAt || null,
+          comment: honorForm.comment.trim() || null,
+        }
+      : { honorId: honor.honorId, awardedAt: honor.awardedAt, comment: honor.comment })
+    if (await persistHonors(next, 'Die Ehrung wurde gespeichert.')) closeHonorDialog()
+  }
+
+  /** Entfernt die bestätigte Zuordnung unmittelbar aus der Ehrungsliste des Mitglieds. */
+  async function confirmRemoveHonor() {
+    if (!profile || honorSaving) return
+    const next = profile.honors
+      .filter((honor) => honor.honorId !== honorForm.honorId)
+      .map((honor) => ({ honorId: honor.honorId, awardedAt: honor.awardedAt, comment: honor.comment }))
+    if (await persistHonors(next, 'Die Ehrung wurde entfernt.')) closeHonorDialog()
   }
 
   /** Ordnet das angezeigte Mitglied einer ausgewählten Gruppe zu und aktualisiert das Profil. */
@@ -1127,6 +1237,7 @@ function MembersPage({
   const profileTabs: { id: ProfileTab; label: string }[] = [
     { id: 'master', label: 'Stammdaten' },
     { id: 'membership', label: 'Mitgliedschaft' },
+    { id: 'honors', label: 'Ehrungen' },
     ...(canReadFinance ? [{ id: 'payments' as const, label: 'Zahlungen/Forderungen' }] : []),
     ...(canPreviewDfbNet ? [{ id: 'finance' as const, label: 'Finanzen' }] : []),
     { id: 'access', label: 'Zugang' },
@@ -1252,56 +1363,6 @@ function MembersPage({
                               <div><dt>Zahlt für andere Mitglieder</dt><dd>{profile.paysForOthers ? (profile.paidForMembers.length > 0 ? profile.paidForMembers.map((item, index) => <span key={item.memberId}>{index > 0 && ', '}{renderMemberProfileLink(item.memberId, item.name)}</span>) : 'Ja') : 'Nein'}</dd></div>
                             </dl>
                             {profile.oldMemberNumberConflict && <p className="dt-error">Für die alte Mitgliedsnummer besteht ein offener Migrationskonflikt. Prüfen Sie die Details unter Datenqualität.</p>}
-                            <section className="profile-section" aria-labelledby="profile-honors-heading">
-                              <h3 id="profile-honors-heading">Ehrungen</h3>
-                              {honorDraft.length === 0
-                                ? <p className="profile-section__text">Für dieses Mitglied sind keine Ehrungen erfasst.</p>
-                                : <ul className="membership-history">{honorDraft.map((honor, index) => (
-                                    <li key={honor.honorId} className="membership-history__group">
-                                      <span className="dt-cell-strong">{honor.name}</span>
-                                      {!honor.isActive && <span className="dt-badge dt-badge--neutral">Deaktiviert</span>}
-                                      {honor.description && <span className="dt-muted">{honor.description}</span>}
-                                      {honor.feeExemptionScope !== 'None' && <span className="dt-muted">{honor.feeExemptionScope === 'Main' ? 'Beitragsbefreiung Hauptverein' : 'Beitragsbefreiung alle Beiträge'}</span>}
-                                      {canWrite
-                                        ? <label className="dt-field">
-                                            <span className="dt-field__label">Verleihdatum (optional)</span>
-                                            <input
-                                              className="dt-input"
-                                              type="date"
-                                              aria-label={`Verleihdatum ${honor.name}`}
-                                              value={honor.awardedAt ?? ''}
-                                              onChange={(event) => setHonorDraft((current) => current.map((item, itemIndex) =>
-                                                itemIndex === index ? { ...item, awardedAt: event.target.value || null } : item))}
-                                            />
-                                          </label>
-                                        : <span className="dt-muted">{honor.awardedAt ? `Verliehen am ${displayDate(honor.awardedAt)}` : 'Ohne Verleihdatum'}</span>}
-                                      {canWrite && <button className="dt-btn dt-btn--secondary" type="button" aria-label={`Ehrung ${honor.name} entfernen`} onClick={() => setHonorDraft((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Entfernen</button>}
-                                    </li>
-                                  ))}</ul>}
-                              {canWrite && <>
-                                <form className="member-inline-form" onSubmit={(event) => { event.preventDefault(); addHonorToDraft() }}>
-                                  <h3>Ehrung zuweisen</h3>
-                                  <label className="dt-field">
-                                    <span className="dt-field__label">Ehrung</span>
-                                    <select className="dt-input" aria-label="Ehrung auswählen" value={newHonorId} onChange={(event) => setNewHonorId(event.target.value)}>
-                                      <option value="">Ehrung auswählen</option>
-                                      {honorCatalog.filter((honor) => honor.isActive && !honorDraft.some((item) => item.honorId === honor.honorId))
-                                        .map((honor) => <option key={honor.honorId} value={honor.honorId}>{honor.name}</option>)}
-                                    </select>
-                                  </label>
-                                  <label className="dt-field">
-                                    <span className="dt-field__label">Verleihdatum (optional)</span>
-                                    <input className="dt-input" aria-label="Verleihdatum" type="date" value={newHonorAwardedAt} onChange={(event) => setNewHonorAwardedAt(event.target.value)} />
-                                  </label>
-                                  <button className="dt-btn dt-btn--secondary" type="submit" disabled={!newHonorId || honorSaving}>Ehrung hinzufügen</button>
-                                </form>
-                                <div className="profile-actions">
-                                  <button className="dt-btn dt-btn--primary" type="button" disabled={honorSaving} onClick={() => void saveHonors()}>
-                                    {honorSaving ? 'Speichern läuft' : 'Ehrungen speichern'}
-                                  </button>
-                                </div>
-                              </>}
-                            </section>
                           </section>
                         ))}
                         {profileTab === 'membership' && <section className="profile-section profile-section--first">
@@ -1377,6 +1438,48 @@ function MembersPage({
                               <button className="dt-btn dt-btn--danger" type="button" disabled={saving || !exitDate} onClick={() => void submitExit([profile.memberId])}>Austritt erfassen</button>
                             </div>
                           )}
+                        </section>}
+                        {profileTab === 'honors' && <section className="profile-section profile-section--first">
+                          <div className="profile-section__head">
+                            <h3>Ehrungen</h3>
+                            {canWrite && <button className="dt-btn dt-btn--primary" type="button" onClick={openAssignHonorDialog}>Ehrung zuweisen</button>}
+                          </div>
+                          {profile.honors.length === 0
+                            ? <p className="profile-section__text">Für dieses Mitglied sind keine Ehrungen erfasst.</p>
+                            : <ul className="honor-list">{profile.honors.map((honor) => (
+                                <li key={honor.honorId} className="honor-row">
+                                  <div className="honor-row__main">
+                                    <div className="honor-row__head">
+                                      <span className="honor-row__name">{honor.name}</span>
+                                      <span className={`dt-badge ${honor.isActive ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{honor.isActive ? 'Aktiv' : 'Deaktiviert'}</span>
+                                    </div>
+                                    {honor.description && <p className="honor-row__description">{honor.description}</p>}
+                                    <div className="honor-row__meta">
+                                      <span>{honor.awardedAt ? `Verliehen am ${displayDate(honor.awardedAt)}` : 'Ohne Verleihdatum'}</span>
+                                      {honor.feeExemptionScope !== 'None' && <span>{honor.feeExemptionScope === 'Main' ? 'Beitragsbefreiung Hauptverein' : 'Beitragsbefreiung alle Beiträge'}</span>}
+                                    </div>
+                                    {honor.comment && <div className="honor-row__comment">
+                                      <p className="honor-row__comment-label">Interner Kommentar · nicht im Mitgliederbereich sichtbar</p>
+                                      <p className="honor-row__comment-text">{honor.comment}</p>
+                                    </div>}
+                                  </div>
+                                  {canWrite && <div className="honor-menu" ref={honorMenuFor === honor.honorId ? honorMenuRef : undefined}>
+                                    <button
+                                      id={`honor-menu-button-${honor.honorId}`}
+                                      className={`dt-iconbtn${honorMenuFor === honor.honorId ? ' is-open' : ''}`}
+                                      type="button"
+                                      aria-label={`Aktionen für Ehrung ${honor.name}`}
+                                      aria-haspopup="menu"
+                                      aria-expanded={honorMenuFor === honor.honorId}
+                                      onClick={() => setHonorMenuFor((current) => current === honor.honorId ? null : honor.honorId)}
+                                    ><NavigationIcon name="more" /></button>
+                                    {honorMenuFor === honor.honorId && <div className="honor-menu__list" role="menu">
+                                      <button className="honor-menu__item" type="button" role="menuitem" onClick={() => openEditHonorDialog(honor)}>Bearbeiten</button>
+                                      <button className="honor-menu__item honor-menu__item--danger" type="button" role="menuitem" onClick={() => openRemoveHonorDialog(honor)}>Entfernen</button>
+                                    </div>}
+                                  </div>}
+                                </li>
+                              ))}</ul>}
                         </section>}
                         {profileTab === 'payments' && canReadFinance && (
                           <section className="profile-section profile-section--first">
@@ -1537,7 +1640,7 @@ function MembersPage({
               <button className="visually-hidden" type="submit">Suchen</button>
             </form>
             <details name="member-popovers" className="member-popover member-filter-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0) > 0 ? ` (${statuses.length + memberTypes.length + (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0)})` : ''}</summary>
+              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</summary>
               <div className="member-popover__panel">
                 <fieldset className="member-filter-group">
                   <legend>Status</legend>
@@ -1574,6 +1677,17 @@ function MembersPage({
                       {filterGroups.map((group) => <option key={group.groupId} value={group.groupId}>{group.name}</option>)}
                     </select>
                   </label>
+                </fieldset>
+                <fieldset className="member-filter-group">
+                  <legend>Ehrungen</legend>
+                  {honorCatalog.length === 0
+                    ? <span className="dt-muted">Keine Ehrungen vorhanden.</span>
+                    : honorCatalog.map((honor) => (
+                      <label className="dt-check" key={honor.honorId}>
+                        <input type="checkbox" checked={honorFilter.includes(honor.honorId)} onChange={() => toggleFilter(honorFilter, honor.honorId, setHonorFilter)} />
+                        {honor.name}{!honor.isActive ? ' (deaktiviert)' : ''}
+                      </label>
+                    ))}
                 </fieldset>
                 <fieldset className="member-filter-group">
                   <legend>Zugang</legend>
@@ -1814,6 +1928,86 @@ function MembersPage({
             {error && <p className="dt-error member-modal-error" role="alert">{error}</p>}
             {notice && <p className="dt-success member-modal-error" role="status">{notice}</p>}
           </section>
+        </div>
+      )}
+      {honorDialog && profile && (
+        <div className="dt-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !honorSaving) closeHonorDialog() }}>
+          {honorDialog.mode === 'remove' ? (
+            <section className="dt-modal dt-modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="honor-remove-title">
+              <header className="dt-modal__head">
+                <div><h2 id="honor-remove-title">Ehrung entfernen<span className="dt-dot">.</span></h2></div>
+                <button className="dt-modal__close" type="button" disabled={honorSaving} onClick={closeHonorDialog}>Schließen</button>
+              </header>
+              <div className="dt-modal__body">
+                <p>Möchten Sie die Ehrung „{profile.honors.find((honor) => honor.honorId === honorForm.honorId)?.name}“ bei {displayName(profile)} entfernen? Eine mögliche Beitragsbefreiung entfällt damit.</p>
+                {honorDialogError && <p className="dt-error" role="alert">{honorDialogError}</p>}
+                <div className="dt-modal__foot">
+                  <button className="dt-btn dt-btn--secondary" type="button" disabled={honorSaving} onClick={closeHonorDialog}>Abbrechen</button>
+                  <button className="dt-btn dt-btn--danger" type="button" disabled={honorSaving} onClick={() => void confirmRemoveHonor()}>{honorSaving ? 'Speichern läuft' : 'Ehrung entfernen'}</button>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="honor-dialog-title">
+              <header className="dt-modal__head">
+                <div><h2 id="honor-dialog-title">{honorDialog.mode === 'assign' ? 'Ehrung zuweisen' : 'Ehrung bearbeiten'}<span className="dt-dot">.</span></h2></div>
+                <button className="dt-modal__close" type="button" disabled={honorSaving} onClick={closeHonorDialog}>Schließen</button>
+              </header>
+              {honorDialog.mode === 'assign' ? (
+                <form className="dt-form honor-form" onSubmit={(event) => void submitAssignHonor(event)}>
+                  <div className="dt-modal__body">
+                    <label className="dt-field">
+                      <span className="dt-field__label">Ehrung</span>
+                      <select className="dt-input" aria-label="Ehrung auswählen" required value={honorForm.honorId} onChange={(event) => setHonorForm({ ...honorForm, honorId: event.target.value })}>
+                        <option value="">Ehrung auswählen</option>
+                        {honorCatalog.filter((honor) => honor.isActive && !profile.honors.some((item) => item.honorId === honor.honorId))
+                          .map((honor) => <option key={honor.honorId} value={honor.honorId}>{honor.name}</option>)}
+                      </select>
+                      <span className="dt-field__note">Es werden nur aktive Ehrungen angeboten.</span>
+                    </label>
+                    <label className="dt-field">
+                      <span className="dt-field__label">Verleihdatum (optional)</span>
+                      <input className="dt-input" aria-label="Verleihdatum (optional)" type="date" value={honorForm.awardedAt} onChange={(event) => setHonorForm({ ...honorForm, awardedAt: event.target.value })} />
+                    </label>
+                    <label className="dt-field">
+                      <span className="dt-field__label">Interner Kommentar (optional)</span>
+                      <textarea className="dt-input" aria-label="Interner Kommentar (optional)" rows={4} maxLength={2000} value={honorForm.comment} onChange={(event) => setHonorForm({ ...honorForm, comment: event.target.value })} />
+                      <span className="dt-field__note">Nur in der Verwaltung sichtbar. Maximal 2000 Zeichen.</span>
+                    </label>
+                    {honorDialogError && <p className="dt-error" role="alert">{honorDialogError}</p>}
+                    <div className="dt-modal__foot">
+                      <button className="dt-btn dt-btn--secondary" type="button" disabled={honorSaving} onClick={closeHonorDialog}>Abbrechen</button>
+                      <button className="dt-btn dt-btn--primary" type="submit" disabled={honorSaving || !honorForm.honorId}>{honorSaving ? 'Speichern läuft' : 'Ehrung zuweisen'}</button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <form className="dt-form honor-form" onSubmit={(event) => void submitEditHonor(event)}>
+                  <div className="dt-modal__body">
+                    <div className="dt-field">
+                      <span className="dt-field__label">Ehrung</span>
+                      <p className="honor-dialog__static">{profile.honors.find((honor) => honor.honorId === honorForm.honorId)?.name}</p>
+                      <span className="dt-field__note">Zum Wechseln die Ehrung entfernen und neu zuweisen.</span>
+                    </div>
+                    <label className="dt-field">
+                      <span className="dt-field__label">Verleihdatum (optional)</span>
+                      <input className="dt-input" aria-label="Verleihdatum (optional)" type="date" value={honorForm.awardedAt} onChange={(event) => setHonorForm({ ...honorForm, awardedAt: event.target.value })} />
+                    </label>
+                    <label className="dt-field">
+                      <span className="dt-field__label">Interner Kommentar (optional)</span>
+                      <textarea className="dt-input" aria-label="Interner Kommentar (optional)" rows={4} maxLength={2000} value={honorForm.comment} onChange={(event) => setHonorForm({ ...honorForm, comment: event.target.value })} />
+                      <span className="dt-field__note">Nur in der Verwaltung sichtbar. Maximal 2000 Zeichen.</span>
+                    </label>
+                    {honorDialogError && <p className="dt-error" role="alert">{honorDialogError}</p>}
+                    <div className="dt-modal__foot">
+                      <button className="dt-btn dt-btn--secondary" type="button" disabled={honorSaving} onClick={closeHonorDialog}>Abbrechen</button>
+                      <button className="dt-btn dt-btn--primary" type="submit" disabled={honorSaving}>{honorSaving ? 'Speichern läuft' : 'Änderungen speichern'}</button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
         </div>
       )}
     </div>

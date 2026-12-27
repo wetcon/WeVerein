@@ -744,13 +744,13 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             join honor in dbContext.Honors.AsNoTracking()
                 on new { assignment.OrganizationId, assignment.HonorId } equals new { honor.OrganizationId, honor.HonorId }
             where assignment.OrganizationId == member.OrganizationId && assignment.MemberId == member.MemberId
-            select new { honor.HonorId, honor.Name, honor.Description, honor.FeeExemptionScope, honor.IsActive, assignment.AwardedAt })
+            select new { honor.HonorId, honor.Name, honor.Description, honor.FeeExemptionScope, honor.IsActive, assignment.AwardedAt, assignment.Comment })
             .ToListAsync(cancellationToken);
         var honors = honorRows
             .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.HonorId)
             .Select(item => new MemberHonorResponse(
-                item.HonorId, item.Name, item.Description, item.FeeExemptionScope, item.IsActive, item.AwardedAt))
+                item.HonorId, item.Name, item.Description, item.FeeExemptionScope, item.IsActive, item.AwardedAt, item.Comment))
             .ToArray();
         if (timedAssignments.Count == 0) return ToResponse(member, groupIds, oldFieldId, oldNumberConflict,
             paysForOthers, paidForMembers, payerMemberId, payerMemberName, externalPayerId, externalPayerName,

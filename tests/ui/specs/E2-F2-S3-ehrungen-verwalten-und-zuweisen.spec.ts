@@ -2,8 +2,8 @@ import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
 
 test.describe('S3 Ehrungen verwalten und zuweisen', () => {
-  /** Prüft Katalogpflege, Deaktivierung, bestätigtes Löschen und Zuordnung im Stammdatenbereich. */
-  test('Ehrungen verwalten und im Mitgliederprofil Stammdaten zuweisen', async ({ page }) => {
+  /** Prüft Katalogpflege, Deaktivierung, bestätigtes Löschen sowie Zuweisen, Bearbeiten und Entfernen im Profil-Tab Ehrungen. */
+  test('Ehrungen verwalten und im Mitgliederprofil im Tab Ehrungen zuweisen', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn()
     await page.getByRole('button', { name: 'Administration', exact: true }).click()
@@ -50,13 +50,40 @@ test.describe('S3 Ehrungen verwalten und zuweisen', () => {
     await page.getByRole('button', { name: 'Mitglieder', exact: true }).click()
     await members.openProfile('Ada Lovelace')
     const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
-    await expect(profile.getByRole('tab', { name: 'Ehrungen' })).toHaveCount(0)
-    await profile.getByLabel('Ehrung auswählen').selectOption({ label: 'Ehrenmitglied' })
-    await profile.getByLabel('Verleihdatum', { exact: true }).fill('2024-05-01')
-    await profile.getByRole('button', { name: 'Ehrung hinzufügen' }).click()
-    await profile.getByRole('button', { name: 'Ehrungen speichern' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Die Ehrungen wurden gespeichert.' })).toBeVisible()
-    await expect(profile.getByLabel('Verleihdatum Ehrenmitglied')).toHaveValue('2024-05-01')
+    await expect(profile.getByRole('tab', { name: 'Stammdaten' })).toBeVisible()
+    await profile.getByRole('tab', { name: 'Ehrungen' }).click()
+
+    await profile.getByRole('button', { name: 'Ehrung zuweisen' }).click()
+    const assignDialog = page.getByRole('dialog')
+    await assignDialog.getByLabel('Ehrung auswählen').selectOption({ label: 'Ehrenmitglied' })
+    await assignDialog.getByLabel('Verleihdatum (optional)').fill('2024-05-01')
+    await assignDialog.getByLabel('Interner Kommentar (optional)').fill('Beschlossen in der Versammlung')
+    await assignDialog.getByRole('button', { name: 'Ehrung zuweisen' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Ehrung wurde zugewiesen.' })).toBeVisible()
     await expect(profile).toContainText('Langjährige Verdienste')
+    await expect(profile).toContainText('Verliehen am 01.05.2024')
+    await expect(profile).toContainText('Beschlossen in der Versammlung')
+
+    await profile.getByRole('button', { name: 'Aktionen für Ehrung Ehrenmitglied' }).click()
+    await profile.getByRole('menuitem', { name: 'Bearbeiten' }).click()
+    const editDialog = page.getByRole('dialog')
+    await editDialog.getByLabel('Verleihdatum (optional)').fill('2024-06-01')
+    await editDialog.getByLabel('Interner Kommentar (optional)').fill('Aktualisierter Kommentar')
+    await editDialog.getByRole('button', { name: 'Änderungen speichern' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Ehrung wurde gespeichert.' })).toBeVisible()
+    await expect(profile).toContainText('Verliehen am 01.06.2024')
+    await expect(profile).toContainText('Aktualisierter Kommentar')
+
+    await profile.getByRole('button', { name: 'Aktionen für Ehrung Ehrenmitglied' }).click()
+    await profile.getByRole('menuitem', { name: 'Entfernen' }).click()
+    const removeDialog = page.getByRole('alertdialog')
+    await expect(removeDialog).toContainText('Möchten Sie die Ehrung „Ehrenmitglied“ bei Ada Lovelace entfernen?')
+    await removeDialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(profile).toContainText('Ehrenmitglied')
+    await profile.getByRole('button', { name: 'Aktionen für Ehrung Ehrenmitglied' }).click()
+    await profile.getByRole('menuitem', { name: 'Entfernen' }).click()
+    await removeDialog.getByRole('button', { name: 'Ehrung entfernen' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Ehrung wurde entfernt.' })).toBeVisible()
+    await expect(profile).not.toContainText('Ehrenmitglied')
   })
 })

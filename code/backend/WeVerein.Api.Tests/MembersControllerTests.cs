@@ -527,6 +527,88 @@ public sealed class MembersControllerTests
         Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidXmlExport).Value);
     }
 
+    /// <summary>Filtert Mitglieder nach einer oder mehreren Ehrungen (Oder-Verknüpfung), kombiniert Status und prüft den Org-Katalog.</summary>
+    [Fact]
+    public async Task FiltersMembersByHonorsWithOrSemanticsAndValidatesCatalog()
+    {
+        var organizationId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var honorA = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied", FeeExemptionScope = "None"
+        };
+        var honorB = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrennadel", FeeExemptionScope = "None",
+            IsActive = false
+        };
+        var foreignHonor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = otherOrganizationId, Name = "Fremd", FeeExemptionScope = "None"
+        };
+        var ada = Member(organizationId, firstName: "Ada", status: "Active");
+        var grace = Member(organizationId, firstName: "Grace", status: "Former");
+        var both = Member(organizationId, firstName: "Beide", status: "Active");
+        var none = Member(organizationId, firstName: "Ohne", status: "Active");
+        await using var db = CreateDatabase(ada, grace, both, none);
+        db.Honors.AddRange(honorA, honorB, foreignHonor);
+        db.MemberHonors.AddRange(
+            MemberHonor(organizationId, ada.MemberId, honorA.HonorId),
+            MemberHonor(organizationId, grace.MemberId, honorB.HonorId),
+            MemberHonor(organizationId, both.MemberId, honorA.HonorId),
+            MemberHonor(organizationId, both.MemberId, honorB.HonorId));
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var first = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], HonorIds = [honorA.HonorId]
+        }, default));
+        Assert.Equal(new[] { ada.MemberId, both.MemberId }.OrderBy(id => id),
+            first.Items.Select(item => item.MemberId).OrderBy(id => id));
+
+        var second = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], HonorIds = [honorB.HonorId]
+        }, default));
+        Assert.Equal(new[] { grace.MemberId, both.MemberId }.OrderBy(id => id),
+            second.Items.Select(item => item.MemberId).OrderBy(id => id));
+
+        var combined = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], HonorIds = [honorA.HonorId, honorB.HonorId], Status = ["Former"]
+        }, default));
+        Assert.Equal(grace.MemberId, Assert.Single(combined.Items).MemberId);
+
+        foreach (var invalidHonorId in new[] { foreignHonor.HonorId, Guid.NewGuid() })
+        {
+            controller.ModelState.Clear();
+            var invalid = await controller.GetMembers(new MemberListQuery { HonorIds = [invalidHonorId] }, default);
+            var problem = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalid.Result).Value);
+            Assert.Contains(nameof(MemberListQuery.HonorIds), problem.Errors.Keys);
+        }
+
+        var export = Assert.IsType<FileStreamResult>(await controller.Export(new MemberExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], HonorIds = [honorB.HonorId] },
+            null, ["firstName"], SelectAll: true), default));
+        await using var stream = export.FileStream;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var csv = await reader.ReadToEndAsync();
+        Assert.Contains("Grace", csv);
+        Assert.Contains("Beide", csv);
+        Assert.DoesNotContain("Ada", csv);
+        Assert.DoesNotContain("Ohne", csv);
+
+        var invalidExport = await controller.Export(new MemberExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], HonorIds = [foreignHonor.HonorId] },
+            null, ["firstName"], SelectAll: true), default);
+        Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidExport).Value);
+        var invalidXmlExport = await controller.ExportXml(new MemberXmlExportRequest(
+            new MemberListQuery { VisibleColumns = ["firstName"], HonorIds = [Guid.NewGuid()] },
+            null, Confirmed: true, SelectAll: true), default);
+        Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalidXmlExport).Value);
+    }
+
     private static GroupAssignment Assignment(Guid organizationId, Guid groupId, Guid memberId,
         DateOnly? validFrom = null, DateOnly? validUntil = null) =>
         new()
@@ -537,6 +619,15 @@ public sealed class MembersControllerTests
             MemberId = memberId,
             ValidFrom = validFrom,
             ValidUntil = validUntil
+        };
+
+    private static MemberHonor MemberHonor(Guid organizationId, Guid memberId, Guid honorId) =>
+        new()
+        {
+            MemberHonorId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            MemberId = memberId,
+            HonorId = honorId
         };
 
     private static MemberAccount Account(Guid organizationId, Guid memberId, string email, string? invitationHash = null,

@@ -5,6 +5,8 @@ type InvitationFilter = {
   status: string[]
   memberType: string[]
   accessStatus?: string
+  groupId?: string
+  honorIds?: string[]
   hasNoBankAccount?: boolean
   search: string
 }

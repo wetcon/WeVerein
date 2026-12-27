@@ -9,9 +9,27 @@ Dieses Paket richtet WeVerein auf einem Windows-Rechner ein.
 - Windows mit PowerShell und laufendem Docker Desktop. Bitte prüfen Sie dessen Lizenzbedingungen.
 - Internetzugang für die Installation von Docker Desktop
 - Ein freier Port, ein Datenordner und ein Sicherungsordner, möglichst auf einem anderen Laufwerk
-- Für den Zugriff von anderen Geräten: ein TLS-Zertifikat als PFX-Datei mit Kennwort, ausgestellt auf den Namen, unter dem WeVerein aufgerufen wird
+- Für den Zugriff von anderen Geräten: ein TLS-Zertifikat als PFX-Datei mit Kennwort, ausgestellt auf den Namen, unter dem WeVerein aufgerufen wird. Das mitgelieferte Skript `New-WeVereinCertificate.ps1` erzeugt ein selbstsigniertes Zertifikat samt PFX- und CER-Datei.
 
 Ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
+
+## Eigenes Testzertifikat erzeugen
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\New-WeVereinCertificate.ps1 -DnsName weverein.local -IpAddress 192.168.1.50 -PfxPath C:\WeVerein\certs\site.pfx
+```
+
+Das Kennwort wird abgefragt. Die CER-Datei liegt neben der PFX-Datei und kann auf anderen Geräten als vertrauenswürdige Stammzertifizierungsstelle importiert werden. Mit `-TrustOnThisComputer` wird sie zusätzlich auf dem aktuellen Rechner eingetragen; dafür sind Administratorrechte erforderlich.
+
+## Öffentliches Zertifikat mit acme.sh erzeugen
+
+Für eine bei IONOS verwaltete Domain kann `New-WeVereinAcmeCertificate.ps1` ein Let's-Encrypt-Zertifikat per DNS-01 ausstellen und als PFX-Datei ablegen. Erforderlich sind Git für Windows (Git Bash) und ein IONOS-API-Key; `acme.sh` installiert das Skript bei Bedarf im Benutzerprofil. Die Installation von Git bietet es über `winget` an; danach ist die PowerShell neu zu starten.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\New-WeVereinAcmeCertificate.ps1 -Domain weverein.example.com -Email admin@example.com -PfxPath C:\WeVerein\certs\site.pfx
+```
+
+Das Skript fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt ab, sofern die Umgebungsvariablen `IONOS_PREFIX` und `IONOS_SECRET` nicht gesetzt sind. Im Installer kann alternativ die Frage nach der Zertifikatshilfe mit `j` beantwortet werden. Eine Erneuerung erfolgt mit `-Renew`; sie ersetzt die PFX-Datei am angegebenen Pfad. Eine ausführlichere Anleitung zur automatischen Erneuerung über die Windows-Aufgabenplanung steht im Projekt-Repository unter `docs/tls-zertifikat-ionos-acme-sh.md`.
 
 ## Installieren
 
@@ -22,6 +40,8 @@ Ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1
    ```
+
+   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `deinverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe.
 
 4. Die angezeigte Adresse öffnen und mit dem angelegten Administrationskonto anmelden.
 
@@ -46,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFil
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml start
 ```
 
-Die bisherige Datenbank bleibt mit Zeitstempel im Datenordner erhalten.
+Die bisherige Datenbank bleibt mit Zeitstempel im Datenordner erhalten. Verwenden Sie für `-DatabasePath` das in der Installation gewählte Datenverzeichnis und den gewählten Dateinamen der Datenbank.
 
 ## Deinstallieren
 
@@ -62,6 +82,8 @@ Datenordner und Sicherungen bleiben erhalten.
 |---|---|
 | `Install-WeVerein.ps1` | Installation, Aktualisierung und Deinstallation |
 | `Restore-WeVereinBackup.ps1` | Wiederherstellung einer Sicherung |
+| `New-WeVereinCertificate.ps1` | Erzeugt ein selbstsigniertes TLS-Zertifikat als PFX- und CER-Datei |
+| `New-WeVereinAcmeCertificate.ps1` | Erstellt oder erneuert ein öffentliches Let's-Encrypt-Zertifikat über `acme.sh` und IONOS als PFX-Datei |
 | `docker-compose.deploy.yml` | Container für Anwendung und Webserver |
 | `docker-compose.deploy.https.yml` | Ergänzung für HTTPS |
 | `.env.example` | Vorlage für die Bereitstellung ohne Installer |

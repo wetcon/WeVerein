@@ -1,9 +1,9 @@
 name: Release
 
-# Erstellt die Docker-Images und veröffentlicht das Installationspaket mit den
-# mitgelieferten Images aus dem Ordner installer/ als GitHub-Release.
-# Docker-Images werden derzeit nicht in eine Registry hochgeladen.
-# Wird manuell auf der Hauptlinie von main gestartet und legt Tag und Release an.
+# Erstellt die Docker-Images, das Offline-Paket mit den mitgelieferten Images und das
+# Windows-Dienst-Setup als GitHub-Release. Docker-Images werden derzeit nicht in eine
+# Registry hochgeladen. Wird manuell auf der Hauptlinie von main gestartet und legt Tag
+# und Release an.
 
 on:
   workflow_dispatch:
@@ -63,9 +63,48 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
-  release:
-    name: Installationspaket veröffentlichen
+  windows-setup:
+    name: Windows-Dienst-Setup erstellen
     needs: [version, tests]
+    runs-on: windows-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: .NET SDK einrichten
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Inno Setup installieren
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Hilfsfunktionen des Setups prüfen
+        shell: pwsh
+        run: ./tests/installer/Test-WindowsServiceHelper.ps1
+      - name: acme.sh-Hilfsskript prüfen
+        shell: pwsh
+        run: ./tests/installer/Test-AcmeCertificate.ps1
+      - name: Windows-Dienst-Setup erstellen
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: ./scripts/New-WindowsServiceSetup.ps1 -Version $env:VERSION -OutputDirectory release
+      - name: Setup-Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-service-setup
+          path: |
+            release/WeVerein-Setup-*.exe
+            release/WeVerein-Setup-*.exe.sha256
+
+  release:
+    name: Installationspakete veröffentlichen
+    needs: [version, tests, windows-setup]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -101,14 +140,20 @@ jobs:
         run: |
           Expand-Archive "release/WeVerein-Installer-$env:VERSION-Offline.zip" -DestinationPath release/pruefung
           ./tests/installer/Test-Installer.ps1 -InstallerDirectory "release/pruefung/WeVerein-Installer-$env:VERSION-Offline" -ImagePrefix $env:IMAGE_PREFIX -Version $env:VERSION
+      - name: Windows-Dienst-Setup herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-service-setup
+          path: release
       - name: GitHub-Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           offline="release/WeVerein-Installer-$VERSION-Offline.zip"
-          files=("$offline" "$offline.sha256")
-          notes="Das Installationspaket enthält die Docker-Images."
+          setup="release/WeVerein-Setup-$VERSION.exe"
+          files=("$offline" "$offline.sha256" "$setup" "$setup.sha256")
+          notes="Das Release enthält das Docker-Offline-Paket und das Setup für die Windows-Dienst-Variante."
           gh release create "v$VERSION" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

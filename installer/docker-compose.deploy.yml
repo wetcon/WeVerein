@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ConnectionStrings__Database: Data Source=/data/deinverein.db;Foreign Keys=True
+      ConnectionStrings__Database: "Data Source=/data/${DATABASE_FILE_NAME:-deinverein.db};Foreign Keys=True"
       Database__ApplyMigrationsOnStartup: "true"
       Deployment__TrustForwardedHeaders: "true"
       Bootstrap__OrganizationName: ${BOOTSTRAP_ORGANIZATION_NAME:-}

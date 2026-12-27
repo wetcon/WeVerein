@@ -1,0 +1,143 @@
+# Prueft die reinen Hilfsfunktionen des Windows-Dienst-Setups ohne administrative Aenderungen.
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+. (Join-Path $root 'installer-windows-service/WeVerein.Service.Helpers.ps1')
+
+# Bricht den Test ab, wenn die Bedingung nicht erfuellt ist.
+function Assert-True([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw "Pruefung fehlgeschlagen: $Message" }
+    Write-Host "OK: $Message"
+}
+
+# Erstellt gueltige Testparameter fuer die Installationspruefung.
+function New-TestParameters([string]$RootDirectory) {
+    return [pscustomobject]@{
+        Version = '1.1.27'
+        InstallDirectory = (Join-Path $RootDirectory 'Program Files/WeVerein')
+        DataDirectory = (Join-Path $RootDirectory 'WeVerein-Daten')
+        BackupDirectory = (Join-Path $RootDirectory 'WeVerein-Daten/backups')
+        HttpPort = 18080
+        HttpsEnabled = $false
+        HttpsPort = 18443
+        CertificatePath = ''
+        CertificatePassword = ''
+        OrganizationName = 'Testverein'
+        AdministratorEmail = 'admin@example.org'
+        AdministratorPassword = 'Test-Passwort-2026!'
+        BackupEnabled = $true
+        BackupSchedule = 1440
+        BackupRetentionPeriod = 30
+        BackupFreeSpaceWarningBytes = 104857600
+        BackupNotificationEmail = 'betrieb@example.org'
+        BackupNotifyOnSuccess = $false
+        BackupWorkerIntervalSeconds = 60
+    }
+}
+
+# Prueft die Erzeugung und das Speichern der Bereitstellungskonfiguration ohne BOM.
+function Test-DeploymentConfiguration([string]$RootDirectory) {
+    $parameters = New-TestParameters $RootDirectory
+    $values = Assert-InstallParameters $parameters -SkipPortCheck $true
+    $values.BackupEnabled = $true
+    $values.BackupNotifyOnSuccess = $false
+    $values.Version = '1.1.27'
+    $configuration = New-DeploymentConfiguration $values 'AABBCCDD'
+    Assert-True ($configuration.ConnectionStrings.Database.StartsWith('Data Source=')) 'Datenbankpfad wird gesetzt'
+    Assert-True ($configuration.Kestrel.Endpoints.Http.Url -eq 'http://127.0.0.1:18080') 'HTTP-Endpunkt bindet an localhost'
+    Assert-True ($null -eq $configuration.Kestrel.Endpoints.Https) 'Ohne HTTPS kein HTTPS-Endpunkt'
+    Assert-True ($configuration.Deployment.RedirectHttpToHttps -eq $false) 'Ohne HTTPS keine Weiterleitung'
+    Assert-True ($configuration.Deployment.DataProtectionKeysPath -eq (Join-Path $RootDirectory 'WeVerein-Daten/keys')) 'Schluesselpfad liegt im Datenordner'
+    Assert-True ($configuration.Backup.TargetPath -eq $parameters.BackupDirectory) 'Sicherungsordner wird gesetzt'
+    $configDirectory = Join-Path $RootDirectory 'config'
+    New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+    $configPath = Join-Path $configDirectory 'weverein.json'
+    Write-JsonFile $configPath $configuration
+    $bytes = [System.IO.File]::ReadAllBytes($configPath)
+    Assert-True (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) 'Konfiguration ist UTF-8 ohne BOM'
+}
+
+# Prueft Zertifikatswechsel und die Erhaltung unbekannter Konfigurationsabschnitte.
+function Test-CertificateUpdate([string]$RootDirectory) {
+    $parameters = New-TestParameters $RootDirectory
+    $values = Assert-InstallParameters $parameters -SkipPortCheck $true
+    $values.BackupEnabled = $true
+    $values.BackupNotifyOnSuccess = $false
+    $values.Version = '1.1.27'
+    $configuration = New-DeploymentConfiguration $values 'AABBCCDD'
+    $configuration.Kestrel.Endpoints.Https = [ordered]@{ Url = 'https://0.0.0.0:18443' }
+    $configuration.Deployment.RedirectHttpToHttps = $true
+    $configuration.Deployment.TlsCertificate = [ordered]@{ Store = 'My'; Location = 'LocalMachine'; Thumbprint = 'AABBCCDD' }
+    $configDirectory = Join-Path $RootDirectory 'config-zertifikat'
+    New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+    $configPath = Join-Path $configDirectory 'weverein.json'
+    Write-JsonFile $configPath $configuration
+    $json = Read-JsonFile $configPath
+    Set-JsonProperty $json @('Custom', 'Abschnitt') 'bleibt'
+    Write-JsonFile $configPath $json
+    Update-DeploymentCertificate $configPath '11223344' 18443
+    $updated = Read-JsonFile $configPath
+    Assert-True ($updated.Deployment.TlsCertificate.Thumbprint -eq '11223344') 'Fingerabdruck wird aktualisiert'
+    Assert-True ($updated.Custom.Abschnitt -eq 'bleibt') 'Unbekannte Abschnitte bleiben erhalten'
+    Assert-True ($updated.Kestrel.Endpoints.Http.Url -eq 'http://127.0.0.1:18080') 'HTTP-Endpunkt bleibt erhalten'
+    Assert-True ($updated.Kestrel.Endpoints.Https.Url -eq 'https://0.0.0.0:18443') 'HTTPS-Endpunkt wird gesetzt'
+    $baseUrl = Get-LocalBaseUrlFromConfiguration $configPath
+    Assert-True ($baseUrl -eq 'https://127.0.0.1:18443') 'Lokale Basisadresse verwendet HTTPS'
+}
+
+# Prueft Kennwortrichtlinie und Parameterabweisungen des Setups.
+function Test-InstallationParameters([string]$RootDirectory) {
+    Assert-True (Test-PasswordPolicy 'Test-Passwort-2026!') 'Gueltiges Kennwort wird akzeptiert'
+    Assert-True (-not (Test-PasswordPolicy 'kurz')) 'Zu kurzes Kennwort wird abgelehnt'
+    Assert-True (-not (Test-PasswordPolicy 'nurkleinbuchstaben1!')) 'Kennwort ohne Grossbuchstaben wird abgelehnt'
+
+    $invalid = New-TestParameters $RootDirectory
+    $invalid.DataDirectory = Join-Path $invalid.InstallDirectory 'Daten'
+    $failed = $false
+    try { Assert-InstallParameters $invalid -SkipPortCheck $true } catch { $failed = $true }
+    Assert-True $failed 'Datenordner im Installationsordner wird abgelehnt'
+
+    $invalid = New-TestParameters $RootDirectory
+    $invalid.HttpPort = 18443
+    $invalid.HttpsEnabled = $true
+    $invalid.CertificatePath = (Join-Path $RootDirectory 'cert.pfx')
+    $invalid.CertificatePassword = 'geheim'
+    $failed = $false
+    try { Assert-InstallParameters $invalid -SkipPortCheck $true } catch { $failed = $true }
+    Assert-True $failed 'Gleiche Ports werden abgelehnt'
+
+    $invalid = New-TestParameters $RootDirectory
+    $invalid.AdministratorPassword = 'zu-schwach'
+    $failed = $false
+    try { Assert-InstallParameters $invalid -SkipPortCheck $true } catch { $failed = $true }
+    Assert-True $failed 'Schwaches Administratorkennwort wird abgelehnt'
+}
+
+# Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
+function Test-DatabaseCopy([string]$RootDirectory) {
+    $sourceDirectory = Join-Path $RootDirectory 'db-source'
+    $destinationDirectory = Join-Path $RootDirectory 'db-backup'
+    New-Item -ItemType Directory -Force -Path $sourceDirectory, $destinationDirectory | Out-Null
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        [System.IO.File]::WriteAllText((Join-Path $sourceDirectory ('deinverein.db' + $suffix)), 'inhalt' + $suffix)
+    }
+    Copy-DatabaseFiles $sourceDirectory $destinationDirectory
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $destinationDirectory ('deinverein.db' + $suffix))) "Datenbankdatei mit Endung '$suffix' wird kopiert"
+    }
+}
+
+$temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('weverein-helper-test-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
+try {
+    Test-DeploymentConfiguration $temporaryRoot
+    Test-CertificateUpdate $temporaryRoot
+    Test-InstallationParameters $temporaryRoot
+    Test-DatabaseCopy $temporaryRoot
+    Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'
+}
+finally {
+    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue
+}

@@ -1,0 +1,1037 @@
+# Gemeinsame Hilfsfunktionen des Windows-Dienst-Setups. Wird von WeVerein.Service.ps1
+# geladen und von Tests direkt eingebunden. Meldungen verzichten wegen Windows PowerShell 5.1
+# auf Umlaute.
+
+$script:WeVereinServiceName = 'WeVerein'
+$script:WeVereinRegistryPath = 'HKLM:\Software\WeVerein\WindowsService'
+$script:WeVereinServiceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\WeVerein'
+$script:WeVereinFirewallGroup = 'WeVerein'
+$script:WeVereinFirewallRuleName = 'WeVerein-HTTPS'
+$script:WeVereinDatabaseFileName = 'deinverein.db'
+$script:WeVereinDefaultMaxFileSizeBytes = 26214400
+
+# Schreibt eine Fortschritts- oder Fehlermeldung auf die Konsole.
+function Write-Log([string]$Message) {
+    Write-Host "[WeVerein] $Message"
+}
+
+# Wirft eine Ausnahme, wenn das Skript nicht mit administrativen Rechten laeuft.
+function Assert-Administrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Das Setup benoetigt administrative Rechte.'
+    }
+}
+
+# Prueft, ob ein Pfad absolut ist, und liefert ihn unveraendert zurueck.
+function Assert-AbsolutePath([string]$Value, [string]$Label) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or -not [System.IO.Path]::IsPathRooted($Value)) {
+        throw "$Label muss als absoluter Pfad angegeben werden."
+    }
+    return [System.IO.Path]::GetFullPath($Value)
+}
+
+# Legt einen Ordner an und prueft, ob darin geschrieben werden kann.
+function Initialize-WritableDirectory([string]$Path, [string]$Label) {
+    $resolved = Assert-AbsolutePath $Path $Label
+    New-Item -ItemType Directory -Force -Path $resolved | Out-Null
+    $probe = Join-Path $resolved ('.weverein-write-test-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        [System.IO.File]::WriteAllText($probe, 'test')
+        Remove-Item -LiteralPath $probe -Force
+    }
+    catch {
+        throw "$Label ist nicht beschreibbar: $resolved"
+    }
+    return $resolved
+}
+
+# Prueft, ob ein TCP-Port lokal noch frei ist.
+function Test-PortFree([int]$Port) {
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Port)
+    try { $listener.Start(); return $true }
+    catch { return $false }
+    finally { try { $listener.Stop() } catch { } }
+}
+
+# Liest eine JSON-Datei als Objekt.
+function Read-JsonFile([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Die Datei wurde nicht gefunden: $Path"
+    }
+    $text = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false))
+    return ($text | ConvertFrom-Json)
+}
+
+# Schreibt ein Objekt als JSON in UTF-8 ohne BOM.
+function Write-JsonFile([string]$Path, $Object) {
+    $text = ($Object | ConvertTo-Json -Depth 20) + "`n"
+    [System.IO.File]::WriteAllText($Path, $text, [System.Text.UTF8Encoding]::new($false))
+}
+
+# Schreibt Text in UTF-8 ohne BOM und legt den Ordner bei Bedarf an.
+function Write-TextFile([string]$Path, [string]$Text) {
+    $directory = Split-Path -Parent $Path
+    if ($directory) { New-Item -ItemType Directory -Force -Path $directory | Out-Null }
+    [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
+}
+
+# Liest einen Wert aus der Parameterdatei des Setups; fehlende Werte liefern den Vorgabewert.
+function Get-ParameterValue($Parameters, [string]$Name, $Default = $null) {
+    if ($null -eq $Parameters) { return $Default }
+    $property = $Parameters.PSObject.Properties[$Name]
+    if ($null -eq $property -or $null -eq $property.Value) { return $Default }
+    if ($property.Value -is [string] -and [string]::IsNullOrWhiteSpace($property.Value)) { return $Default }
+    return $property.Value
+}
+
+# Prueft die Kennwortrichtlinie der Anwendung (mindestens 12 Zeichen mit allen Zeichenklassen).
+function Test-PasswordPolicy([string]$Password) {
+    if ([string]::IsNullOrEmpty($Password) -or $Password.Length -lt 12) { return $false }
+    if ($Password -cnotmatch '[A-Z]') { return $false }
+    if ($Password -cnotmatch '[a-z]') { return $false }
+    if ($Password -notmatch '[0-9]') { return $false }
+    if ($Password -notmatch '[^A-Za-z0-9]') { return $false }
+    return $true
+}
+
+# Laedt eine PFX-Datei zur Pruefung und verlangt einen privaten Schluessel.
+function Assert-CertificateFile([string]$Path, [string]$Password) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Der Pfad zur PFX-Zertifikatsdatei darf nicht leer sein.' }
+    if ([string]::IsNullOrEmpty($Password)) { throw 'Das Zertifikatskennwort darf nicht leer sein.' }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Die Zertifikatsdatei wurde nicht gefunden: $Path"
+    }
+    try {
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($Path, $Password)
+        $hasPrivateKey = $certificate.HasPrivateKey
+        $certificate.Dispose()
+    }
+    catch {
+        throw "Das Zertifikat konnte nicht geladen werden: $($_.Exception.Message)"
+    }
+    if (-not $hasPrivateKey) { throw 'Das Zertifikat enthaelt keinen privaten Schluessel.' }
+}
+
+# Prueft die bereitgestellten Installationsparameter und liefert normalisierte Werte zurueck.
+function Assert-InstallParameters($Parameters, [bool]$SkipPortCheck = $false) {
+    $installDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'InstallDirectory')) 'Installationsordner'
+    $dataDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'DataDirectory')) 'Datenordner'
+    $backupDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'BackupDirectory' (Join-Path $dataDirectory 'backups'))) 'Sicherungsordner'
+    $installRoot = $installDirectory.TrimEnd('\') + '\'
+    if (($dataDirectory.TrimEnd('\') + '\').StartsWith($installRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Der Datenordner darf nicht innerhalb des Installationsordners liegen.'
+    }
+    $httpPort = [int](Get-ParameterValue $Parameters 'HttpPort' 0)
+    if ($httpPort -lt 1 -or $httpPort -gt 65535) { throw 'Der HTTP-Port muss zwischen 1 und 65535 liegen.' }
+    $httpsEnabled = [bool](Get-ParameterValue $Parameters 'HttpsEnabled' $false)
+    $httpsPort = [int](Get-ParameterValue $Parameters 'HttpsPort' 8443)
+    if ($httpsEnabled) {
+        if ($httpsPort -lt 1 -or $httpsPort -gt 65535) { throw 'Der HTTPS-Port muss zwischen 1 und 65535 liegen.' }
+        if ($httpsPort -eq $httpPort) { throw 'HTTP-Port und HTTPS-Port muessen verschieden sein.' }
+        Assert-CertificateFile ([string](Get-ParameterValue $Parameters 'CertificatePath')) ([string](Get-ParameterValue $Parameters 'CertificatePassword'))
+    }
+    if (-not $SkipPortCheck) {
+        if (-not (Test-PortFree $httpPort)) { throw "Der Port $httpPort ist bereits belegt." }
+        if ($httpsEnabled -and -not (Test-PortFree $httpsPort)) { throw "Der Port $httpsPort ist bereits belegt." }
+    }
+    $backupSchedule = [int](Get-ParameterValue $Parameters 'BackupSchedule' 1440)
+    if ($backupSchedule -lt 1 -or $backupSchedule -gt 525600) { throw 'Der Sicherungszyklus muss zwischen 1 und 525600 Minuten liegen.' }
+    $backupRetention = [int](Get-ParameterValue $Parameters 'BackupRetentionPeriod' 30)
+    if ($backupRetention -lt 1 -or $backupRetention -gt 36500) { throw 'Die Aufbewahrungsfrist muss zwischen 1 und 36500 Tagen liegen.' }
+    $freeSpace = [long](Get-ParameterValue $Parameters 'BackupFreeSpaceWarningBytes' 104857600)
+    if ($freeSpace -lt 0) { throw 'Die Freiraumschwelle darf nicht negativ sein.' }
+    $worker = [int](Get-ParameterValue $Parameters 'BackupWorkerIntervalSeconds' 60)
+    if ($worker -lt 5 -or $worker -gt 86400) { throw 'Der Prueftakt des Sicherungsdienstes muss zwischen 5 und 86400 Sekunden liegen.' }
+    $notify = [string](Get-ParameterValue $Parameters 'BackupNotificationEmail' '')
+    if ($notify -and $notify -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+        throw 'Die Benachrichtigungsadresse fuer Sicherungen ist keine gueltige E-Mail-Adresse.'
+    }
+    $organizationName = [string](Get-ParameterValue $Parameters 'OrganizationName' '')
+    if ([string]::IsNullOrWhiteSpace($organizationName)) { throw 'Der Vereinsname darf nicht leer sein.' }
+    $adminEmail = [string](Get-ParameterValue $Parameters 'AdministratorEmail' '')
+    if ($adminEmail -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+        throw 'Die Administrator-E-Mail-Adresse ist ungueltig.'
+    }
+    $adminPassword = [string](Get-ParameterValue $Parameters 'AdministratorPassword' '')
+    if (-not (Test-PasswordPolicy $adminPassword)) {
+        throw 'Das Administratorkennwort erfuellt die Kennwortrichtlinie nicht.'
+    }
+    return @{
+        InstallDirectory = $installDirectory
+        DataDirectory = $dataDirectory
+        BackupDirectory = $backupDirectory
+        HttpPort = $httpPort
+        HttpsEnabled = $httpsEnabled
+        HttpsPort = $httpsPort
+        BackupSchedule = $backupSchedule
+        BackupRetentionPeriod = $backupRetention
+        BackupFreeSpaceWarningBytes = $freeSpace
+        BackupWorkerIntervalSeconds = $worker
+        BackupNotificationEmail = $notify
+        OrganizationName = $organizationName
+        AdministratorEmail = $adminEmail
+        AdministratorPassword = $adminPassword
+    }
+}
+
+# Liefert den Pfad der Bereitstellungskonfiguration im Datenordner.
+function Get-ConfigPath([string]$DataDirectory) {
+    return (Join-Path $DataDirectory 'config\weverein.json')
+}
+
+# Liefert den Pfad der SQLite-Datenbank im Datenordner.
+function Get-DatabasePath([string]$DataDirectory) {
+    return (Join-Path $DataDirectory ('data\' + $script:WeVereinDatabaseFileName))
+}
+
+# Liefert den Pfad der WeVerein-Anwendung im Installationsordner.
+function Get-ExecutablePath([string]$InstallDirectory) {
+    return (Join-Path $InstallDirectory 'WeVerein.Api.exe')
+}
+
+# Extrahiert einen Port aus einer Kestrel-URL.
+function Get-PortFromUrl([string]$Url) {
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
+    $normalized = $Url.Trim().Replace('://*:', '://localhost:').Replace('://+:', '://localhost:')
+    $uri = $null
+    if (-not [Uri]::TryCreate($normalized, [UriKind]::Absolute, [ref]$uri)) { return $null }
+    return $uri.Port
+}
+
+# Erzeugt das Konfigurationsobjekt fuer weverein.json aus den Installationsparametern.
+function New-DeploymentConfiguration($Values, [string]$Thumbprint = '') {
+    $dataDirectory = $Values.DataDirectory
+    $databasePath = Get-DatabasePath $dataDirectory
+    $httpsEnabled = $Values.HttpsEnabled -and -not [string]::IsNullOrWhiteSpace($Thumbprint)
+    $httpEndpoint = [ordered]@{ Url = "http://127.0.0.1:$($Values.HttpPort)" }
+    $endpoints = [ordered]@{ Http = $httpEndpoint }
+    $deployment = [ordered]@{
+        RedirectHttpToHttps = $httpsEnabled
+        TrustForwardedHeaders = $false
+        DataProtectionKeysPath = (Join-Path $dataDirectory 'keys')
+    }
+    if ($httpsEnabled) {
+        $endpoints.Https = [ordered]@{ Url = "https://0.0.0.0:$($Values.HttpsPort)" }
+        $deployment.TlsCertificate = [ordered]@{
+            Store = 'My'
+            Location = 'LocalMachine'
+            Thumbprint = $Thumbprint
+        }
+    }
+    $backup = [ordered]@{
+        Enabled = [bool]$Values.BackupEnabled
+        DatabaseReference = 'weverein'
+        TargetPath = $Values.BackupDirectory
+        Schedule = [int]$Values.BackupSchedule
+        RetentionPeriod = [int]$Values.BackupRetentionPeriod
+        FreeSpaceWarningBytes = [long]$Values.BackupFreeSpaceWarningBytes
+        NotificationEmail = [string]$Values.BackupNotificationEmail
+        NotifyOnSuccess = [bool]$Values.BackupNotifyOnSuccess
+        WorkerIntervalSeconds = [int]$Values.BackupWorkerIntervalSeconds
+    }
+    return [ordered]@{
+        ConnectionStrings = [ordered]@{ Database = "Data Source=$databasePath;Foreign Keys=True" }
+        Database = [ordered]@{ ApplyMigrationsOnStartup = $true }
+        Kestrel = [ordered]@{ Endpoints = $endpoints }
+        Deployment = $deployment
+        FileStorage = [ordered]@{ MaxFileSizeBytes = $script:WeVereinDefaultMaxFileSizeBytes }
+        Backup = $backup
+    }
+}
+
+# Setzt eine verschachtelte Eigenschaft in einem PSCustomObject und legt Zwischenobjekte an.
+function Set-JsonProperty($Object, [string[]]$Path, $Value) {
+    $current = $Object
+    for ($index = 0; $index -lt $Path.Length - 1; $index++) {
+        $name = $Path[$index]
+        $property = $current.PSObject.Properties[$name]
+        if ($null -eq $property -or $null -eq $property.Value) {
+            $child = New-Object PSObject
+            Add-Member -InputObject $current -MemberType NoteProperty -Name $name -Value $child -Force
+            $current = $child
+        }
+        else {
+            $current = $property.Value
+        }
+    }
+    Add-Member -InputObject $current -MemberType NoteProperty -Name $Path[$Path.Length - 1] -Value $Value -Force
+}
+
+# Liest eine verschachtelte Eigenschaft aus einem PSCustomObject oder liefert den Vorgabewert.
+function Get-JsonProperty($Object, [string[]]$Path, $Default = $null) {
+    $current = $Object
+    foreach ($name in $Path) {
+        if ($null -eq $current) { return $Default }
+        $property = $current.PSObject.Properties[$name]
+        if ($null -eq $property) { return $Default }
+        $current = $property.Value
+    }
+    if ($null -eq $current) { return $Default }
+    return $current
+}
+
+# Aktualisiert die Zertifikats- und HTTPS-Angaben einer vorhandenen Konfiguration ohne fremde Abschnitte zu entfernen.
+function Update-DeploymentCertificate([string]$ConfigPath, [string]$Thumbprint, [int]$HttpsPort) {
+    $configuration = Read-JsonFile $ConfigPath
+    $existingHttpPort = Get-PortFromUrl ([string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') ''))
+    if (-not $existingHttpPort) { $existingHttpPort = 8080 }
+    if ($HttpsPort -lt 1 -or $HttpsPort -gt 65535) { $HttpsPort = 8443 }
+    if ($HttpsPort -eq $existingHttpPort) { throw 'HTTP-Port und HTTPS-Port muessen verschieden sein.' }
+    Set-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') "http://127.0.0.1:$existingHttpPort"
+    Set-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') "https://0.0.0.0:$HttpsPort"
+    Set-JsonProperty $configuration @('Deployment', 'RedirectHttpToHttps') $true
+    Set-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Store') 'My'
+    Set-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Location') 'LocalMachine'
+    Set-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Thumbprint') $Thumbprint
+    Write-JsonFile $ConfigPath $configuration
+}
+
+# Importiert ein PFX-Zertifikat in den Zertifikatsspeicher Lokaler Computer\Eigene Zertifikate und liefert den Fingerabdruck.
+function Import-ServiceCertificate([string]$PfxPath, [string]$Password) {
+    Assert-CertificateFile $PfxPath $Password
+    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+        $PfxPath, $Password,
+        [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::MachineKeySet -bor
+        [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::PersistKeySet -bor
+        [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable)
+    $thumbprint = $certificate.Thumbprint
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::My,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+    try {
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $existing = $store.Certificates.Find(
+            [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $thumbprint, $false)
+        if ($existing.Count -eq 0) { $store.Add($certificate) }
+    }
+    finally {
+        $store.Close()
+        $certificate.Dispose()
+    }
+    return $thumbprint
+}
+
+# Liefert ein Zertifikat aus dem lokalen Computerspeicher oder null.
+function Get-ServiceCertificate([string]$Thumbprint) {
+    if ([string]::IsNullOrWhiteSpace($Thumbprint)) { return $null }
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::My,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+    try {
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+        $matches = $store.Certificates.Find(
+            [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $Thumbprint, $false)
+        if ($matches.Count -eq 0) { return $null }
+        return $matches[0]
+    }
+    finally {
+        $store.Close()
+    }
+}
+
+# Entfernt ein Zertifikat mit dem angegebenen Fingerabdruck aus dem lokalen Computerspeicher.
+function Remove-ServiceCertificate([string]$Thumbprint) {
+    if ([string]::IsNullOrWhiteSpace($Thumbprint)) { return }
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::My,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+    try {
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $matches = $store.Certificates.Find(
+            [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $Thumbprint, $false)
+        foreach ($certificate in $matches) { $store.Remove($certificate) }
+    }
+    finally {
+        $store.Close()
+    }
+}
+
+# Loest den SID eines Dienstkontos auf, damit icacls unabhaengig von der Systemsprache arbeitet.
+function Get-AccountSid([string]$Account) {
+    try {
+        $sid = ([System.Security.Principal.NTAccount]::new($Account)).Translate(
+            [System.Security.Principal.SecurityIdentifier])
+        return $sid.Value
+    }
+    catch {
+        throw "Das Dienstkonto $Account konnte nicht aufgeloest werden."
+    }
+}
+
+# Setzt NTFS-Rechte auf einen Ordner mit Vererbung fuer Administratoren, SYSTEM und das Dienstkonto.
+function Set-DirectoryAcl([string]$Path, [string]$ServiceAccount, [string]$ServiceRights) {
+    $sid = Get-AccountSid $ServiceAccount
+    $arguments = @(
+        $Path, '/inheritance:r', '/grant:r',
+        '*S-1-5-32-544:(OI)(CI)F',
+        '*S-1-5-18:(OI)(CI)F',
+        "*${sid}:(OI)(CI)$ServiceRights"
+    )
+    & icacls.exe @arguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Die NTFS-Rechte fuer $Path konnten nicht gesetzt werden." }
+}
+
+# Gewaehrt dem Dienstkonto Lesezugriff auf die Schluesseldatei eines Zertifikats.
+function Grant-CertificateKeyAccess([string]$Thumbprint, [string]$ServiceAccount) {
+    $certificate = Get-ServiceCertificate $Thumbprint
+    if ($null -eq $certificate) { throw 'Das Zertifikat wurde im Speicher nicht gefunden.' }
+    try {
+        $keyPath = $null
+        $privateKey = $certificate.PrivateKey
+        if ($privateKey -is [System.Security.Cryptography.RSACryptoServiceProvider]) {
+            $name = $privateKey.CspKeyContainerInfo.UniqueKeyContainerName
+            $candidate = Join-Path "$env:ProgramData\Microsoft\Crypto\RSA\MachineKeys" $name
+            if (Test-Path -LiteralPath $candidate) { $keyPath = $candidate }
+        }
+        if (-not $keyPath) {
+            try {
+                $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
+                if ($null -ne $rsa) {
+                    $name = $null
+                    if ($rsa -is [System.Security.Cryptography.RSACng]) { $name = $rsa.Key.UniqueName }
+                    elseif ($rsa.PSObject.Properties['Key'] -and $null -ne $rsa.Key) { $name = $rsa.Key.UniqueName }
+                    if ($name) {
+                        foreach ($directory in @("$env:ProgramData\Microsoft\Crypto\Keys", "$env:ProgramData\Microsoft\Crypto\RSA\MachineKeys")) {
+                            $candidate = Join-Path $directory $name
+                            if (Test-Path -LiteralPath $candidate) { $keyPath = $candidate; break }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+        if (-not $keyPath -or -not (Test-Path -LiteralPath $keyPath)) {
+            throw 'Die Schluesseldatei des Zertifikats konnte nicht gefunden werden.'
+        }
+        $sid = Get-AccountSid $ServiceAccount
+        & icacls.exe $keyPath /grant "*${sid}:(R)" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Die Rechte fuer den privaten Zertifikatsschluessel konnten nicht gesetzt werden.'
+        }
+    }
+    finally {
+        $certificate.Dispose()
+    }
+}
+
+# Liefert die vorhandenen WeVerein-Firewallregeln der Regelgruppe.
+function Get-WeVereinFirewallRules {
+    return @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Group -eq $script:WeVereinFirewallGroup })
+}
+
+# Entfernt alle von WeVerein angelegten Firewallregeln.
+function Remove-WeVereinFirewallRules {
+    foreach ($rule in (Get-WeVereinFirewallRules)) {
+        $rule | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    }
+}
+
+# Legt die eingehende HTTPS-Firewallregel im privaten Profil an und entfernt vorher alte WeVerein-Regeln.
+function Set-WeVereinFirewallRule([string]$ExecutablePath, [int]$HttpsPort) {
+    Remove-WeVereinFirewallRules
+    if ($HttpsPort -lt 1) { return }
+    New-NetFirewallRule -Name $script:WeVereinFirewallRuleName `
+        -DisplayName "WeVerein HTTPS (TCP $HttpsPort)" `
+        -Group $script:WeVereinFirewallGroup `
+        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $HttpsPort `
+        -Profile Private -Program $ExecutablePath -Enabled True | Out-Null
+    $publicProfiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object {
+        $_.NetworkCategory -eq 'Public' -and $_.IPv4Connectivity -ne 'Disconnected'
+    })
+    if ($publicProfiles.Count -gt 0) {
+        Write-Log 'Hinweis: Das aktive Netzwerkprofil ist oeffentlich. Die Firewallregel gilt nur im privaten Profil.'
+    }
+}
+
+# Gleicht die Firewallregel mit dem HTTPS-Endpunkt der Konfigurationsdatei ab.
+function Update-FirewallFromConfiguration([string]$ConfigPath, [string]$ExecutablePath) {
+    $configuration = Read-JsonFile $ConfigPath
+    $httpsUrl = [string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') '')
+    $port = Get-PortFromUrl $httpsUrl
+    if ($port) { Set-WeVereinFirewallRule $ExecutablePath $port }
+    else { Remove-WeVereinFirewallRules }
+    return $port
+}
+
+# Prueft, ob der Windows-Dienst WeVerein eingerichtet ist.
+function Test-ServiceExists {
+    return $null -ne (Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue)
+}
+
+# Stoppt den Dienst und wartet auf den Status Stopped.
+function Stop-WeVereinService {
+    if (-not (Test-ServiceExists)) { return }
+    $service = Get-Service -Name $script:WeVereinServiceName
+    if ($service.Status -eq 'Stopped') { return }
+    Write-Log 'Dienst wird gestoppt.'
+    Stop-Service -Name $script:WeVereinServiceName -Force -ErrorAction Stop
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue).Status -ne 'Stopped') {
+        if ((Get-Date) -ge $deadline) { throw 'Der Dienst konnte nicht innerhalb von 60 Sekunden gestoppt werden.' }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# Startet den Dienst und wartet auf den Status Running.
+function Start-WeVereinService {
+    Write-Log 'Dienst wird gestartet.'
+    Start-Service -Name $script:WeVereinServiceName -ErrorAction Stop
+    $deadline = (Get-Date).AddSeconds(60)
+    while ($true) {
+        $service = Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue
+        if ($null -eq $service) { throw 'Der Dienst ist nach dem Start nicht mehr vorhanden.' }
+        if ($service.Status -eq 'Running') { return }
+        if ((Get-Date) -ge $deadline) { throw "Der Dienst konnte nicht gestartet werden (Status: $($service.Status))." }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# Erstellt den Windows-Dienst mit virtuellem Dienstkonto, automatischem Start und Wiederholungsregel.
+function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
+    $exePath = Get-ExecutablePath $InstallDirectory
+    if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        throw "Die Anwendung wurde nicht gefunden: $exePath"
+    }
+    $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
+    $binPath = '"' + $exePath + '" --Deployment:ConfigFile "' + $ConfigPath + '"'
+    & sc.exe create $script:WeVereinServiceName binPath= $binPath start= auto DisplayName= $script:WeVereinServiceName | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht erstellt werden.' }
+    & sc.exe config $script:WeVereinServiceName obj= $serviceAccount | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Das Dienstkonto konnte nicht gesetzt werden.' }
+    & sc.exe description $script:WeVereinServiceName 'WeVerein Vereinsverwaltung' | Out-Null
+    & sc.exe failure $script:WeVereinServiceName reset= 86400 actions= restart/60000/restart/120000/restart/240000 | Out-Null
+}
+
+# Entfernt den Windows-Dienst und wartet, bis er nicht mehr existiert.
+function Remove-WeVereinService {
+    if (-not (Test-ServiceExists)) { return }
+    try { Stop-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    & sc.exe delete $script:WeVereinServiceName | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht entfernt werden.' }
+    $deadline = (Get-Date).AddSeconds(30)
+    while (Test-ServiceExists) {
+        if ((Get-Date) -ge $deadline) { throw 'Der Windows-Dienst wurde nicht rechtzeitig entfernt.' }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# Hinterlegt die Bootstrap-Zugangsdaten voruebergehend in der Dienstumgebung.
+function Set-WeVereinBootstrapEnvironment($Values) {
+    $environment = @(
+        "Bootstrap__OrganizationName=$($Values.OrganizationName)",
+        "Bootstrap__AdministratorEmail=$($Values.AdministratorEmail)",
+        "Bootstrap__AdministratorPassword=$($Values.AdministratorPassword)"
+    )
+    New-ItemProperty -Path $script:WeVereinServiceRegistryPath -Name 'Environment' -PropertyType MultiString -Value $environment -Force | Out-Null
+}
+
+# Entfernt die Bootstrap-Zugangsdaten aus der Dienstumgebung.
+function Remove-WeVereinBootstrapEnvironment {
+    Remove-ItemProperty -Path $script:WeVereinServiceRegistryPath -Name 'Environment' -ErrorAction SilentlyContinue
+}
+
+# Registriert die Ereignisprotokollquelle WeVerein fuer Dienstereignisse und Startfehler.
+function Register-WeVereinEventLogSource {
+    $sourceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$($script:WeVereinServiceName)"
+    if (Test-Path -LiteralPath $sourceKey) { return }
+    New-Item -Path $sourceKey -Force | Out-Null
+    New-ItemProperty -Path $sourceKey -Name 'EventMessageFile' `
+        -Value (Join-Path $env:SystemRoot 'System32\EventCreate.exe') -PropertyType ExpandString -Force | Out-Null
+    New-ItemProperty -Path $sourceKey -Name 'TypesSupported' -Value 7 -PropertyType DWord -Force | Out-Null
+}
+
+# Entfernt die vom Installer angelegte Ereignisprotokollquelle, falls vorhanden.
+function Unregister-WeVereinEventLogSource {
+    $sourceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$($script:WeVereinServiceName)"
+    if (Test-Path -LiteralPath $sourceKey) {
+        Remove-Item -Path $sourceKey -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Aktiviert die Zertifikatspruefung fuer lokale HTTPS-Aufrufe mit selbstsignierten Zertifikaten.
+function Initialize-LocalHttpsClient {
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+}
+
+# Ermittelt die lokale Basisadresse aus der Konfiguration.
+function Get-LocalBaseUrlFromConfiguration([string]$ConfigPath) {
+    $configuration = Read-JsonFile $ConfigPath
+    $httpsUrl = [string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') '')
+    $httpsPort = Get-PortFromUrl $httpsUrl
+    if ($httpsPort) { return "https://127.0.0.1:$httpsPort" }
+    $httpUrl = [string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') '')
+    $httpPort = Get-PortFromUrl $httpUrl
+    if (-not $httpPort) { throw 'In der Konfiguration ist kein HTTP- oder HTTPS-Endpunkt angegeben.' }
+    return "http://127.0.0.1:$httpPort"
+}
+
+# Wartet, bis der Bereitschafts-Endpunkt der Anwendung erfolgreich antwortet.
+function Wait-HealthReady([string]$ConfigPath, [int]$TimeoutSeconds = 120) {
+    Initialize-LocalHttpsClient
+    $baseUrl = Get-LocalBaseUrlFromConfiguration $ConfigPath
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastError = ''
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/api/health/ready" -TimeoutSec 10
+            if ($response.StatusCode -eq 200) { return $baseUrl }
+        }
+        catch { $lastError = $_.Exception.Message }
+        Start-Sleep -Seconds 2
+    }
+    throw "Die Anwendung ist nicht rechtzeitig bereit geworden. Letzter Fehler: $lastError"
+}
+
+# Meldet sich mit den Administratorzugangsdaten an und prueft den Erfolg.
+function Test-LocalLogin([string]$BaseUrl, [string]$Email, [string]$Password) {
+    Initialize-LocalHttpsClient
+    $body = @{ email = $Email; password = $Password; rememberMe = $false } | ConvertTo-Json
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' `
+            -Body $body -Uri "$BaseUrl/api/auth/login" -TimeoutSec 30
+        if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
+            throw "Unerwarteter HTTP-Status $($response.StatusCode)."
+        }
+    }
+    catch {
+        throw "Die Anmeldung mit dem Administratorkonto ist fehlgeschlagen: $($_.Exception.Message)"
+    }
+}
+
+# Wartet, bis der Hintergrunddienst die erste Sicherung erstellt hat.
+function Wait-BackupArtifact([string]$BackupDirectory, [int]$TimeoutSeconds = 60) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path -LiteralPath $BackupDirectory) {
+            $backups = @(Get-ChildItem -LiteralPath $BackupDirectory -Filter 'weverein-*.db' -File -ErrorAction SilentlyContinue)
+            if ($backups.Count -gt 0) { return $backups[0].FullName }
+        }
+        Start-Sleep -Seconds 2
+    }
+    throw "Im Sicherungsordner wurde innerhalb von $TimeoutSeconds Sekunden keine Sicherung erstellt."
+}
+
+# Kopiert die SQLite-Datenbank samt WAL- und SHM-Dateien in einen Zielordner.
+function Copy-DatabaseFiles([string]$SourceDirectory, [string]$DestinationDirectory, [string]$DestinationFileName = '') {
+    if (-not $DestinationFileName) { $DestinationFileName = $script:WeVereinDatabaseFileName }
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        $source = Join-Path $SourceDirectory ($script:WeVereinDatabaseFileName + $suffix)
+        if (Test-Path -LiteralPath $source) {
+            Copy-Item -LiteralPath $source -Destination (Join-Path $DestinationDirectory ($DestinationFileName + $suffix)) -Force
+        }
+    }
+}
+
+# Liest die in der Registry hinterlegten Installationsangaben.
+function Get-InstallRegistryValues {
+    if (-not (Test-Path -LiteralPath $script:WeVereinRegistryPath)) { return $null }
+    return Get-ItemProperty -Path $script:WeVereinRegistryPath
+}
+
+# Schreibt die Installationsangaben in die Registry.
+function Set-InstallRegistryValues($Values, [string]$Thumbprint, [string[]]$ImportedCertificates, [string]$Version) {
+    New-Item -Path $script:WeVereinRegistryPath -Force | Out-Null
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'InstallDirectory' -Value ([string]$Values.InstallDirectory)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'DataDirectory' -Value ([string]$Values.DataDirectory)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'BackupDirectory' -Value ([string]$Values.BackupDirectory)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpPort' -Value ([string]$Values.HttpPort)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpsEnabled' -Value $(if ($Values.HttpsEnabled) { 'true' } else { 'false' })
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpsPort' -Value ([string]$Values.HttpsPort)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'CertificateThumbprint' -Value ([string]$Thumbprint)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'ImportedCertificates' -Type MultiString -Value @($ImportedCertificates)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'Version' -Value ([string]$Version)
+}
+
+# Entfernt die Registryangaben der WeVerein-Installation.
+function Remove-InstallRegistryValues {
+    if (Test-Path -LiteralPath $script:WeVereinRegistryPath) {
+        Remove-Item -Path $script:WeVereinRegistryPath -Recurse -Force
+    }
+}
+
+# Fuellt ein Config-Objekt mit den Installationswerten inklusive der optionalen Sicherungswerte.
+function Complete-InstallValues($Parameters) {
+    $values = Assert-InstallParameters $Parameters
+    $values.BackupEnabled = [bool](Get-ParameterValue $Parameters 'BackupEnabled' $true)
+    $values.BackupNotifyOnSuccess = [bool](Get-ParameterValue $Parameters 'BackupNotifyOnSuccess' $false)
+    $values.Version = [string](Get-ParameterValue $Parameters 'Version' '')
+    return $values
+}
+
+# Richtet die Verzeichnisse, NTFS-Rechte und Konfiguration des Dienstes ein.
+function Set-ServiceDirectoriesAndAcls($Values, [string]$ConfigPath) {
+    $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
+    foreach ($sub in @('data', 'config', 'keys')) {
+        $path = Join-Path $Values.DataDirectory $sub
+        New-Item -ItemType Directory -Force -Path $path | Out-Null
+    }
+    New-Item -ItemType Directory -Force -Path $Values.BackupDirectory | Out-Null
+    Set-DirectoryAcl $Values.InstallDirectory $serviceAccount 'RX'
+    Set-DirectoryAcl $Values.DataDirectory $serviceAccount 'M'
+    Set-DirectoryAcl (Join-Path $Values.DataDirectory 'data') $serviceAccount 'M'
+    Set-DirectoryAcl (Join-Path $Values.DataDirectory 'config') $serviceAccount 'R'
+    Set-DirectoryAcl (Join-Path $Values.DataDirectory 'keys') $serviceAccount 'M'
+    Set-DirectoryAcl $Values.BackupDirectory $serviceAccount 'M'
+    $configDirectory = Split-Path -Parent $ConfigPath
+    Set-DirectoryAcl $configDirectory $serviceAccount 'R'
+    $sid = Get-AccountSid $serviceAccount
+    & icacls.exe $ConfigPath /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' "*${sid}:R" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Die NTFS-Rechte fuer die Konfigurationsdatei konnten nicht gesetzt werden.' }
+}
+
+# Prueft eine bestehende Installation und liefert ihre gespeicherten Angaben.
+function Assert-ExistingInstall {
+    $registry = Get-InstallRegistryValues
+    if ($null -eq $registry) { throw 'Es wurde keine Windows-Dienst-Installation gefunden.' }
+    $dataDirectory = [string]$registry.DataDirectory
+    $configPath = Get-ConfigPath $dataDirectory
+    if (-not (Test-Path -LiteralPath $configPath)) {
+        throw "Die Bereitstellungskonfiguration wurde nicht gefunden: $configPath"
+    }
+    return @{ Registry = $registry; DataDirectory = $dataDirectory; ConfigPath = $configPath }
+}
+
+# Richtet eine frische Installation ein und rollt bei einem Fehler die Systemaenderungen zurueck.
+function Install-WeVereinService($Parameters) {
+    Assert-Administrator
+    if (Test-ServiceExists -or (Test-Path -LiteralPath $script:WeVereinRegistryPath)) {
+        throw 'WeVerein ist bereits als Windows-Dienst installiert. Bitte das Setup fuer ein Upgrade verwenden.'
+    }
+    $values = Complete-InstallValues $Parameters
+    $values.HttpsEnabled = [bool](Get-ParameterValue $Parameters 'HttpsEnabled' $false)
+    $configPath = Get-ConfigPath $values.DataDirectory
+    $backupParent = Split-Path -Parent $values.BackupDirectory
+    if ($backupParent -and [System.IO.Path]::GetPathRoot($values.DataDirectory) -ieq [System.IO.Path]::GetPathRoot($values.BackupDirectory)) {
+        Write-Log 'Hinweis: Datenbank und Sicherung liegen auf demselben Laufwerk.'
+    }
+    $values.DataDirectory = Initialize-WritableDirectory $values.DataDirectory 'Datenordner'
+    $values.BackupDirectory = Initialize-WritableDirectory $values.BackupDirectory 'Sicherungsordner'
+    foreach ($sub in @('data', 'config', 'keys')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $values.DataDirectory $sub) | Out-Null
+    }
+    $importedThumbprint = ''
+    $configCreated = $false
+    try {
+        if ($values.HttpsEnabled) {
+            $importedThumbprint = Import-ServiceCertificate ([string]$Parameters.CertificatePath) ([string]$Parameters.CertificatePassword)
+            Write-Log 'TLS-Zertifikat wurde in den Zertifikatsspeicher importiert.'
+        }
+        $configuration = New-DeploymentConfiguration $values $importedThumbprint
+        Write-JsonFile $configPath $configuration
+        $configCreated = $true
+        $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
+        New-WeVereinService $values.InstallDirectory $configPath
+        Register-WeVereinEventLogSource
+        Set-ServiceDirectoriesAndAcls $values $configPath
+        if ($importedThumbprint) { Grant-CertificateKeyAccess $importedThumbprint $serviceAccount }
+        Update-FirewallFromConfiguration $configPath (Get-ExecutablePath $values.InstallDirectory) | Out-Null
+        Set-WeVereinBootstrapEnvironment $values
+        Start-WeVereinService
+        $baseUrl = Wait-HealthReady $configPath 120
+        Test-LocalLogin $baseUrl $values.AdministratorEmail $values.AdministratorPassword
+        Remove-WeVereinBootstrapEnvironment
+        Stop-WeVereinService
+        Start-WeVereinService
+        $baseUrl = Wait-HealthReady $configPath 120
+        if ($values.BackupEnabled) {
+            $artifact = Wait-BackupArtifact $values.BackupDirectory 60
+            Write-Log "Erste Sicherung erstellt: $artifact"
+        }
+        Set-InstallRegistryValues $values $importedThumbprint @($importedThumbprint) $values.Version
+        Write-Log "WeVerein ist eingerichtet. Adresse: $baseUrl"
+        Write-Log "Installationsordner: $($values.InstallDirectory)"
+        Write-Log "Datenordner: $($values.DataDirectory)"
+        Write-Log "Sicherungsordner: $($values.BackupDirectory)"
+        Write-Log "Konfiguration: $configPath"
+    }
+    catch {
+        $failure = $_.Exception.Message
+        Write-Log "Installation fehlgeschlagen: $failure"
+        try { Remove-WeVereinBootstrapEnvironment } catch { }
+        try { Remove-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+        try { Unregister-WeVereinEventLogSource } catch { }
+        try { Remove-WeVereinFirewallRules } catch { }
+        if ($importedThumbprint) { try { Remove-ServiceCertificate $importedThumbprint } catch { } }
+        if ($configCreated) { try { Remove-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue } catch { } }
+        try { Remove-InstallRegistryValues } catch { }
+        throw
+    }
+}
+
+# Sichert vor einem Upgrade Dienstzustand, Programmdateien, Datenbank und Konfiguration.
+function Prepare-WeVereinUpgrade($Parameters) {
+    Assert-Administrator
+    $existing = Assert-ExistingInstall
+    $registry = $existing.Registry
+    $dataDirectory = $existing.DataDirectory
+    $configPath = $existing.ConfigPath
+    $configuration = Read-JsonFile $configPath
+    $backupDirectory = [string]$registry.BackupDirectory
+    if ([string]::IsNullOrWhiteSpace($backupDirectory)) {
+        $backupDirectory = [string](Get-JsonProperty $configuration @('Backup', 'TargetPath') (Join-Path $dataDirectory 'backups'))
+    }
+    New-Item -ItemType Directory -Force -Path $backupDirectory | Out-Null
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backupPath = Join-Path $backupDirectory "vor-update-$timestamp"
+    $counter = 1
+    while (Test-Path -LiteralPath $backupPath) {
+        $backupPath = Join-Path $backupDirectory "vor-update-$timestamp-$counter"
+        $counter++
+    }
+    $rollbackProgram = Join-Path ([System.IO.Path]::GetTempPath()) ('WeVerein-Rollback-' + [Guid]::NewGuid().ToString('N'))
+    $statePath = Join-Path (Split-Path -Parent $configPath) 'upgrade-state.json'
+    $wasRunning = $false
+    try {
+        $service = Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue
+        if ($null -ne $service) { $wasRunning = $service.Status -ne 'Stopped' }
+        Stop-WeVereinService
+        New-Item -ItemType Directory -Force -Path $backupPath | Out-Null
+        Copy-Item -LiteralPath $configPath -Destination (Join-Path $backupPath 'weverein.json') -Force
+        Copy-DatabaseFiles (Join-Path $dataDirectory 'data') $backupPath
+        $installDirectory = [string]$registry.InstallDirectory
+        New-Item -ItemType Directory -Force -Path $rollbackProgram | Out-Null
+        Copy-Item -Path (Join-Path $installDirectory '*') -Destination $rollbackProgram -Recurse -Force
+        $state = [ordered]@{
+            BackupPath = $backupPath
+            BackupDirectory = $backupDirectory
+            RollbackProgramDirectory = $rollbackProgram
+            InstallDirectory = $installDirectory
+            DataDirectory = $dataDirectory
+            ConfigPath = $configPath
+            WasRunning = $wasRunning
+            CreatedAt = (Get-Date).ToString('o')
+        }
+        Write-JsonFile $statePath $state
+        Write-Log "Sicherung vor dem Upgrade: $backupPath"
+    }
+    catch {
+        if (Test-Path -LiteralPath $rollbackProgram) { Remove-Item -LiteralPath $rollbackProgram -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($wasRunning -and (Test-ServiceExists)) { try { Start-WeVereinService } catch { } }
+        throw
+    }
+}
+
+# Stellt Programmdateien, Konfiguration und Datenbank aus einem Upgrade-Zustand wieder her.
+function Restore-WeVereinUpgradeState($State, $Parameters) {
+    $installDirectory = [string]$State.InstallDirectory
+    $dataDirectory = [string]$State.DataDirectory
+    $configPath = [string]$State.ConfigPath
+    $backupPath = [string]$State.BackupPath
+    Stop-WeVereinService
+    if (Test-Path -LiteralPath (Join-Path $backupPath 'weverein.json')) {
+        Copy-Item -LiteralPath (Join-Path $backupPath 'weverein.json') -Destination $configPath -Force
+    }
+    $dataSubDirectory = Join-Path $dataDirectory 'data'
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        $databaseFile = Join-Path $dataSubDirectory ($script:WeVereinDatabaseFileName + $suffix)
+        Remove-Item -LiteralPath $databaseFile -Force -ErrorAction SilentlyContinue
+    }
+    Copy-DatabaseFiles $backupPath $dataSubDirectory
+    if (Test-Path -LiteralPath $State.RollbackProgramDirectory) {
+        Copy-Item -Path (Join-Path $State.RollbackProgramDirectory '*') -Destination $installDirectory -Recurse -Force
+    }
+    if (Test-Path -LiteralPath $configPath) {
+        $port = Update-FirewallFromConfiguration $configPath (Get-ExecutablePath $installDirectory)
+    }
+    Start-WeVereinService
+    Wait-HealthReady $configPath 120 | Out-Null
+}
+
+# Schliesst ein Upgrade ab, prueft die Erreichbarkeit und nimmt bei Fehler die vorherige Version zurueck.
+function Complete-WeVereinUpgrade($Parameters) {
+    Assert-Administrator
+    $existing = Assert-ExistingInstall
+    $dataDirectory = $existing.DataDirectory
+    $configPath = $existing.ConfigPath
+    $statePath = Join-Path (Split-Path -Parent $configPath) 'upgrade-state.json'
+    if (-not (Test-Path -LiteralPath $statePath)) { throw 'Der Upgrade-Zustand wurde nicht gefunden.' }
+    $state = Read-JsonFile $statePath
+    try {
+        $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
+        $configuration = Read-JsonFile $configPath
+        $thumbprint = [string](Get-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Thumbprint') '')
+        $installValues = @{ InstallDirectory = [string]$state.InstallDirectory; DataDirectory = $dataDirectory }
+        Set-DirectoryAcl ([string]$state.InstallDirectory) $serviceAccount 'RX'
+        Set-DirectoryAcl $dataDirectory $serviceAccount 'M'
+        Set-DirectoryAcl (Join-Path $dataDirectory 'data') $serviceAccount 'M'
+        Set-DirectoryAcl (Join-Path $dataDirectory 'config') $serviceAccount 'R'
+        Set-DirectoryAcl (Join-Path $dataDirectory 'keys') $serviceAccount 'M'
+        if ($thumbprint) { Grant-CertificateKeyAccess $thumbprint $serviceAccount }
+        Update-FirewallFromConfiguration $configPath (Get-ExecutablePath ([string]$state.InstallDirectory)) | Out-Null
+        Start-WeVereinService
+        Wait-HealthReady $configPath 180 | Out-Null
+        $registry = $existing.Registry
+        $values = @{
+            InstallDirectory = [string]$registry.InstallDirectory
+            DataDirectory = [string]$registry.DataDirectory
+            BackupDirectory = [string]$registry.BackupDirectory
+            HttpPort = [int]$registry.HttpPort
+            HttpsEnabled = ([string]$registry.HttpsEnabled -eq 'true')
+            HttpsPort = [int]$registry.HttpsPort
+        }
+        $version = [string](Get-ParameterValue $Parameters 'Version' '')
+        $imported = @($registry.ImportedCertificates)
+        Set-InstallRegistryValues $values $thumbprint $imported $version
+        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $state.RollbackProgramDirectory) {
+            Remove-Item -LiteralPath $state.RollbackProgramDirectory -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Write-Log 'Upgrade wurde erfolgreich abgeschlossen.'
+    }
+    catch {
+        $failure = $_.Exception.Message
+        Write-Log "Upgrade fehlgeschlagen: $failure. Die vorherige Version wird wiederhergestellt."
+        try {
+            Restore-WeVereinUpgradeState $state $Parameters
+            Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $state.RollbackProgramDirectory) {
+                Remove-Item -LiteralPath $state.RollbackProgramDirectory -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+        catch {
+            Write-Log "Warnung: Ruecknahme nicht vollstaendig: $($_.Exception.Message)"
+        }
+        throw
+    }
+}
+
+# Stellt einen vorbereiteten, aber nicht abgeschlossenen Upgrade-Zustand wieder her.
+function Rollback-WeVereinUpgrade($Parameters) {
+    Assert-Administrator
+    $registry = Get-InstallRegistryValues
+    if ($null -eq $registry) { return }
+    $configPath = Get-ConfigPath ([string]$registry.DataDirectory)
+    $statePath = Join-Path (Split-Path -Parent $configPath) 'upgrade-state.json'
+    if (-not (Test-Path -LiteralPath $statePath)) { return }
+    $state = Read-JsonFile $statePath
+    Write-Log 'Vorbereitetes Upgrade wird zurueckgenommen.'
+    try {
+        Restore-WeVereinUpgradeState $state $Parameters
+        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $state.RollbackProgramDirectory) {
+            Remove-Item -LiteralPath $state.RollbackProgramDirectory -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    catch {
+        Write-Log "Warnung: Ruecknahme nicht vollstaendig: $($_.Exception.Message)"
+    }
+}
+
+# Wechselt das TLS-Zertifikat einer bestehenden Installation ohne Anwendungsupdate.
+function Switch-WeVereinCertificate($Parameters) {
+    Assert-Administrator
+    $existing = Assert-ExistingInstall
+    $registry = $existing.Registry
+    $configPath = $existing.ConfigPath
+    $dataDirectory = $existing.DataDirectory
+    $pfxPath = [string](Get-ParameterValue $Parameters 'CertificatePath' '')
+    $pfxPassword = [string](Get-ParameterValue $Parameters 'CertificatePassword' '')
+    Assert-CertificateFile $pfxPath $pfxPassword
+    $backupConfig = Join-Path ([System.IO.Path]::GetTempPath()) ('WeVerein-config-' + [Guid]::NewGuid().ToString('N') + '.json')
+    Copy-Item -LiteralPath $configPath -Destination $backupConfig -Force
+    $oldThumbprint = [string](Get-JsonProperty (Read-JsonFile $configPath) @('Deployment', 'TlsCertificate', 'Thumbprint') '')
+    $newThumbprint = ''
+    try {
+        $newThumbprint = Import-ServiceCertificate $pfxPath $pfxPassword
+        $httpsPort = [int](Get-ParameterValue $registry 'HttpsPort' 8443)
+        $configuration = Read-JsonFile $configPath
+        $configuredHttpsPort = Get-PortFromUrl ([string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') ''))
+        if ($configuredHttpsPort) { $httpsPort = $configuredHttpsPort }
+        Update-DeploymentCertificate $configPath $newThumbprint $httpsPort
+        $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
+        Grant-CertificateKeyAccess $newThumbprint $serviceAccount
+        Update-FirewallFromConfiguration $configPath (Get-ExecutablePath ([string]$registry.InstallDirectory)) | Out-Null
+        Stop-WeVereinService
+        Start-WeVereinService
+        Wait-HealthReady $configPath 120 | Out-Null
+        $imported = @($registry.ImportedCertificates)
+        if ($newThumbprint -and ($imported -notcontains $newThumbprint)) { $imported += $newThumbprint }
+        if ($oldThumbprint -and $oldThumbprint -ne $newThumbprint) {
+            if ($imported -contains $oldThumbprint) {
+                Remove-ServiceCertificate $oldThumbprint
+                $imported = @($imported | Where-Object { $_ -ne $oldThumbprint })
+            }
+        }
+        $values = @{
+            InstallDirectory = [string]$registry.InstallDirectory
+            DataDirectory = [string]$registry.DataDirectory
+            BackupDirectory = [string]$registry.BackupDirectory
+            HttpPort = [int]$registry.HttpPort
+            HttpsEnabled = $true
+            HttpsPort = $httpsPort
+        }
+        Set-InstallRegistryValues $values $newThumbprint $imported ([string]$registry.Version)
+        Remove-Item -LiteralPath $backupConfig -Force -ErrorAction SilentlyContinue
+        Write-Log 'Das TLS-Zertifikat wurde gewechselt.'
+    }
+    catch {
+        $failure = $_.Exception.Message
+        Write-Log "Zertifikatswechsel fehlgeschlagen: $failure"
+        try { Copy-Item -LiteralPath $backupConfig -Destination $configPath -Force } catch { }
+        if ($newThumbprint -and $newThumbprint -ne $oldThumbprint) {
+            try { Remove-ServiceCertificate $newThumbprint } catch { }
+        }
+        try {
+            if (Test-ServiceExists) {
+                Stop-WeVereinService
+                Start-WeVereinService
+            }
+        }
+        catch { }
+        Remove-Item -LiteralPath $backupConfig -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
+
+# Entfernt Dienst, Firewallregeln und vom Installer importierte Zertifikate; Datenordner bleiben erhalten.
+function Uninstall-WeVereinService($Parameters) {
+    Assert-Administrator
+    $registry = Get-InstallRegistryValues
+    $dataDirectory = ''
+    $imported = @()
+    if ($null -ne $registry) {
+        $dataDirectory = [string]$registry.DataDirectory
+        $imported = @($registry.ImportedCertificates)
+    }
+    try { Remove-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    try { Unregister-WeVereinEventLogSource } catch { }
+    try { Remove-WeVereinFirewallRules } catch { }
+    foreach ($thumbprint in $imported) {
+        if ($thumbprint) { try { Remove-ServiceCertificate $thumbprint } catch { } }
+    }
+    Remove-InstallRegistryValues
+    if ($dataDirectory) { Write-Log "Datenordner bleibt erhalten: $dataDirectory" }
+}
+
+# Prueft die Parameter vor dem eigentlichen Installieren.
+function Test-WeVereinSetupParameters($Parameters) {
+    Assert-Administrator
+    if (Test-ServiceExists -or (Test-Path -LiteralPath $script:WeVereinRegistryPath)) {
+        throw 'WeVerein ist bereits als Windows-Dienst installiert. Bitte das Setup fuer ein Upgrade verwenden.'
+    }
+    $values = Complete-InstallValues $Parameters
+    $values.DataDirectory = Assert-AbsolutePath $values.DataDirectory 'Datenordner'
+    $values.BackupDirectory = Assert-AbsolutePath $values.BackupDirectory 'Sicherungsordner'
+    foreach ($sub in @('data', 'config', 'keys')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $values.DataDirectory $sub) | Out-Null
+    }
+    New-Item -ItemType Directory -Force -Path $values.BackupDirectory | Out-Null
+    Write-Log 'Die Installationsparameter sind gueltig.'
+}
+
+# Fuehrt die angeforderte Setup-Aktion aus.
+function Invoke-WeVereinSetupAction([string]$Action, $Parameters) {
+    switch ($Action) {
+        'Validate' { Test-WeVereinSetupParameters $Parameters }
+        'Install' { Install-WeVereinService $Parameters }
+        'PrepareUpgrade' { Prepare-WeVereinUpgrade $Parameters }
+        'CompleteUpgrade' { Complete-WeVereinUpgrade $Parameters }
+        'RollbackUpgrade' { Rollback-WeVereinUpgrade $Parameters }
+        'ChangeCertificate' { Switch-WeVereinCertificate $Parameters }
+        'Uninstall' { Uninstall-WeVereinService $Parameters }
+        default { throw "Unbekannte Setup-Aktion: $Action" }
+    }
+}

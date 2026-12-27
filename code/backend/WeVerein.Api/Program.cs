@@ -12,12 +12,24 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+}
 var builder = WebApplication.CreateBuilder(args);
-DeploymentConfigurationValidator.ValidateNetwork(builder.Configuration, builder.Environment);
+DeploymentConfigurationLoader.LoadExternalConfiguration(builder.Configuration, builder.Configuration);
+DeploymentConfigurationValidator.ValidateDeploymentSettings(builder.Configuration);
+var tlsStoreCertificate = DeploymentConfigurationValidator.ValidateNetwork(builder.Configuration, builder.Environment);
+builder.Host.UseWindowsService(options => options.ServiceName = "WeVerein");
 var configuredBackupSettings = builder.Configuration.GetSection("Backup").Get<BackupSettings>() ?? new BackupSettings();
 DeploymentConfigurationValidator.ValidateBackupSettings(configuredBackupSettings);
 var trustForwardedHeaders = builder.Configuration.GetValue("Deployment:TrustForwardedHeaders", false);
+var redirectHttpToHttps = builder.Configuration.GetValue("Deployment:RedirectHttpToHttps", false);
+var httpsRedirectPort = DeploymentConfigurationValidator.GetHttpsPort(builder.Configuration);
+var maxRequestBodySize = DeploymentConfigurationValidator.ComputeMaxRequestBodySize(
+    builder.Configuration.GetValue<long?>("FileStorage:MaxFileSizeBytes"));
 
 var enableTestEndpoints = builder.Configuration.GetValue("EnableTestEndpoints", false);
 var databaseConnectionString = builder.Configuration.GetConnectionString("Database");
@@ -29,7 +41,20 @@ if (enableTestEndpoints)
     }
 }
 builder.Services.AddDbContext<WeVereinDbContext>(options => options.UseSqlite(databaseConnectionString));
-builder.Services.AddDataProtection().SetApplicationName("WeVerein.Api");
+DeploymentServices.ConfigureDataProtection(builder.Services, builder.Configuration);
+if (redirectHttpToHttps)
+{
+    builder.Services.AddHttpsRedirection(options =>
+    {
+        if (httpsRedirectPort is { } port) options.HttpsPort = port;
+    });
+}
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxRequestBodySize;
+    if (tlsStoreCertificate is not null)
+        options.ConfigureHttpsDefaults(https => https.ServerCertificate = tlsStoreCertificate);
+});
 
 builder.Services
     .AddIdentity<Administrator, IdentityRole<Guid>>(options =>
@@ -429,6 +454,7 @@ await using (var sqliteScope = app.Services.CreateAsyncScope())
     }
 }
 if (trustForwardedHeaders) app.UseForwardedHeaders();
+if (redirectHttpToHttps) app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();

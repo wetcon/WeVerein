@@ -31,6 +31,16 @@ jobs:
       - name: Backend-Tests ausführen
         run: dotnet test code/WeVerein.slnx --configuration Release
 
+  windows-installer-tests:
+    name: Windows-Setup prüfen
+    runs-on: windows-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: Hilfsfunktionen des Setups prüfen
+        shell: pwsh
+        run: ./tests/installer/Test-WindowsServiceHelper.ps1
+
   frontend-checks:
     name: Frontend prüfen
     runs-on: ubuntu-latest

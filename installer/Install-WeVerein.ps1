@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $ComposeBase = Join-Path $InstallDirectory 'docker-compose.deploy.yml'
 $ComposeHttps = Join-Path $InstallDirectory 'docker-compose.deploy.https.yml'
 $EnvFile = Join-Path $InstallDirectory '.env'
-$DatabaseFileName = 'deinverein.db'
+$DefaultDatabaseFileName = 'deinverein.db'
 
 # Fragt einen Text ab und liefert bei leerer Eingabe den Vorgabewert.
 function Read-Value([string]$Prompt, [string]$Default = '') {
@@ -78,6 +78,18 @@ function Assert-AbsolutePath([string]$Value, [string]$Label) {
     }
     catch { throw "$Label ist nicht beschreibbar: $Value" }
     return (Resolve-Path -LiteralPath $Value).Path
+}
+
+# Fragt den Dateinamen der SQLite-Datenbank ab und verlangt einen Dateinamen mit der Endung .db ohne Pfadangabe.
+function Read-DatabaseFileName([string]$Default) {
+    while ($true) {
+        $name = Read-Value 'Datenbankdatei' $Default
+        $hasInvalidChars = $name.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0
+        if ($name -and -not $hasInvalidChars -and [System.IO.Path]::GetFileName($name) -eq $name -and $name -notin @('.', '..') -and $name -imatch '\.db$') {
+            return $name
+        }
+        Write-Host 'Bitte einen Dateinamen mit der Endung .db ohne Pfadangabe eingeben.'
+    }
 }
 
 # Schreibt Zeilen als UTF-8 ohne BOM.
@@ -187,9 +199,9 @@ function Assert-Certificate([string]$Path, [string]$Password) {
 }
 
 # Kopiert die Datenbank samt WAL-Dateien von einem Ordner in einen anderen.
-function Copy-Database([string]$Source, [string]$Destination) {
+function Copy-Database([string]$Source, [string]$Destination, [string]$FileName) {
     foreach ($suffix in @('', '-wal', '-shm')) {
-        $file = Join-Path $Source ($DatabaseFileName + $suffix)
+        $file = Join-Path $Source ($FileName + $suffix)
         if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $Destination -Force }
     }
 }
@@ -205,6 +217,7 @@ function Uninstall-WeVerein {
 function Update-WeVerein {
     $newVersion = Get-TargetVersion
     $dataDirectory = Get-EnvValue 'DATA_DIRECTORY'
+    $databaseFileName = Get-EnvValue 'DATABASE_FILE_NAME' $DefaultDatabaseFileName
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $copyDirectory = Join-Path (Get-EnvValue 'BACKUP_DIRECTORY') "vor-update-$timestamp"
     $configuration = @($EnvFile, $ComposeBase, $ComposeHttps) | Where-Object { Test-Path -LiteralPath $_ }
@@ -226,7 +239,7 @@ function Update-WeVerein {
         Get-Images
         $stopped = $true
         Invoke-Compose @('stop')
-        Copy-Database $dataDirectory $copyDirectory
+        Copy-Database $dataDirectory $copyDirectory $databaseFileName
         $copied = $true
         Start-Stack -Recreate
     }
@@ -240,9 +253,9 @@ function Update-WeVerein {
         }
         if ($copied) {
             foreach ($suffix in @('', '-wal', '-shm')) {
-                Remove-Item -LiteralPath (Join-Path $dataDirectory ($DatabaseFileName + $suffix)) -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath (Join-Path $dataDirectory ($databaseFileName + $suffix)) -Force -ErrorAction SilentlyContinue
             }
-            Copy-Database $copyDirectory $dataDirectory
+            Copy-Database $copyDirectory $dataDirectory $databaseFileName
         }
         if ($stopped) { Start-Stack -Recreate }
         throw "Die Aktualisierung wurde zurueckgenommen: $reason"
@@ -273,6 +286,7 @@ function Install-WeVerein {
 
     Write-Host 'Daten und Sicherung'
     $dataDirectory = Assert-AbsolutePath (Read-Value 'Datenverzeichnis' (Join-Path $InstallDirectory 'data')) 'Datenverzeichnis'
+    $databaseFileName = Read-DatabaseFileName $DefaultDatabaseFileName
     $backupDirectory = Assert-AbsolutePath (Read-Value 'Sicherungsordner' (Join-Path $InstallDirectory 'backups')) 'Sicherungsordner'
     if ([System.IO.Path]::GetPathRoot($dataDirectory) -ieq [System.IO.Path]::GetPathRoot($backupDirectory)) {
         Write-Host 'Hinweis: Datenbank und Sicherung liegen auf demselben Laufwerk. Bei Verlust des Laufwerks gehen beide verloren.'
@@ -286,7 +300,7 @@ function Install-WeVerein {
     $backupWorker = Read-Integer 'Prueftakt des Sicherungsdienstes in Sekunden' 60 5 86400
 
     Write-Host 'Erst-Einrichtung'
-    if (Test-Path -LiteralPath (Join-Path $dataDirectory $DatabaseFileName)) {
+    if (Test-Path -LiteralPath (Join-Path $dataDirectory $databaseFileName)) {
         Write-Host 'Hinweis: Im Datenverzeichnis liegt bereits eine Datenbank. Vorhandene Konten bleiben gueltig; die folgenden Angaben gelten nur fuer eine leere Datenbank.'
     }
     $organizationName = Read-Value 'Vereinsname'
@@ -311,6 +325,7 @@ function Install-WeVerein {
         'HTTPS_BIND=0.0.0.0',
         "HTTPS_PORT=$httpsPort",
         "DATA_DIRECTORY=$(ConvertTo-EnvPath $dataDirectory)",
+        "DATABASE_FILE_NAME=$databaseFileName",
         "BACKUP_DIRECTORY=$(ConvertTo-EnvPath $backupDirectory)",
         'BACKUP_DATABASE_REFERENCE=weverein',
         "BACKUP_ENABLED=$("$backupEnabled".ToLowerInvariant())",
@@ -364,6 +379,7 @@ function Install-WeVerein {
         Write-Host 'Ohne HTTPS ist WeVerein nur auf diesem Rechner erreichbar.'
     }
     Write-Host "Datenverzeichnis: $dataDirectory"
+    Write-Host "Datenbankdatei: $databaseFileName"
     Write-Host "Sicherungsordner: $backupDirectory"
     Write-Host "Konfiguration: $EnvFile"
     Write-Host "Administrator: $adminEmail"

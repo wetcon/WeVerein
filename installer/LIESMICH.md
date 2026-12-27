@@ -9,9 +9,17 @@ Dieses Paket richtet WeVerein auf einem Windows-Rechner ein.
 - Windows mit PowerShell und laufendem Docker Desktop. Bitte prüfen Sie dessen Lizenzbedingungen.
 - Internetzugang für die Installation von Docker Desktop
 - Ein freier Port, ein Datenordner und ein Sicherungsordner, möglichst auf einem anderen Laufwerk
-- Für den Zugriff von anderen Geräten: ein TLS-Zertifikat als PFX-Datei mit Kennwort, ausgestellt auf den Namen, unter dem WeVerein aufgerufen wird
+- Für den Zugriff von anderen Geräten: ein TLS-Zertifikat als PFX-Datei mit Kennwort, ausgestellt auf den Namen, unter dem WeVerein aufgerufen wird. Das mitgelieferte Skript `New-WeVereinCertificate.ps1` erzeugt ein selbstsigniertes Zertifikat samt PFX- und CER-Datei.
 
 Ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
+
+## Eigenes Testzertifikat erzeugen
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\New-WeVereinCertificate.ps1 -DnsName weverein.local -IpAddress 192.168.1.50 -PfxPath C:\WeVerein\certs\site.pfx
+```
+
+Das Kennwort wird abgefragt. Die CER-Datei liegt neben der PFX-Datei und kann auf anderen Geräten als vertrauenswürdige Stammzertifizierungsstelle importiert werden. Mit `-TrustOnThisComputer` wird sie zusätzlich auf dem aktuellen Rechner eingetragen; dafür sind Administratorrechte erforderlich.
 
 ## Installieren
 
@@ -22,6 +30,8 @@ Ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1
    ```
+
+   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `deinverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe.
 
 4. Die angezeigte Adresse öffnen und mit dem angelegten Administrationskonto anmelden.
 
@@ -46,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFil
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml start
 ```
 
-Die bisherige Datenbank bleibt mit Zeitstempel im Datenordner erhalten.
+Die bisherige Datenbank bleibt mit Zeitstempel im Datenordner erhalten. Verwenden Sie für `-DatabasePath` das in der Installation gewählte Datenverzeichnis und den gewählten Dateinamen der Datenbank.
 
 ## Deinstallieren
 
@@ -62,6 +72,7 @@ Datenordner und Sicherungen bleiben erhalten.
 |---|---|
 | `Install-WeVerein.ps1` | Installation, Aktualisierung und Deinstallation |
 | `Restore-WeVereinBackup.ps1` | Wiederherstellung einer Sicherung |
+| `New-WeVereinCertificate.ps1` | Erzeugt ein selbstsigniertes TLS-Zertifikat als PFX- und CER-Datei |
 | `docker-compose.deploy.yml` | Container für Anwendung und Webserver |
 | `docker-compose.deploy.https.yml` | Ergänzung für HTTPS |
 | `.env.example` | Vorlage für die Bereitstellung ohne Installer |

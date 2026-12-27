@@ -66,6 +66,7 @@ function Test-Lifecycle([bool]$Https) {
     $project = "weverein-installer-test-$runId-$name"
     $directory = Join-Path $root "$name mit Leerzeichen"
     $data = Join-Path $directory 'data'
+    $databaseFileName = "verein-$name.db"
     $backups = Join-Path $directory 'backups'
     $baseUrl = if ($Https) { "https://localhost:$HttpsPort" } else { "http://localhost:$HttpPort" }
     $global:InstallerAnswers = [ordered]@{
@@ -75,6 +76,7 @@ function Test-Lifecycle([bool]$Https) {
         'Pfad zur PFX'                = (Join-Path $root 'site.pfx')
         'Zertifikatskennwort'         = $certificatePassword
         'Datenverzeichnis'            = $data
+        'Datenbankdatei'              = $databaseFileName
         'Sicherungsordner'            = $backups
         'Prueftakt'                   = '5'
         'Vereinsname'                 = "Testverein S$([char]0xFC)d"
@@ -96,6 +98,7 @@ function Test-Lifecycle([bool]$Https) {
         Assert-True (-not "$environment".Contains('Installer-Test-2026')) "$name`: kein Administratorkennwort im Container"
         $configuration = [System.IO.File]::ReadAllText((Join-Path $directory '.env'))
         Assert-True (-not $configuration.Contains($password) -and -not $configuration.Contains($certificatePassword)) "$name`: keine Kennwoerter in .env"
+        Assert-True ($configuration.Contains("DATABASE_FILE_NAME=$databaseFileName")) "$name`: Datenbankname in .env"
         if ($Https) {
             $location = & $curl -s -o $(if ($env:OS -eq 'Windows_NT') { 'NUL' } else { '/dev/null' }) -w '%{redirect_url}' "http://localhost:$HttpPort/start"
             Assert-True ($location -eq "https://localhost:$HttpsPort/start") "$name`: Umleitung auf den gewaehlten HTTPS-Port"
@@ -113,7 +116,7 @@ function Test-Lifecycle([bool]$Https) {
 
         & $installer @common -Uninstall
         Assert-True (-not (& docker ps -aq --filter "label=com.docker.compose.project=$project")) "$name`: Container entfernt"
-        Assert-True (Test-Path (Join-Path $data 'deinverein.db')) "$name`: Datenbank bleibt erhalten"
+        Assert-True (Test-Path (Join-Path $data $databaseFileName)) "$name`: Datenbank bleibt erhalten"
     }
     finally {
         $containers = @(& docker ps -aq --filter "label=com.docker.compose.project=$project")

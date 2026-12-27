@@ -1,7 +1,7 @@
 # WeVerein bereitstellen und veröffentlichen
 
 ## Meta
-- **Stand:** 2026-12-24
+- **Stand:** 2026-12-27
 - **Bezug:** `installer/`, `scripts/New-InstallerPackage.ps1`, `.github/workflows/release.yml`, `tests/installer/Test-Installer.ps1`, `code/backend/WeVerein.Api/Program.cs`, `code/backend/WeVerein.Api/Dockerfile`, `code/frontend/Dockerfile`, `code/frontend/docker-entrypoint.sh`
 
 > **Geltungsbereich:** Aufbau der Bereitstellung, Erzeugung des Installationspakets und Bereitstellung ohne Installer. Die Schritte für Betreiber:innen stehen in [installer/LIESMICH.md](../installer/LIESMICH.md), der laufende Betrieb im [Betriebshandbuch](betriebshandbuch.md), die Sicherheitsprüfung in [Sicherheit und Datenschutz](sicherheit-und-datenschutz.md).
@@ -13,7 +13,7 @@ Die Bereitstellung besteht aus zwei Containern. Das Diagramm zeigt, dass nur der
 graph TB
     Browser["Browser"] -->|"HTTP/HTTPS"| Web["web (nginx)<br/>Port 8080 intern, optional 8443 TLS"]
     Web -->|"/api Proxy"| Api["api (ASP.NET Core)<br/>Port 8080 intern"]
-    Api -->|"EF Core"| Data[("SQLite<br/>/data/deinverein.db")]
+    Api -->|"EF Core"| Data[("SQLite<br/>/data/{Datenbankdatei}")]
     Api -->|"Online-Backup"| Backups[("Sicherungen<br/>/backup")]
     Api -->|"Data Protection"| Keys[("Volume<br/>weverein-dataprotection")]
 ```
@@ -78,7 +78,7 @@ Die Vorlage `.env.example` als `.env` kopieren und anpassen. Für den ersten Sta
 docker compose -p weverein --env-file .env -f docker-compose.deploy.yml up -d --wait
 ```
 
-Bei HTTPS zusätzlich `-f docker-compose.deploy.https.yml` angeben und `TLS_CERT_PASSWORD` als Umgebungsvariable setzen.
+Bei HTTPS zusätzlich `-f docker-compose.deploy.https.yml` angeben und `TLS_CERT_PASSWORD` als Umgebungsvariable setzen. Ein selbstsigniertes Zertifikat samt PFX- und CER-Datei erzeugt `installer/New-WeVereinCertificate.ps1`; die Datei eignet sich für Tests und interne Netze.
 
 ## Konfiguration
 Die Datei `.env` im Installationsordner ist die einzige Konfigurationsquelle und enthält keine Kennwörter.
@@ -89,7 +89,7 @@ Die Datei `.env` im Installationsordner ist die einzige Konfigurationsquelle und
 | `WEVEREIN_IMAGE_PREFIX`, `WEVEREIN_VERSION` | Herkunft und Version der Images. |
 | `HTTP_BIND`, `HTTPS_BIND` | Netzwerkadresse der Ports. Ohne HTTPS ist HTTP an `127.0.0.1` gebunden, weil die Anmeldung von anderen Geräten HTTPS verlangt. Für einen Reverse Proxy auf einem anderen Rechner wird `HTTP_BIND` angepasst. |
 | `HTTP_PORT`, `HTTPS_PORT` | Externe Ports des Webservers. |
-| `DATA_DIRECTORY`, `BACKUP_DIRECTORY` | Host-Ordner für Datenbank und Sicherungen. |
+| `DATA_DIRECTORY`, `DATABASE_FILE_NAME`, `BACKUP_DIRECTORY` | Host-Ordner für die Datenbank, Dateiname der SQLite-Datenbank und Host-Ordner für Sicherungen. Der Installer fragt Datenverzeichnis und Dateinamen (Endung `.db`, ohne Pfadangabe) ab. |
 | `BACKUP_*` | Werte des Abschnitts `Backup` der API-Konfiguration. |
 | `TLS_CERT_FILE` | Host-Pfad der PFX-Datei bei HTTPS. |
 

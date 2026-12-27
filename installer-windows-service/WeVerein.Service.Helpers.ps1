@@ -7,7 +7,7 @@ $script:WeVereinRegistryPath = 'HKLM:\Software\WeVerein\WindowsService'
 $script:WeVereinServiceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\WeVerein'
 $script:WeVereinFirewallGroup = 'WeVerein'
 $script:WeVereinFirewallRuleName = 'WeVerein-HTTPS'
-$script:WeVereinDatabaseFileName = 'deinverein.db'
+$script:WeVereinDatabaseFileName = 'weverein.db'
 $script:WeVereinDefaultMaxFileSizeBytes = 26214400
 
 # Schreibt eine Fortschritts- oder Fehlermeldung auf die Konsole.
@@ -114,11 +114,33 @@ function Assert-CertificateFile([string]$Path, [string]$Password) {
     if (-not $hasPrivateKey) { throw 'Das Zertifikat enthaelt keinen privaten Schluessel.' }
 }
 
+# Prueft und normalisiert den Dateinamen der SQLite-Datenbank.
+function Resolve-DatabaseFileName([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $script:WeVereinDatabaseFileName }
+    $name = $Value.Trim()
+    $hasInvalidChars = $name.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0
+    if ($hasInvalidChars -or [System.IO.Path]::GetFileName($name) -ne $name -or $name -in @('.', '..') -or $name -notmatch '\.db$') {
+        throw "Ungueltiger Datenbankdateiname: $Value. Erwarten Sie einen Dateinamen mit der Endung .db ohne Pfadangabe."
+    }
+    return $name
+}
+
+# Liest den Dateinamen der SQLite-Datenbank aus einer Verbindungszeichenfolge.
+function Get-DatabaseFileNameFromConnectionString([string]$ConnectionString) {
+    if ([string]::IsNullOrWhiteSpace($ConnectionString)) { return $script:WeVereinDatabaseFileName }
+    $match = [regex]::Match($ConnectionString, '(?i)(?:^|;)\s*Data\s+Source\s*=\s*(?:"([^"]+)"|([^;]+))')
+    if (-not $match.Success) { return $script:WeVereinDatabaseFileName }
+    $path = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value.Trim() }
+    try { return Resolve-DatabaseFileName ([System.IO.Path]::GetFileName($path)) }
+    catch { return $script:WeVereinDatabaseFileName }
+}
+
 # Prueft die bereitgestellten Installationsparameter und liefert normalisierte Werte zurueck.
 function Assert-InstallParameters($Parameters, [bool]$SkipPortCheck = $false) {
     $installDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'InstallDirectory')) 'Installationsordner'
     $dataDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'DataDirectory')) 'Datenordner'
     $backupDirectory = Assert-AbsolutePath ([string](Get-ParameterValue $Parameters 'BackupDirectory' (Join-Path $dataDirectory 'backups'))) 'Sicherungsordner'
+    $databaseFileName = Resolve-DatabaseFileName ([string](Get-ParameterValue $Parameters 'DatabaseFileName' ''))
     $installRoot = $installDirectory.TrimEnd('\') + '\'
     if (($dataDirectory.TrimEnd('\') + '\').StartsWith($installRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw 'Der Datenordner darf nicht innerhalb des Installationsordners liegen.'
@@ -162,6 +184,7 @@ function Assert-InstallParameters($Parameters, [bool]$SkipPortCheck = $false) {
         InstallDirectory = $installDirectory
         DataDirectory = $dataDirectory
         BackupDirectory = $backupDirectory
+        DatabaseFileName = $databaseFileName
         HttpPort = $httpPort
         HttpsEnabled = $httpsEnabled
         HttpsPort = $httpsPort
@@ -182,8 +205,9 @@ function Get-ConfigPath([string]$DataDirectory) {
 }
 
 # Liefert den Pfad der SQLite-Datenbank im Datenordner.
-function Get-DatabasePath([string]$DataDirectory) {
-    return (Join-Path $DataDirectory ('data\' + $script:WeVereinDatabaseFileName))
+function Get-DatabasePath([string]$DataDirectory, [string]$DatabaseFileName = '') {
+    $fileName = if ([string]::IsNullOrWhiteSpace($DatabaseFileName)) { $script:WeVereinDatabaseFileName } else { $DatabaseFileName }
+    return (Join-Path $DataDirectory ('data\' + (Resolve-DatabaseFileName $fileName)))
 }
 
 # Liefert den Pfad der WeVerein-Anwendung im Installationsordner.
@@ -203,7 +227,7 @@ function Get-PortFromUrl([string]$Url) {
 # Erzeugt das Konfigurationsobjekt fuer weverein.json aus den Installationsparametern.
 function New-DeploymentConfiguration($Values, [string]$Thumbprint = '') {
     $dataDirectory = $Values.DataDirectory
-    $databasePath = Get-DatabasePath $dataDirectory
+    $databasePath = Get-DatabasePath $dataDirectory ([string]$Values.DatabaseFileName)
     $httpsEnabled = $Values.HttpsEnabled -and -not [string]::IsNullOrWhiteSpace($Thumbprint)
     $httpEndpoint = [ordered]@{ Url = "http://127.0.0.1:$($Values.HttpPort)" }
     $endpoints = [ordered]@{ Http = $httpEndpoint }
@@ -488,6 +512,12 @@ function Start-WeVereinService {
     }
 }
 
+# Liefert die Kommandozeile des Dienstes mit quotierten Pfaden.
+function Get-ServiceBinaryPath([string]$InstallDirectory, [string]$ConfigPath) {
+    $exePath = Get-ExecutablePath $InstallDirectory
+    return '"' + $exePath + '" --Deployment:ConfigFile "' + $ConfigPath + '"'
+}
+
 # Erstellt den Windows-Dienst mit virtuellem Dienstkonto, automatischem Start und Wiederholungsregel.
 function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
     $exePath = Get-ExecutablePath $InstallDirectory
@@ -495,12 +525,20 @@ function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
         throw "Die Anwendung wurde nicht gefunden: $exePath"
     }
     $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
-    $binPath = '"' + $exePath + '" --Deployment:ConfigFile "' + $ConfigPath + '"'
-    & sc.exe create $script:WeVereinServiceName binPath= $binPath start= auto DisplayName= $script:WeVereinServiceName | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht erstellt werden.' }
+    $binPath = Get-ServiceBinaryPath $InstallDirectory $ConfigPath
+    # New-Service uebergibt den BinaryPath unveraendert an CreateService. Bei sc.exe
+    # zerlegt PowerShell 5.1 die eingebetteten Anfuehrungszeichen, wodurch Pfade mit
+    # Leerzeichen (z. B. Program Files) nicht mehr als ein Argument ankommen.
+    try {
+        New-Service -Name $script:WeVereinServiceName -BinaryPathName $binPath `
+            -StartupType Automatic -DisplayName $script:WeVereinServiceName -Description 'WeVerein Vereinsverwaltung' `
+            -ErrorAction Stop | Out-Null
+    }
+    catch {
+        throw "Der Windows-Dienst konnte nicht erstellt werden: $($_.Exception.Message)"
+    }
     & sc.exe config $script:WeVereinServiceName obj= $serviceAccount | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Das Dienstkonto konnte nicht gesetzt werden.' }
-    & sc.exe description $script:WeVereinServiceName 'WeVerein Vereinsverwaltung' | Out-Null
     & sc.exe failure $script:WeVereinServiceName reset= 86400 actions= restart/60000/restart/120000/restart/240000 | Out-Null
 }
 
@@ -615,10 +653,11 @@ function Wait-BackupArtifact([string]$BackupDirectory, [int]$TimeoutSeconds = 60
 }
 
 # Kopiert die SQLite-Datenbank samt WAL- und SHM-Dateien in einen Zielordner.
-function Copy-DatabaseFiles([string]$SourceDirectory, [string]$DestinationDirectory, [string]$DestinationFileName = '') {
-    if (-not $DestinationFileName) { $DestinationFileName = $script:WeVereinDatabaseFileName }
+function Copy-DatabaseFiles([string]$SourceDirectory, [string]$DestinationDirectory, [string]$DatabaseFileName = '', [string]$DestinationFileName = '') {
+    $sourceName = Resolve-DatabaseFileName $DatabaseFileName
+    if (-not $DestinationFileName) { $DestinationFileName = $sourceName }
     foreach ($suffix in @('', '-wal', '-shm')) {
-        $source = Join-Path $SourceDirectory ($script:WeVereinDatabaseFileName + $suffix)
+        $source = Join-Path $SourceDirectory ($sourceName + $suffix)
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $DestinationDirectory ($DestinationFileName + $suffix)) -Force
         }
@@ -637,6 +676,7 @@ function Set-InstallRegistryValues($Values, [string]$Thumbprint, [string[]]$Impo
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'InstallDirectory' -Value ([string]$Values.InstallDirectory)
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'DataDirectory' -Value ([string]$Values.DataDirectory)
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'BackupDirectory' -Value ([string]$Values.BackupDirectory)
+    Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'DatabaseFileName' -Value ([string]$Values.DatabaseFileName)
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpPort' -Value ([string]$Values.HttpPort)
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpsEnabled' -Value $(if ($Values.HttpsEnabled) { 'true' } else { 'false' })
     Set-ItemProperty -Path $script:WeVereinRegistryPath -Name 'HttpsPort' -Value ([string]$Values.HttpsPort)
@@ -774,6 +814,7 @@ function Prepare-WeVereinUpgrade($Parameters) {
         $backupDirectory = [string](Get-JsonProperty $configuration @('Backup', 'TargetPath') (Join-Path $dataDirectory 'backups'))
     }
     New-Item -ItemType Directory -Force -Path $backupDirectory | Out-Null
+    $databaseFileName = Get-DatabaseFileNameFromConnectionString ([string](Get-JsonProperty $configuration @('ConnectionStrings', 'Database') ''))
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $backupPath = Join-Path $backupDirectory "vor-update-$timestamp"
     $counter = 1
@@ -790,7 +831,7 @@ function Prepare-WeVereinUpgrade($Parameters) {
         Stop-WeVereinService
         New-Item -ItemType Directory -Force -Path $backupPath | Out-Null
         Copy-Item -LiteralPath $configPath -Destination (Join-Path $backupPath 'weverein.json') -Force
-        Copy-DatabaseFiles (Join-Path $dataDirectory 'data') $backupPath
+        Copy-DatabaseFiles (Join-Path $dataDirectory 'data') $backupPath $databaseFileName
         $installDirectory = [string]$registry.InstallDirectory
         New-Item -ItemType Directory -Force -Path $rollbackProgram | Out-Null
         Copy-Item -Path (Join-Path $installDirectory '*') -Destination $rollbackProgram -Recurse -Force
@@ -800,6 +841,7 @@ function Prepare-WeVereinUpgrade($Parameters) {
             RollbackProgramDirectory = $rollbackProgram
             InstallDirectory = $installDirectory
             DataDirectory = $dataDirectory
+            DatabaseFileName = $databaseFileName
             ConfigPath = $configPath
             WasRunning = $wasRunning
             CreatedAt = (Get-Date).ToString('o')
@@ -824,12 +866,19 @@ function Restore-WeVereinUpgradeState($State, $Parameters) {
     if (Test-Path -LiteralPath (Join-Path $backupPath 'weverein.json')) {
         Copy-Item -LiteralPath (Join-Path $backupPath 'weverein.json') -Destination $configPath -Force
     }
+    $databaseFileName = [string](Get-ParameterValue $State 'DatabaseFileName' '')
+    if (-not $databaseFileName) {
+        $databaseFileName = Get-DatabaseFileNameFromConnectionString ([string](Get-JsonProperty (Read-JsonFile $configPath) @('ConnectionStrings', 'Database') ''))
+    }
+    else {
+        $databaseFileName = Resolve-DatabaseFileName $databaseFileName
+    }
     $dataSubDirectory = Join-Path $dataDirectory 'data'
     foreach ($suffix in @('', '-wal', '-shm')) {
-        $databaseFile = Join-Path $dataSubDirectory ($script:WeVereinDatabaseFileName + $suffix)
+        $databaseFile = Join-Path $dataSubDirectory ($databaseFileName + $suffix)
         Remove-Item -LiteralPath $databaseFile -Force -ErrorAction SilentlyContinue
     }
-    Copy-DatabaseFiles $backupPath $dataSubDirectory
+    Copy-DatabaseFiles $backupPath $dataSubDirectory $databaseFileName
     if (Test-Path -LiteralPath $State.RollbackProgramDirectory) {
         Copy-Item -Path (Join-Path $State.RollbackProgramDirectory '*') -Destination $installDirectory -Recurse -Force
     }
@@ -868,6 +917,7 @@ function Complete-WeVereinUpgrade($Parameters) {
             InstallDirectory = [string]$registry.InstallDirectory
             DataDirectory = [string]$registry.DataDirectory
             BackupDirectory = [string]$registry.BackupDirectory
+            DatabaseFileName = Get-DatabaseFileNameFromConnectionString ([string](Get-JsonProperty $configuration @('ConnectionStrings', 'Database') ''))
             HttpPort = [int]$registry.HttpPort
             HttpsEnabled = ([string]$registry.HttpsEnabled -eq 'true')
             HttpsPort = [int]$registry.HttpsPort
@@ -959,6 +1009,7 @@ function Switch-WeVereinCertificate($Parameters) {
             InstallDirectory = [string]$registry.InstallDirectory
             DataDirectory = [string]$registry.DataDirectory
             BackupDirectory = [string]$registry.BackupDirectory
+            DatabaseFileName = if ($registry.DatabaseFileName) { [string]$registry.DatabaseFileName } else { Get-DatabaseFileNameFromConnectionString ([string](Get-JsonProperty $configuration @('ConnectionStrings', 'Database') '')) }
             HttpPort = [int]$registry.HttpPort
             HttpsEnabled = $true
             HttpsPort = $httpsPort

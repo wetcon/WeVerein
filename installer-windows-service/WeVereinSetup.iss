@@ -59,6 +59,7 @@ var
   ExistingInstallDirectory: String;
   ExistingDataDirectory: String;
   ExistingBackupDirectory: String;
+  ExistingDatabaseFileName: String;
   ExistingHttpsEnabled: String;
   ExistingHttpsPort: String;
   ActiveMode: Integer;
@@ -140,6 +141,32 @@ begin
   else Result := Trim(DataPage.Values[1]);
 end;
 
+function CurrentDatabaseFileName: String;
+begin
+  if ExistingInstall then Result := ExistingDatabaseFileName
+  else Result := Trim(DataPage.Values[2]);
+end;
+
+function IsValidDatabaseFileName(const Value: String): Boolean;
+var
+  Name: String;
+  Index: Integer;
+  Character: Char;
+begin
+  Result := False;
+  Name := Trim(Value);
+  if Length(Name) <= 3 then Exit;
+  if CompareText(Copy(Name, Length(Name) - 2, 3), '.db') <> 0 then Exit;
+  for Index := 1 to Length(Name) do
+  begin
+    Character := Name[Index];
+    if (Ord(Character) < 32) or (Character = '\') or (Character = '/') or (Character = ':') or
+       (Character = '*') or (Character = '?') or (Character = '"') or (Character = '<') or
+       (Character = '>') or (Character = '|') then Exit;
+  end;
+  Result := True;
+end;
+
 function CurrentHttpPort: String;
 begin
   Result := Trim(NetworkPage.Values[0]);
@@ -183,6 +210,7 @@ begin
     '  "InstallDirectory": ' + JsonString(CurrentInstallDirectory) + ',' + #13#10 +
     '  "DataDirectory": ' + JsonString(CurrentDataDirectory) + ',' + #13#10 +
     '  "BackupDirectory": ' + JsonString(CurrentBackupDirectory) + ',' + #13#10 +
+    '  "DatabaseFileName": ' + JsonString(CurrentDatabaseFileName) + ',' + #13#10 +
     '  "HttpPort": ' + Trim(NetworkPage.Values[0]) + ',' + #13#10 +
     '  "HttpsEnabled": ' + JsonBool(CurrentHttpsEnabled) + ',' + #13#10 +
     '  "HttpsPort": ' + CurrentHttpsPort + ',' + #13#10 +
@@ -256,23 +284,28 @@ begin
 end;
 
 procedure InitializeWizard;
+var
+  DefaultDataDirectory: String;
 begin
   ActiveMode := 0;
   HelperExtracted := False;
   UpgradePrepared := False;
   UpgradeCompleted := False;
+  DefaultDataDirectory := ExpandConstant('{commonappdata}\WeVerein');
   ExistingInstall := RegQueryStringValue(HKLM64, 'Software\WeVerein\WindowsService', 'InstallDirectory', ExistingInstallDirectory);
   if ExistingInstall then
   begin
-    ExistingDataDirectory := ReadRegistryString('DataDirectory', 'C:\WeVerein-Daten');
+    ExistingDataDirectory := ReadRegistryString('DataDirectory', DefaultDataDirectory);
     ExistingBackupDirectory := ReadRegistryString('BackupDirectory', ExistingDataDirectory + '\backups');
+    ExistingDatabaseFileName := ReadRegistryString('DatabaseFileName', 'weverein.db');
     ExistingHttpsEnabled := ReadRegistryString('HttpsEnabled', 'false');
     ExistingHttpsPort := ReadRegistryString('HttpsPort', '8443');
   end
   else
   begin
-    ExistingDataDirectory := 'C:\WeVerein-Daten';
-    ExistingBackupDirectory := 'C:\WeVerein-Daten\backups';
+    ExistingDataDirectory := DefaultDataDirectory;
+    ExistingBackupDirectory := DefaultDataDirectory + '\backups';
+    ExistingDatabaseFileName := 'weverein.db';
     ExistingHttpsEnabled := 'false';
     ExistingHttpsPort := '8443';
   end;
@@ -287,11 +320,13 @@ begin
 
   DataPage := CreateInputQueryPage(wpSelectDir,
     'Daten und Sicherung', 'Speicherorte der Datenbank und Sicherungen',
-    'Bitte waehlen Sie absolute Pfade ausserhalb des Programmordners.');
+    'Bitte waehlen Sie absolute Pfade ausserhalb des Programmordners und einen Dateinamen mit der Endung .db.');
   DataPage.Add('Datenordner', False);
   DataPage.Add('Sicherungsordner', False);
+  DataPage.Add('Datenbankdatei', False);
   DataPage.Values[0] := ExistingDataDirectory;
   DataPage.Values[1] := ExistingBackupDirectory;
+  DataPage.Values[2] := ExistingDatabaseFileName;
 
   BackupOptionsPage := CreateInputOptionPage(DataPage.ID,
     'Automatische Sicherung', 'Einstellungen der lokalen Datensicherung',
@@ -427,6 +462,15 @@ begin
       Exit;
     end;
     if ActionPage.Values[1] then ActiveMode := 1 else ActiveMode := 0;
+  end
+  else if CurPageID = DataPage.ID then
+  begin
+    if not IsValidDatabaseFileName(DataPage.Values[2]) then
+    begin
+      MsgBox('Bitte einen Dateinamen mit der Endung .db ohne Pfadangabe eingeben.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
   end
   else if CurPageID = NetworkPage.ID then
   begin

@@ -13,7 +13,7 @@ Die Windows-Dienst-Variante betreibt die gesamte Anwendung in einem Prozess. Das
 graph TB
     Browser["Browser im LAN"] -->|"HTTPS (Port)"| Kestrel["WeVerein-Dienst (Kestrel)<br/>WebUI, API, TLS, HTTP-Weiterleitung"]
     Local["Browser auf dem Rechner"] -->|"HTTP 127.0.0.1"| Kestrel
-    Kestrel -->|"EF Core"| Data[("SQLite<br/>{Datenordner}\data\deinverein.db")]
+    Kestrel -->|"EF Core"| Data[("SQLite<br/>{Datenordner}\data\{Datenbankdatei}<br/>Vorgabe weverein.db")]
     Kestrel -->|"Online-Backup"| Backups[("Sicherungen<br/>{Sicherungsordner}")]
     Kestrel -->|"Data Protection"| Keys[("Schlüssel<br/>{Datenordner}\keys")]
     Kestrel -->|"liest"| Config[("Konfiguration<br/>{Datenordner}\config\weverein.json")]
@@ -23,12 +23,12 @@ graph TB
 Die Docker-Bereitstellung bleibt eine gleichwertige Alternative und wird durch das Windows-Dienst-Setup nicht verändert. Beide Varianten verwenden denselben Anwendungscode, dieselbe Datenbankstruktur und dieselben Berechtigungen. Ein Wechsel von Docker auf den Dienst ist nicht automatisiert (siehe [Umstieg von Docker](#umstieg-von-docker)).
 
 ## Verzeichnisse und Dienstkonto
-Programm und Daten sind strikt getrennt. Der Installationsordner liegt standardmäßig unter `C:\Program Files\WeVerein`; der Datenordner ist bei der Installation frei wählbar, zum Beispiel `D:\WeVerein-Daten`.
+Programm und Daten sind strikt getrennt. Der Installationsordner liegt standardmäßig unter `C:\Program Files\WeVerein`; der Datenordner ist bei der Installation frei wählbar und standardmäßig `C:\ProgramData\WeVerein`, zum Beispiel abweichend `D:\WeVerein-Daten`.
 
 | Ort | Inhalt |
 |---|---|
 | `C:\Program Files\WeVerein` | Veröffentlichte Anwendung inklusive .NET-Runtime und `wwwroot` sowie `installer\` mit dem Deinstallationshelfer |
-| `{Datenordner}\data\deinverein.db` | SQLite-Datenbank inklusive WAL- und SHM-Dateien |
+| `{Datenordner}\data\{Datenbankdatei}` | SQLite-Datenbank inklusive WAL- und SHM-Dateien; Vorgabe `weverein.db` |
 | `{Datenordner}\config\weverein.json` | Bereitstellungskonfiguration als UTF-8-Datei ohne BOM, ohne Kennwörter |
 | `{Datenordner}\keys` | Data-Protection-Schlüssel |
 | `{Sicherungsordner}` | Sicherungen der Datenbank; Vorgabe `{Datenordner}\backups` |
@@ -45,7 +45,7 @@ Der Windows-Dienst heißt `WeVerein` und startet automatisch. Er läuft unter de
 ## Installationspaket bauen und veröffentlichen
 Das Setup wird mit Inno Setup aus `installer-windows-service/WeVereinSetup.iss` erstellt. Das Skript `scripts/New-WindowsServiceSetup.ps1` veröffentlicht die Anwendung nach `win-x64` als self-contained Paket, legt die Setup-Dateien in einem temporären Buildordner ab und ruft `ISCC.exe` auf. Es erzeugt `WeVerein-Setup-<Version>.exe` samt SHA-256-Prüfsumme unter `release/`.
 
-Voraussetzungen auf dem Buildrechner sind das .NET SDK, Node.js/npm und Inno Setup 6 mit `ISCC.exe` (auf PATH oder per `-IsccPath`). Lokaler Build:
+Voraussetzungen auf dem Buildrechner sind das .NET SDK, Node.js ab 26/npm und Inno Setup 6 mit `ISCC.exe` (auf PATH oder per `-IsccPath`). Lokaler Build:
 
 ```powershell
 .\scripts\New-WindowsServiceSetup.ps1 -Build
@@ -64,7 +64,7 @@ Der Paketinhalt besteht aus:
 1. `WeVerein-Setup-<Version>.exe` starten und die Abfrage der Benutzerkontensteuerung bestätigen.
 2. Die Lizenzbedingungen akzeptieren.
 3. Installationsordner wählen (Vorgabe `C:\Program Files\WeVerein`).
-4. Datenordner und Sicherungsordner wählen; der Datenordner muss außerhalb des Installationsordners liegen.
+4. Datenordner, Sicherungsordner und Datenbankdatei wählen; der Datenordner muss außerhalb des Installationsordners liegen. Vorgaben sind `C:\ProgramData\WeVerein`, `C:\ProgramData\WeVerein\backups` und `weverein.db`; die Datenbankdatei muss die Endung `.db` ohne Pfadangabe besitzen.
 5. Sicherungseinstellungen prüfen: Aktivierung, Sicherungszyklus, Aufbewahrungsfrist, Freiraumschwelle, Benachrichtigungsadresse, Meldung bei erfolgreichem Lauf und Prüftakt.
 6. Netzwerk festlegen: HTTP-Port, HTTPS-Port, HTTPS aktivieren und bei aktivem HTTPS PFX-Zertifikatsdatei und Zertifikatskennwort.
 7. Erst-Einrichtung ausfüllen: Vereinsname, Administrator-E-Mail, Administratorkennwort und Wiederholung.
@@ -86,7 +86,7 @@ Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json
 ```json
 {
   "ConnectionStrings": {
-    "Database": "Data Source=D:\\WeVerein-Daten\\data\\deinverein.db;Foreign Keys=True"
+    "Database": "Data Source=D:\\WeVerein-Daten\\data\\weverein.db;Foreign Keys=True"
   },
   "Database": {
     "ApplyMigrationsOnStartup": true
@@ -133,7 +133,7 @@ Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json
 | `Deployment:DataProtectionKeysPath` | Speicherort der Data-Protection-Schlüssel; muss absolut sein. |
 | `FileStorage:MaxFileSizeBytes` | Maximale Größe eines Dateiuploads; Kestrel erlaubt die konfigurierte Größe inklusive Mehrteil-Aufschlag. |
 | `Backup:*` | Einstellungen der lokalen Datensicherung. |
-| `ConnectionStrings:Database` | Pfad der SQLite-Datenbank. |
+| `ConnectionStrings:Database` | Pfad der SQLite-Datenbank mit dem bei der Installation gewählten Dateinamen; Vorgabe `weverein.db`. |
 
 Fehlende Werte werden beim Lesen durch die dokumentierten Vorgaben ersetzt; ein ungültiger Wert führt zu einem Startabbruch mit Meldung, die den Schlüssel benennt. Beim Schreiben der Konfigurationsdatei durch den Installer bleiben nicht geänderte Werte und fremde Abschnitte erhalten.
 
@@ -192,7 +192,7 @@ Die Wiederherstellung ist nicht Bestandteil der Anwendung. Für die Windows-Dien
    ```powershell
    .\Restore-WeVereinBackup.ps1 `
      -BackupFile D:\WeVerein-Daten\backups\weverein-weverein-20261227-120000-....db `
-     -DatabasePath D:\WeVerein-Daten\data\deinverein.db `
+     -DatabasePath D:\WeVerein-Daten\data\weverein.db `
      -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
    ```
 3. Dienst starten und `/api/health/ready`, Anmeldung und Datenbestand prüfen:
@@ -227,4 +227,4 @@ Docker-Installation und Windows-Dienst dürfen nicht gleichzeitig auf derselben 
 | `Datenordner bleibt erhalten` nach Deinstallation | Datenordner und Sicherungen werden absichtlich nicht entfernt; bei Bedarf nach eigener Prüfung manuell archivieren oder löschen. |
 
 ## Tests und Abnahme
-Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit und die Data-Protection-Persistenz. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Parameterprüfung, Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.
+Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit und die Data-Protection-Persistenz. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Parameterprüfung, Datenbankdateiname und Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.

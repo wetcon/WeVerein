@@ -41,7 +41,7 @@ Das Skript fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt 
    powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1
    ```
 
-   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `deinverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe.
+   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `weverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe.
 
 4. Die angezeigte Adresse öffnen und mit dem angelegten Administrationskonto anmelden.
 
@@ -62,7 +62,7 @@ Datenbank und Konfiguration werden vorher in den Sicherungsordner unter `vor-upd
 
 ```powershell
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml stop
-powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFile C:\WeVerein\backups\<Datei>.db -DatabasePath C:\WeVerein\data\deinverein.db
+powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFile C:\WeVerein\backups\<Datei>.db -DatabasePath C:\WeVerein\data\weverein.db
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml start
 ```
 

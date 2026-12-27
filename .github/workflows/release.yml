@@ -79,7 +79,7 @@ jobs:
       - name: Node.js einrichten
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Inno Setup installieren
         shell: pwsh
         run: choco install innosetup --no-progress -y

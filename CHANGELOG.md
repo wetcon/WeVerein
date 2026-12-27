@@ -4,6 +4,22 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.1.29 – 27.12.2026
+
+### Neue Funktionen
+
+- Windows Installer
+- Kurse können nur für Mitglieder angeboten werden
+- Ehrungen
+- Familienbeitrag und Kontrolle
+- Mitglieder ohne Zugang per Massenemail benachrichtigen
+
+### Fehlerbehebungen
+
+- windows installer
+- Datenbankmigration bereinigt. Keine Migrationen bis 1.0 mehr notwendig
+- DB Migration Fehler bei Ehrungen
+
 ## 1.1.28 – 27.12.2026
 
 ### Neue Funktionen

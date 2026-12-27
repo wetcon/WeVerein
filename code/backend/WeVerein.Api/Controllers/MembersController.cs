@@ -89,6 +89,11 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
         {
             ModelState.AddModelError(nameof(request.GroupId), "GroupId must name an available group.");
         }
+        if (request.HonorIds is { Length: > 0 } honorIds &&
+            !await MemberListFilter.AreValidHonorsAsync(dbContext, organizationId, honorIds, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.HonorIds), "HonorIds must name available honors.");
+        }
 
         if (!ModelState.IsValid)
         {
@@ -160,6 +165,12 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie eine gültige Gruppe aus.");
             return ValidationProblem(ModelState);
         }
+        if (request.Filter.HonorIds is { Length: > 0 } honorIds &&
+            !await MemberListFilter.AreValidHonorsAsync(dbContext, organizationId, honorIds, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie gültige Ehrungen aus.");
+            return ValidationProblem(ModelState);
+        }
         var visibleColumns = (request.Filter.VisibleColumns ?? DefaultVisibleColumns).ToHashSet(StringComparer.Ordinal);
         var members = await CollectExportMembersAsync(organizationId, request.Filter, visibleColumns, request.SelectAll,
             request.MemberIds, request.ExcludedMemberIds, cancellationToken);
@@ -226,6 +237,12 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             !await MemberListFilter.IsValidGroupAsync(dbContext, organizationId, groupId, cancellationToken))
         {
             ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie eine gültige Gruppe aus.");
+            return ValidationProblem(ModelState);
+        }
+        if (request.Filter.HonorIds is { Length: > 0 } honorIds &&
+            !await MemberListFilter.AreValidHonorsAsync(dbContext, organizationId, honorIds, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(request.Filter), "Bitte wählen Sie gültige Ehrungen aus.");
             return ValidationProblem(ModelState);
         }
         if (!request.Confirmed)

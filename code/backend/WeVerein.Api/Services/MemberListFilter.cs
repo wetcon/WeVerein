@@ -27,7 +27,18 @@ internal static class MemberListFilter
             group.OrganizationId == organizationId && group.GroupId == groupId && !group.IsDeleted,
             cancellationToken);
 
-    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugangsstatus, Gruppe, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
+    /// <summary>Prüft, ob alle übergebenen Ehrungskennungen zum Katalog derselben Organisation gehören.</summary>
+    public static async Task<bool> AreValidHonorsAsync(
+        WeVereinDbContext db, Guid organizationId, IReadOnlyCollection<Guid> honorIds, CancellationToken cancellationToken)
+    {
+        if (honorIds.Count == 0) return true;
+        var distinctIds = honorIds.Distinct().ToArray();
+        var count = await db.Honors.AsNoTracking().CountAsync(honor =>
+            honor.OrganizationId == organizationId && distinctIds.Contains(honor.HonorId), cancellationToken);
+        return count == distinctIds.Length;
+    }
+
+    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugangsstatus, Gruppe, Ehrungen, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
     public static IQueryable<Member> Apply(
         WeVereinDbContext db, Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns, DateOnly today)
     {
@@ -36,6 +47,13 @@ internal static class MemberListFilter
         if (request.MemberType is { Length: > 0 }) members = members.Where(member => request.MemberType.Contains(member.MemberType));
         if (request.HasNoBankAccount is { } hasNoBankAccount)
             members = members.Where(member => member.HasNoBankAccount == hasNoBankAccount);
+        if (request.HonorIds is { Length: > 0 })
+        {
+            var honorIds = request.HonorIds.Distinct().ToArray();
+            members = members.Where(member => db.MemberHonors.Any(assignment =>
+                assignment.OrganizationId == organizationId && assignment.MemberId == member.MemberId &&
+                honorIds.Contains(assignment.HonorId)));
+        }
         if (request.EntryDateFrom is not null) members = members.Where(member => member.EntryDate >= request.EntryDateFrom);
         if (request.EntryDateTo is not null) members = members.Where(member => member.EntryDate <= request.EntryDateTo);
         if (!string.IsNullOrEmpty(request.AccessStatus)) members = ApplyAccessStatus(db, organizationId, members, request.AccessStatus);

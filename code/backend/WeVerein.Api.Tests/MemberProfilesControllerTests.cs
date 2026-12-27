@@ -251,7 +251,7 @@ public sealed class MemberProfilesControllerTests
         dbContext.MemberHonors.Add(new MemberHonor
         {
             MemberHonorId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = created.MemberId,
-            HonorId = honor.HonorId, AwardedAt = new DateOnly(2024, 5, 1)
+            HonorId = honor.HonorId, AwardedAt = new DateOnly(2024, 5, 1), Comment = "Interne Notiz zur Verleihung"
         });
         await dbContext.SaveChangesAsync();
 
@@ -261,6 +261,7 @@ public sealed class MemberProfilesControllerTests
         Assert.Equal("Ehrenmitglied", assigned.Name);
         Assert.Equal("Langjährige Verdienste", assigned.Description);
         Assert.Equal(new DateOnly(2024, 5, 1), assigned.AwardedAt);
+        Assert.Equal("Interne Notiz zur Verleihung", assigned.Comment);
         Assert.Equal("Main", assigned.FeeExemptionScope);
     }
 

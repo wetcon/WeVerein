@@ -15,7 +15,7 @@ public sealed class Honor
     public bool IsActive { get; set; } = true;
 }
 
-/// <summary>Ordnet einem Mitglied eine Ehrung aus dem Katalog zu und speichert optional das Datum der Verleihung.</summary>
+/// <summary>Ordnet einem Mitglied eine Ehrung aus dem Katalog zu und speichert optional Verleihdatum und internen Kommentar.</summary>
 public sealed class MemberHonor
 {
     public Guid MemberHonorId { get; set; }
@@ -23,4 +23,5 @@ public sealed class MemberHonor
     public Guid MemberId { get; set; }
     public Guid HonorId { get; set; }
     public DateOnly? AwardedAt { get; set; }
+    public string? Comment { get; set; }
 }

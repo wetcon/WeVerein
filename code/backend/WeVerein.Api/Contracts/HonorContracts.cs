@@ -23,11 +23,12 @@ public sealed class MemberHonorsRequest
     public IReadOnlyList<MemberHonorAssignmentRequest>? Honors { get; init; }
 }
 
-/// <summary>Bezeichnet eine zuzuordnende Ehrung samt optionalem Datum der Verleihung.</summary>
+/// <summary>Bezeichnet eine zuzuordnende Ehrung samt optionalem Datum der Verleihung und internem Kommentar.</summary>
 public sealed class MemberHonorAssignmentRequest
 {
     public Guid HonorId { get; init; }
     public DateOnly? AwardedAt { get; init; }
+    public string? Comment { get; init; }
 }
 
 /// <summary>Beschreibt eine einem Mitglied zugeordnete Ehrung zur Anzeige in Profil und Zuordnung.</summary>
@@ -37,4 +38,5 @@ public sealed record MemberHonorResponse(
     string? Description,
     string FeeExemptionScope,
     bool IsActive,
-    DateOnly? AwardedAt);
+    DateOnly? AwardedAt,
+    string? Comment);

@@ -20,6 +20,7 @@ public sealed class MemberInvitationBatchService(
     {
         ValidateSelection(request.Filter, request.MemberIds, request.SelectAll, request.ExcludedMemberIds);
         await ValidateGroupAsync(organizationId, request.Filter!, cancellationToken);
+        await ValidateHonorsAsync(organizationId, request.Filter!, cancellationToken);
         var members = await ResolveSelectionAsync(organizationId, request.Filter!, request.MemberIds, request.SelectAll,
             request.ExcludedMemberIds, cancellationToken);
         var evaluations = await EvaluateAsync(organizationId, members, cancellationToken);
@@ -39,6 +40,7 @@ public sealed class MemberInvitationBatchService(
         if (!request.Confirmed) throw new ArgumentException("Der Versand muss ausdrücklich bestätigt werden.");
         ValidateSelection(request.Filter, request.MemberIds, request.SelectAll, request.ExcludedMemberIds);
         await ValidateGroupAsync(organizationId, request.Filter!, cancellationToken);
+        await ValidateHonorsAsync(organizationId, request.Filter!, cancellationToken);
         await EnsureSmtpConfiguredAsync(organizationId, cancellationToken);
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
         if (await HasActiveBatchAsync(organizationId, cancellationToken))
@@ -356,6 +358,14 @@ public sealed class MemberInvitationBatchService(
         if (filter.GroupId is { } groupId &&
             !await MemberListFilter.IsValidGroupAsync(db, organizationId, groupId, cancellationToken))
             throw new ArgumentException("Die gewählte Gruppe ist ungültig.");
+    }
+
+    /// <summary>Lehnt Auswahlen mit Ehrungskennungen ab, die nicht zum Katalog der Organisation gehören.</summary>
+    private async Task ValidateHonorsAsync(Guid organizationId, MemberListQuery filter, CancellationToken cancellationToken)
+    {
+        if (filter.HonorIds is { Length: > 0 } honorIds &&
+            !await MemberListFilter.AreValidHonorsAsync(db, organizationId, honorIds, cancellationToken))
+            throw new ArgumentException("Die gewählten Ehrungen sind ungültig.");
     }
 
     /// <summary>Löst die bestätigte Auswahl serverseitig in Mitglieder der Organisation auf.</summary>

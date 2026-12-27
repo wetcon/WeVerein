@@ -288,6 +288,7 @@ public sealed class WeVereinDbContext(
         builder.Entity<MemberHonor>(entity =>
         {
             entity.HasKey(item => item.MemberHonorId);
+            entity.Property(item => item.Comment).HasMaxLength(2000);
             entity.HasIndex(item => new { item.OrganizationId, item.MemberId, item.HonorId }).IsUnique();
             entity.HasIndex(item => new { item.OrganizationId, item.HonorId });
             entity.HasOne<Organization>().WithMany()

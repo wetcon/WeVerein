@@ -87,6 +87,74 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
 
   /**
    * Deckt ab:
+   * - AC 35: Der Filterbereich bietet die Mehrfachauswahl „Ehrungen“ mit allen Katalog-Ehrungen, inklusive deaktivierter.
+   * - AC 36: Bei mehreren gewählten Ehrungen erscheinen Mitglieder mit mindestens einer gewählten Ehrung.
+   * - AC 38: Der Ehrungsfilter lässt sich mit Status kombinieren.
+   * - AC 39: Der Ehrungsfilter zählt im Filterzähler mit.
+   */
+  test('Mitglieder nach mehreren Ehrungen filtern und mit Status kombinieren', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const listResponse = await page.request.get('/api/members')
+    expect(listResponse.ok()).toBeTruthy()
+    const { items } = await listResponse.json() as {
+      items: { memberId: string; firstName: string | null; companyName: string | null }[]
+    }
+    const adaId = items.find((item) => item.firstName === 'Ada')!.memberId
+    const graceId = items.find((item) => item.firstName === 'Grace')!.memberId
+    const companyId = items.find((item) => item.companyName === 'Analytical Engines GmbH')!.memberId
+    const honorAResponse = await page.request.post('/api/honors', {
+      data: { name: 'Ehrenmitglied', feeExemptionScope: 'None', isActive: true },
+    })
+    expect(honorAResponse.ok()).toBeTruthy()
+    const honorA = await honorAResponse.json() as { honorId: string }
+    const honorBResponse = await page.request.post('/api/honors', {
+      data: { name: 'Ehrennadel', feeExemptionScope: 'None', isActive: true },
+    })
+    expect(honorBResponse.ok()).toBeTruthy()
+    const honorB = await honorBResponse.json() as { honorId: string }
+    const inactiveResponse = await page.request.post('/api/honors', {
+      data: { name: 'Ehrenadel', feeExemptionScope: 'None', isActive: false },
+    })
+    expect(inactiveResponse.ok()).toBeTruthy()
+    expect((await page.request.put(`/api/members/${adaId}/honors`, {
+      data: { honors: [{ honorId: honorA.honorId, awardedAt: null, comment: null }] },
+    })).ok()).toBeTruthy()
+    expect((await page.request.put(`/api/members/${graceId}/honors`, {
+      data: { honors: [{ honorId: honorB.honorId, awardedAt: null, comment: null }] },
+    })).ok()).toBeTruthy()
+    expect((await page.request.put(`/api/members/${companyId}/honors`, {
+      data: { honors: [{ honorId: honorA.honorId, awardedAt: null, comment: null }, { honorId: honorB.honorId, awardedAt: null, comment: null }] },
+    })).ok()).toBeTruthy()
+
+    await page.reload()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    await page.getByText('Filter', { exact: false }).first().click()
+    await expect(page.getByRole('checkbox', { name: 'Ehrenadel (deaktiviert)' })).toBeVisible()
+    await page.getByLabel('Ada Lovelace auswählen').check()
+    await expect(page.locator('.member-selection-bar')).toHaveCount(1)
+    await page.getByRole('checkbox', { name: 'Ehrenmitglied', exact: true }).check()
+    await expect(page.locator('.member-selection-bar')).toHaveCount(0)
+    await expect(page.getByText('Filter (1)', { exact: true })).toBeVisible()
+    await expect(members.memberRow('Ada Lovelace')).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
+
+    await page.getByRole('checkbox', { name: 'Ehrennadel', exact: true }).check()
+    await expect(page.getByText('Filter (2)', { exact: true })).toBeVisible()
+    await expect(members.memberRow('Ada Lovelace')).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Grace Hopper')).toBeVisible()
+
+    await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
+    await expect(page.getByText('Filter (3)', { exact: true })).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
+    await expect(members.memberRow('Ada Lovelace')).toHaveCount(0)
+  })
+
+  /**
+   * Deckt ab:
    * - AC 4: Administrierende können die Ergebnisliste nach einer sichtbaren Spalte auf- oder absteigend sortieren.
    * - AC 5: Die Auswahl sichtbarer Spalten und die Seitengröße werden je Administrationskonto gespeichert.
    */

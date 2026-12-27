@@ -293,6 +293,11 @@ public sealed class MemberHonorsController(WeVereinDbContext dbContext) : Contro
             ModelState.AddModelError("honors", "Eine Ehrung darf höchstens einmal zugeordnet werden.");
             return ValidationProblem(ModelState);
         }
+        if (requested.Any(item => (NormalizeComment(item.Comment)?.Length ?? 0) > 2000))
+        {
+            ModelState.AddModelError("honors", "Der Kommentar darf höchstens 2000 Zeichen lang sein.");
+            return ValidationProblem(ModelState);
+        }
 
         var requestedIds = requested.Select(item => item.HonorId).Distinct().ToArray();
         var honors = await dbContext.Honors.AsNoTracking()
@@ -334,9 +339,11 @@ public sealed class MemberHonorsController(WeVereinDbContext dbContext) : Contro
         {
             if (existingByHonor.TryGetValue(request.HonorId, out var assignment))
             {
-                if (assignment.AwardedAt != request.AwardedAt)
+                var comment = NormalizeComment(request.Comment);
+                if (assignment.AwardedAt != request.AwardedAt || assignment.Comment != comment)
                 {
                     assignment.AwardedAt = request.AwardedAt;
+                    assignment.Comment = comment;
                     changed.Add(honors[request.HonorId].Name);
                 }
                 continue;
@@ -347,7 +354,8 @@ public sealed class MemberHonorsController(WeVereinDbContext dbContext) : Contro
                 OrganizationId = organizationId,
                 MemberId = memberId,
                 HonorId = request.HonorId,
-                AwardedAt = request.AwardedAt
+                AwardedAt = request.AwardedAt,
+                Comment = NormalizeComment(request.Comment)
             });
             added.Add(honors[request.HonorId].Name);
         }
@@ -422,9 +430,13 @@ public sealed class MemberHonorsController(WeVereinDbContext dbContext) : Contro
                 on new { assignment.OrganizationId, assignment.HonorId } equals new { honor.OrganizationId, honor.HonorId }
             where assignment.OrganizationId == organizationId && assignment.MemberId == memberId
             select new MemberHonorResponse(
-                honor.HonorId, honor.Name, honor.Description, honor.FeeExemptionScope, honor.IsActive, assignment.AwardedAt))
+                honor.HonorId, honor.Name, honor.Description, honor.FeeExemptionScope, honor.IsActive, assignment.AwardedAt, assignment.Comment))
             .ToListAsync(cancellationToken);
         return rows.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.HonorId).ToArray();
     }
+
+    /// <summary>Normalisiert den optionalen internen Kommentar und behandelt leere Angaben als nicht gesetzt.</summary>
+    private static string? NormalizeComment(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

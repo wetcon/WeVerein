@@ -79,13 +79,19 @@ public sealed class HonorsTests
         await db.SaveChangesAsync();
 
         var assignResult = await memberHonorsController.Replace(memberId,
-            JsonDocument.Parse($$"""{"honors":[{"honorId":"{{active.HonorId}}","awardedAt":"2024-05-01"}]}""").RootElement, default);
+            JsonDocument.Parse($$"""{"honors":[{"honorId":"{{active.HonorId}}","awardedAt":"2024-05-01","comment":" Beschlossen in der Versammlung "}]}""").RootElement, default);
         var assigned = Assert.IsAssignableFrom<IReadOnlyList<MemberHonorResponse>>(Assert.IsType<OkObjectResult>(assignResult).Value);
         var first = Assert.Single(assigned);
         Assert.Equal(active.HonorId, first.HonorId);
         Assert.Equal(new DateOnly(2024, 5, 1), first.AwardedAt);
+        Assert.Equal("Beschlossen in der Versammlung", first.Comment);
         Assert.Contains(await db.AuditEntries.Where(item => item.OrganizationId == organizationId).ToListAsync(),
             item => item.Action == "MemberHonorsChanged" && item.EntityId == memberId && item.AdministratorId == actorId);
+
+        memberHonorsController.ModelState.Clear();
+        var commentTooLong = await memberHonorsController.Replace(memberId,
+            JsonDocument.Parse($$"""{"honors":[{"honorId":"{{active.HonorId}}","comment":"{{new string('k', 2001)}}"}]}""").RootElement, default);
+        Assert.Contains("honors", ReadValidationErrors(commentTooLong).Keys);
 
         memberHonorsController.ModelState.Clear();
         var duplicate = await memberHonorsController.Replace(memberId,
@@ -116,9 +122,11 @@ public sealed class HonorsTests
 
         memberHonorsController.ModelState.Clear();
         var retainResult = await memberHonorsController.Replace(memberId,
-            JsonDocument.Parse($$"""[{"honorId":"{{active.HonorId}}","awardedAt":"2025-01-02"}]""").RootElement, default);
+            JsonDocument.Parse($$"""[{"honorId":"{{active.HonorId}}","awardedAt":"2025-01-02","comment":"Aktualisierter Kommentar"}]""").RootElement, default);
         var retained = Assert.IsAssignableFrom<IReadOnlyList<MemberHonorResponse>>(Assert.IsType<OkObjectResult>(retainResult).Value);
-        Assert.Equal(new DateOnly(2025, 1, 2), Assert.Single(retained).AwardedAt);
+        var retainedAssignment = Assert.Single(retained);
+        Assert.Equal(new DateOnly(2025, 1, 2), retainedAssignment.AwardedAt);
+        Assert.Equal("Aktualisierter Kommentar", retainedAssignment.Comment);
 
         memberHonorsController.ModelState.Clear();
         var removeInactive = await memberHonorsController.Replace(memberId,

@@ -276,6 +276,55 @@ public sealed class MemberInvitationBatchTests
             new MemberInvitationBatchCreateRequest(invalidFilter, null, true), default));
     }
 
+    /// <summary>Berücksichtigt den Ehrungsfilter bei der Empfängerauswahl und lehnt fremde Ehrungen ab.</summary>
+    [Fact]
+    public async Task PreviewRespectsHonorFilterAndRejectsForeignHonor()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.MigrateAsync();
+        var org = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var foreignOrg = Guid.NewGuid();
+        db.Organizations.AddRange(
+            new Organization { OrganizationId = org, Name = "Verein" },
+            new Organization { OrganizationId = foreignOrg, Name = "Fremdverein" });
+        var honor = new Honor { HonorId = Guid.NewGuid(), OrganizationId = org, Name = "Ehrenmitglied", FeeExemptionScope = "None" };
+        var foreignHonor = new Honor
+        {
+            HonorId = Guid.NewGuid(), OrganizationId = foreignOrg, Name = "Fremd", FeeExemptionScope = "None"
+        };
+        var member = NewMember(org, "ehrung@example.invalid", "Ehrung");
+        var other = NewMember(org, "andere@example.invalid", "Andere");
+        db.Honors.AddRange(honor, foreignHonor);
+        db.Members.AddRange(member, other);
+        db.MemberHonors.Add(new MemberHonor
+        {
+            MemberHonorId = Guid.NewGuid(), OrganizationId = org, MemberId = member.MemberId, HonorId = honor.HonorId
+        });
+        await db.SaveChangesAsync();
+        var sender = new RecordingSender();
+        var batches = new MemberInvitationBatchService(db, new MemberAccessService(db, sender), new TestSmtpSettings());
+        var filter = new MemberListQuery
+        {
+            VisibleColumns = ["firstName", "lastName"], HonorIds = [honor.HonorId]
+        };
+
+        var preview = await batches.PreviewAsync(org, new MemberInvitationSelectionRequest(filter, null, true), default);
+
+        Assert.Equal(new[] { "ehrung@example.invalid" }, preview.Recipients.Select(item => item.Email));
+        Assert.DoesNotContain(preview.Skipped, item => item.MemberId == other.MemberId);
+        var invalidFilter = new MemberListQuery
+        {
+            VisibleColumns = ["firstName", "lastName"], HonorIds = [foreignHonor.HonorId]
+        };
+        await Assert.ThrowsAsync<ArgumentException>(() => batches.PreviewAsync(org,
+            new MemberInvitationSelectionRequest(invalidFilter, null, true), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => batches.StartAsync(org, actor,
+            new MemberInvitationBatchCreateRequest(invalidFilter, null, true), default));
+    }
+
     /// <summary>Erzeugt ein aktives Mitglied mit der angegebenen E-Mail-Adresse für die Massen-Einladungstests.</summary>
     private static Member NewMember(Guid organizationId, string? email, string firstName, string status = "Active",
         string consent = "Unknown") =>

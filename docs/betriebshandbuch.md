@@ -56,10 +56,10 @@ Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installe
    ```powershell
    .\Restore-WeVereinBackup.ps1 `
      -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....db `
-     -DatabasePath C:\WeVerein\data\deinverein.db `
+     -DatabasePath C:\WeVerein\data\weverein.db `
      -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
    ```
-   Ohne `-ExpectedChecksum` zeigt das Skript die berechnete Prüfsumme an und fragt vor dem Fortfahren nach. Die bisherige Datenbank wird mit Zeitstempel als `*.vor-wiederherstellung-<zeitpunkt>.db` gesichert. `-wal`- und `-shm`-Dateien werden ebenfalls mit Zeitstempel beiseitegelegt. In der Windows-Dienst-Variante zeigt `-DatabasePath` auf `{Datenordner}\data\deinverein.db`; die Sicherungen liegen im konfigurierten Sicherungsordner.
+   Ohne `-ExpectedChecksum` zeigt das Skript die berechnete Prüfsumme an und fragt vor dem Fortfahren nach. Die bisherige Datenbank wird mit Zeitstempel als `*.vor-wiederherstellung-<zeitpunkt>.db` gesichert. `-wal`- und `-shm`-Dateien werden ebenfalls mit Zeitstempel beiseitegelegt. In der Windows-Dienst-Variante zeigt `-DatabasePath` auf `{Datenordner}\data\weverein.db`; die Sicherungen liegen im konfigurierten Sicherungsordner.
 3. Container beziehungsweise Dienst wieder starten (`Start-Service -Name WeVerein`) und `/api/health/ready` sowie Anmeldung und Datenbestand prüfen.
 4. Die Sicherungskopie nach erfolgreicher Prüfung gemäß den betrieblichen Vorgaben aufbewahren oder löschen. Es gibt keine automatische Bereinigung. Wird eine Datenbank aus einer anderen Installation übernommen, muss das SMTP-Passwort in der Administration neu hinterlegt werden, weil die Data-Protection-Schlüssel nicht Teil der Datenbanksicherung sind.
 

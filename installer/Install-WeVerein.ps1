@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $ComposeBase = Join-Path $InstallDirectory 'docker-compose.deploy.yml'
 $ComposeHttps = Join-Path $InstallDirectory 'docker-compose.deploy.https.yml'
 $EnvFile = Join-Path $InstallDirectory '.env'
-$DefaultDatabaseFileName = 'deinverein.db'
+$DefaultDatabaseFileName = 'weverein.db'
 
 # Fragt einen Text ab und liefert bei leerer Eingabe den Vorgabewert.
 function Read-Value([string]$Prompt, [string]$Default = '') {

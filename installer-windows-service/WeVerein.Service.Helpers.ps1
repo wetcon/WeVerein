@@ -7,7 +7,7 @@ $script:WeVereinRegistryPath = 'HKLM:\Software\WeVerein\WindowsService'
 $script:WeVereinServiceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\WeVerein'
 $script:WeVereinFirewallGroup = 'WeVerein'
 $script:WeVereinFirewallRuleName = 'WeVerein-HTTPS'
-$script:WeVereinDatabaseFileName = 'deinverein.db'
+$script:WeVereinDatabaseFileName = 'weverein.db'
 $script:WeVereinDefaultMaxFileSizeBytes = 26214400
 
 # Schreibt eine Fortschritts- oder Fehlermeldung auf die Konsole.

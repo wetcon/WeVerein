@@ -284,25 +284,28 @@ begin
 end;
 
 procedure InitializeWizard;
+var
+  DefaultDataDirectory: String;
 begin
   ActiveMode := 0;
   HelperExtracted := False;
   UpgradePrepared := False;
   UpgradeCompleted := False;
+  DefaultDataDirectory := ExpandConstant('{commonappdata}\WeVerein');
   ExistingInstall := RegQueryStringValue(HKLM64, 'Software\WeVerein\WindowsService', 'InstallDirectory', ExistingInstallDirectory);
   if ExistingInstall then
   begin
-    ExistingDataDirectory := ReadRegistryString('DataDirectory', 'C:\WeVerein-Daten');
+    ExistingDataDirectory := ReadRegistryString('DataDirectory', DefaultDataDirectory);
     ExistingBackupDirectory := ReadRegistryString('BackupDirectory', ExistingDataDirectory + '\backups');
-    ExistingDatabaseFileName := ReadRegistryString('DatabaseFileName', 'deinverein.db');
+    ExistingDatabaseFileName := ReadRegistryString('DatabaseFileName', 'weverein.db');
     ExistingHttpsEnabled := ReadRegistryString('HttpsEnabled', 'false');
     ExistingHttpsPort := ReadRegistryString('HttpsPort', '8443');
   end
   else
   begin
-    ExistingDataDirectory := 'C:\WeVerein-Daten';
-    ExistingBackupDirectory := 'C:\WeVerein-Daten\backups';
-    ExistingDatabaseFileName := 'deinverein.db';
+    ExistingDataDirectory := DefaultDataDirectory;
+    ExistingBackupDirectory := DefaultDataDirectory + '\backups';
+    ExistingDatabaseFileName := 'weverein.db';
     ExistingHttpsEnabled := 'false';
     ExistingHttpsPort := '8443';
   end;
@@ -323,7 +326,7 @@ begin
   DataPage.Add('Datenbankdatei', False);
   DataPage.Values[0] := ExistingDataDirectory;
   DataPage.Values[1] := ExistingBackupDirectory;
-  DataPage.Values[2] := 'deinverein.db';
+  DataPage.Values[2] := ExistingDatabaseFileName;
 
   BackupOptionsPage := CreateInputOptionPage(DataPage.ID,
     'Automatische Sicherung', 'Einstellungen der lokalen Datensicherung',

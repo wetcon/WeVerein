@@ -117,14 +117,14 @@ function Test-DatabaseFileName([string]$RootDirectory) {
     }
 
     $defaults = Assert-InstallParameters (New-TestParameters $RootDirectory) -SkipPortCheck $true
-    Assert-True ($defaults.DatabaseFileName -eq 'deinverein.db') 'Ohne Angabe gilt der Standard-Datenbankdateiname'
+    Assert-True ($defaults.DatabaseFileName -eq 'weverein.db') 'Ohne Angabe gilt der Standard-Datenbankdateiname'
 
     foreach ($invalidName in @('', 'verein.sqlite', 'pfad/verein.db', 'pfad\verein.db', 'verein?.db')) {
         # Leere Angabe faellt auf den Standard zurueck; ungueltige Namen werden abgelehnt.
         $invalid = New-TestParameters $RootDirectory
         $invalid | Add-Member -NotePropertyName DatabaseFileName -NotePropertyValue $invalidName -Force
         if ($invalidName -eq '') {
-            Assert-True ((Assert-InstallParameters $invalid -SkipPortCheck $true).DatabaseFileName -eq 'deinverein.db') 'Leerer Datenbankdateiname faellt auf den Standard zurueck'
+            Assert-True ((Assert-InstallParameters $invalid -SkipPortCheck $true).DatabaseFileName -eq 'weverein.db') 'Leerer Datenbankdateiname faellt auf den Standard zurueck'
             continue
         }
         $failed = $false
@@ -167,11 +167,11 @@ function Test-DatabaseCopy([string]$RootDirectory) {
     $destinationDirectory = Join-Path $RootDirectory 'db-backup'
     New-Item -ItemType Directory -Force -Path $sourceDirectory, $destinationDirectory | Out-Null
     foreach ($suffix in @('', '-wal', '-shm')) {
-        [System.IO.File]::WriteAllText((Join-Path $sourceDirectory ('deinverein.db' + $suffix)), 'inhalt' + $suffix)
+        [System.IO.File]::WriteAllText((Join-Path $sourceDirectory ('weverein.db' + $suffix)), 'inhalt' + $suffix)
     }
     Copy-DatabaseFiles $sourceDirectory $destinationDirectory
     foreach ($suffix in @('', '-wal', '-shm')) {
-        Assert-True (Test-Path -LiteralPath (Join-Path $destinationDirectory ('deinverein.db' + $suffix))) "Datenbankdatei mit Endung '$suffix' wird kopiert"
+        Assert-True (Test-Path -LiteralPath (Join-Path $destinationDirectory ('weverein.db' + $suffix))) "Datenbankdatei mit Endung '$suffix' wird kopiert"
     }
 }
 

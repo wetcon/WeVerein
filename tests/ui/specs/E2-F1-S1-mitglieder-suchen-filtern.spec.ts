@@ -148,9 +148,9 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
 
     await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
     await expect(page.getByText('Filter (3)', { exact: true })).toBeVisible()
-    await expect(members.memberRow('Grace Hopper')).toBeVisible()
+    await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
+    await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
     await expect(members.memberRow('Ada Lovelace')).toHaveCount(0)
-    await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
   })
 
   /**

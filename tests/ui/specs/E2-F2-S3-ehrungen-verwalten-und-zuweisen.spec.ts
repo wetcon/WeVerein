@@ -61,7 +61,7 @@ test.describe('S3 Ehrungen verwalten und zuweisen', () => {
     await assignDialog.getByRole('button', { name: 'Ehrung zuweisen' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Die Ehrung wurde zugewiesen.' })).toBeVisible()
     await expect(profile).toContainText('Langjährige Verdienste')
-    await expect(profile).toContainText('Verliehen am 01.05.2024')
+    await expect(profile).toContainText('Verliehen am 1.5.2024')
     await expect(profile).toContainText('Beschlossen in der Versammlung')
 
     await profile.getByRole('button', { name: 'Aktionen für Ehrung Ehrenmitglied' }).click()
@@ -71,7 +71,7 @@ test.describe('S3 Ehrungen verwalten und zuweisen', () => {
     await editDialog.getByLabel('Interner Kommentar (optional)').fill('Aktualisierter Kommentar')
     await editDialog.getByRole('button', { name: 'Änderungen speichern' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Die Ehrung wurde gespeichert.' })).toBeVisible()
-    await expect(profile).toContainText('Verliehen am 01.06.2024')
+    await expect(profile).toContainText('Verliehen am 1.6.2024')
     await expect(profile).toContainText('Aktualisierter Kommentar')
 
     await profile.getByRole('button', { name: 'Aktionen für Ehrung Ehrenmitglied' }).click()

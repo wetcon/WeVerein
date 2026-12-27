@@ -356,6 +356,111 @@ public sealed class EventsTests
         Assert.IsType<NotFoundResult>(await controller.EventCalendar(Guid.NewGuid(), CancellationToken.None));
     }
 
+    /// <summary>Löscht einen Termin erst nach Bestätigung samt abhängiger Daten und sichert verknüpfte Sitzungen ab.</summary>
+    [Fact]
+    public async Task DeleteEventRequiresConfirmationRemovesRelatedDataAndBlocksMeetings()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Members.Add(new Member { MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" });
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "m@example.invalid", NormalizedEmail = "M@EXAMPLE.INVALID"
+        });
+        db.PushDevices.Add(new PushDevice
+        {
+            PushDeviceId = deviceId, OrganizationId = organizationId, MemberAccountId = accountId,
+            Label = "Gerät", EndpointHash = "hash", ProtectedSubscription = "protected"
+        });
+        await db.SaveChangesAsync();
+        var service = new EventService(db);
+        var start = new DateTimeOffset(2027, 5, 1, 10, 0, 0, TimeSpan.Zero);
+        var created = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Sommerfest", start, start.AddHours(1)), CancellationToken.None);
+        await service.SaveParticipationAsync(organizationId, created.EventId, memberId, "Confirmed", actorId, CancellationToken.None);
+        var invitation = new EventInvitation
+        {
+            EventInvitationId = Guid.NewGuid(), OrganizationId = organizationId, EventId = created.EventId,
+            RequestedBy = actorId, InvitedAt = DateTimeOffset.UtcNow, RecipientCount = 1, Status = "Sent"
+        };
+        var notice = new EventNotice
+        {
+            EventNoticeId = Guid.NewGuid(), OrganizationId = organizationId, MemberAccountId = accountId,
+            EventId = created.EventId, EventKey = Guid.NewGuid(), Kind = "Changed", Changes = "Ort",
+            CreatedAt = DateTimeOffset.UtcNow, ShowInInbox = true, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        };
+        db.EventInvitations.Add(invitation);
+        db.EventInvitationRecipients.Add(new EventInvitationRecipient
+        {
+            EventInvitationId = invitation.EventInvitationId, OrganizationId = organizationId, MemberId = memberId
+        });
+        db.EventNotices.Add(notice);
+        db.PushDeliveries.Add(new PushDelivery
+        {
+            PushDeliveryId = Guid.NewGuid(), EventNoticeId = notice.EventNoticeId, PushDeviceId = deviceId,
+            Status = "Pending", NextAttemptAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var meeting = new Meeting
+        {
+            MeetingId = Guid.NewGuid(), OrganizationId = organizationId, EventId = created.EventId,
+            Agenda = "[]", Status = "Draft"
+        };
+        db.Meetings.Add(meeting);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.DeleteEventAsync(organizationId, actorId, created.EventId, true, CancellationToken.None));
+        Assert.NotNull(await db.Events.FindAsync(created.EventId));
+        db.Meetings.Remove(meeting);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.DeleteEventAsync(organizationId, actorId, created.EventId, false, CancellationToken.None));
+        Assert.False(await service.DeleteEventAsync(Guid.NewGuid(), actorId, created.EventId, true, CancellationToken.None));
+        Assert.False(await service.DeleteEventAsync(organizationId, actorId, Guid.NewGuid(), true, CancellationToken.None));
+        Assert.True(await service.DeleteEventAsync(organizationId, actorId, created.EventId, true, CancellationToken.None));
+
+        Assert.Null(await db.Events.FindAsync(created.EventId));
+        Assert.Empty(await db.EventParticipations.ToListAsync());
+        Assert.Empty(await db.EventInvitations.ToListAsync());
+        Assert.Empty(await db.EventInvitationRecipients.ToListAsync());
+        Assert.Empty(await db.EventNotices.ToListAsync());
+        Assert.Empty(await db.PushDeliveries.ToListAsync());
+        Assert.Null(await service.GetEventAsync(organizationId, created.EventId, CancellationToken.None));
+        var audit = Assert.Single(await db.AuditEntries.Where(item => item.Action == "EventDeleted").ToListAsync());
+        Assert.Equal((organizationId, actorId, created.EventId), (audit.OrganizationId, audit.AdministratorId, audit.EntityId));
+    }
+
+    /// <summary>Meldet fehlende Bestätigung als ungültige Anfrage und eine Sitzungsbindung als Konflikt.</summary>
+    [Fact]
+    public async Task DeleteEventControllerMapsMissingConfirmationAndMeetingConflict()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var controller = CreateEventsController(db, organizationId, actorId);
+        var start = new DateTimeOffset(2027, 5, 1, 10, 0, 0, TimeSpan.Zero);
+        var created = await new EventService(db).CreateEventAsync(organizationId, actorId,
+            new EventRequest("Sommerfest", start, start.AddHours(1)), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(await controller.DeleteEvent(created.EventId, false, CancellationToken.None));
+        db.Meetings.Add(new Meeting
+        {
+            MeetingId = Guid.NewGuid(), OrganizationId = organizationId, EventId = created.EventId,
+            Agenda = "[]", Status = "Draft"
+        });
+        await db.SaveChangesAsync();
+        Assert.IsType<ConflictObjectResult>(await controller.DeleteEvent(created.EventId, true, CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await controller.DeleteEvent(Guid.NewGuid(), true, CancellationToken.None));
+    }
+
     /// <summary>Verlangt für Orte einen Namen und lehnt fremde Organisationen ab.</summary>
     [Fact]
     public async Task LocationsRequireNameAndRemainOrganizationScoped()

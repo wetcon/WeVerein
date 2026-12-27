@@ -76,6 +76,32 @@ public sealed class EventsController(IEventService events) : ControllerBase
         catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Conflict(); }
     }
 
+    /// <summary>Löscht einen Termin nach ausdrücklicher Bestätigung samt abhängiger Daten.</summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = "MeetingsWrite")]
+    public async Task<IActionResult> DeleteEvent(Guid id, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await events.DeleteEventAsync(organizationId, actorId, id, confirmed, cancellationToken)
+                ? NoContent()
+                : NotFound();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = exception.Message });
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            return Conflict();
+        }
+    }
+
     /// <summary>Aktualisiert einen Termin der Organisation.</summary>
     [HttpPatch("{id:guid}")]
     [Authorize(Policy = "MeetingsWrite")]

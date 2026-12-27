@@ -143,6 +143,9 @@ export default function EventsPage({
   const [draft, setDraft] = useState<EventDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<EventItem | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<EventItem | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [loadedAt, setLoadedAt] = useState(Date.now)
 
   /** Sagt ausschließlich den im Dialog bestätigten Termin ab. */
@@ -154,6 +157,29 @@ export default function EventsPage({
       setCancelTarget(null); setDraft(null); setNotice('Der Termin wurde abgesagt.'); setRefresh(value => value + 1)
     } catch { setError('Der Termin konnte nicht abgesagt werden. Bitte prüfen Sie den aktuellen Stand.') }
     finally { setSaving(false) }
+  }
+
+  /** Öffnet die Löschbestätigung für einen Termin. */
+  function openDelete(item: EventItem) {
+    setDeleteTarget(item); setDeleteError(''); setError(''); setNotice('')
+  }
+
+  /** Schließt die Löschbestätigung, solange nicht gelöscht wird. */
+  function closeDelete() {
+    if (deleting) return
+    setDeleteTarget(null); setDeleteError('')
+  }
+
+  /** Löscht den bestätigten Termin samt abhängiger Daten und lädt die Übersicht neu. */
+  async function removeEvent() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true); setDeleteError('')
+    try {
+      await api<void>(`/api/events/${encodeURIComponent(deleteTarget.eventId)}?confirmed=true`, { method: 'DELETE' })
+      setDeleteTarget(null); setNotice('Der Termin wurde gelöscht.'); setRefresh(value => value + 1)
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : 'Der Termin konnte nicht gelöscht werden.')
+    } finally { setDeleting(false) }
   }
   const [participationEvent, setParticipationEvent] = useState<EventItem | null>(null)
   const [participationStatus, setParticipationStatus] = useState('')
@@ -209,16 +235,17 @@ export default function EventsPage({
   }, [canRead])
 
   useEffect(() => {
-    if (!draft && !participationEvent && !invitationEvent) return
+    if (!draft && !participationEvent && !invitationEvent && !deleteTarget) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (!saving) setDraft(null)
       if (!loadingParticipations) setParticipationEvent(null)
       if (!invitationSending) setInvitationEvent(null)
+      if (!deleting) { setDeleteTarget(null); setDeleteError('') }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [draft, participationEvent, invitationEvent, saving, loadingParticipations, invitationSending])
+  }, [draft, participationEvent, invitationEvent, deleteTarget, saving, loadingParticipations, invitationSending, deleting])
 
   useEffect(() => {
     if (!participationEvent) { setParticipations(null); return }
@@ -370,6 +397,7 @@ export default function EventsPage({
                 {canWrite && !item.cancelledAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openInvitation(item)}>Einladen</button>}
                 {canWrite && !item.cancelledAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => editEvent(item)}>Bearbeiten</button>}
                 {canWrite && !item.cancelledAt && Date.parse(item.endsAt) > loadedAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setCancelTarget(item) }}>Termin absagen</button>}
+                {canWrite && <button className="dt-btn dt-btn--danger" type="button" onClick={() => openDelete(item)}>Löschen</button>}
               </td>
             </tr>)}</tbody>
           </table></div>}
@@ -386,6 +414,25 @@ export default function EventsPage({
           <button type="submit" className="dt-btn dt-btn--danger" disabled={saving}>Absage bestätigen</button></div>
       </form>
     </dialog>}
+    {deleteTarget && <div className="dt-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) closeDelete() }}>
+      <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="event-delete-title">
+        <form onSubmit={(event) => { event.preventDefault(); void removeEvent() }}>
+          <div className="dt-modal__head">
+            <div><p className="dt-kicker">Termin</p><h2 id="event-delete-title">Termin löschen<span className="dt-dot">.</span></h2></div>
+            <button className="dt-modal__close" type="button" aria-label="Dialog schließen" disabled={deleting} onClick={closeDelete}>×</button>
+          </div>
+          <div className="dt-modal__body">
+            <p>Der Termin „{deleteTarget.title}“ am {formatDateTime(deleteTarget.startsAt, timeZone)} wird endgültig gelöscht und kann nicht wiederhergestellt werden.</p>
+            <p>Teilnahmen, Einladungen und Hinweise zum Termin werden ebenfalls entfernt.</p>
+            {deleteError && <p className="dt-error" role="alert">{deleteError}</p>}
+          </div>
+          <div className="dt-modal__foot">
+            <button className="dt-btn dt-btn--secondary" type="button" disabled={deleting} autoFocus onClick={closeDelete}>Abbrechen</button>
+            <button className="dt-btn dt-btn--danger" type="submit" disabled={deleting}>{deleting ? 'Wird gelöscht' : 'Endgültig löschen'}</button>
+          </div>
+        </form>
+      </section>
+    </div>}
     {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) setDraft(null) }}>
       <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="event-dialog-title">
         <div className="dt-modal__head">

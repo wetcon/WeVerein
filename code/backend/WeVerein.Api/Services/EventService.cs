@@ -87,6 +87,45 @@ public sealed class EventService(WeVereinDbContext db, PushTransport? push = nul
         return true;
     }
 
+    /// <summary>Löscht einen bestätigten Termin samt Teilnahmen, Einladungen, Hinweisen und Push-Aufträgen.</summary>
+    public async Task<bool> DeleteEventAsync(
+        Guid organizationId, Guid actorId, Guid eventId, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed) throw new ArgumentException("Das Löschen des Termins muss ausdrücklich bestätigt werden.");
+        var item = await db.Events.SingleOrDefaultAsync(entry =>
+            entry.OrganizationId == organizationId && entry.EventId == eventId, cancellationToken);
+        if (item is null) return false;
+        if (await db.Meetings.AnyAsync(meeting =>
+                meeting.OrganizationId == organizationId && meeting.EventId == eventId, cancellationToken))
+            throw new InvalidOperationException("Der Termin ist mit einer Sitzung verknüpft und kann nicht gelöscht werden.");
+        var notices = await db.EventNotices
+            .Where(notice => notice.OrganizationId == organizationId && notice.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        var noticeIds = notices.Select(notice => notice.EventNoticeId).ToArray();
+        var deliveries = await db.PushDeliveries
+            .Where(delivery => noticeIds.Contains(delivery.EventNoticeId))
+            .ToListAsync(cancellationToken);
+        db.PushDeliveries.RemoveRange(deliveries);
+        db.EventNotices.RemoveRange(notices);
+        var invitations = await db.EventInvitations
+            .Where(invitation => invitation.OrganizationId == organizationId && invitation.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        var invitationIds = invitations.Select(invitation => invitation.EventInvitationId).ToArray();
+        var recipients = await db.EventInvitationRecipients
+            .Where(recipient => invitationIds.Contains(recipient.EventInvitationId))
+            .ToListAsync(cancellationToken);
+        db.EventInvitationRecipients.RemoveRange(recipients);
+        db.EventInvitations.RemoveRange(invitations);
+        var participations = await db.EventParticipations
+            .Where(participation => participation.OrganizationId == organizationId && participation.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        db.EventParticipations.RemoveRange(participations);
+        db.Events.Remove(item);
+        AddAudit(organizationId, actorId, eventId, "EventDeleted", "Termin gelöscht.");
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>Aktualisiert einen Termin vollständig und protokolliert geänderte Felder.</summary>
     public async Task<EventResponse?> UpdateEventAsync(
         Guid organizationId, Guid actorId, Guid eventId, EventRequest request, CancellationToken cancellationToken)

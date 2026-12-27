@@ -20,9 +20,21 @@ public sealed class Resolution
     public Guid ResolutionId { get; set; }
     public Guid OrganizationId { get; set; }
     public Guid MeetingId { get; set; }
+    public Guid? AgendaItemId { get; set; }
     public required string Text { get; set; }
     public required string Result { get; set; }
     public DateTimeOffset DecidedAt { get; set; }
+}
+
+/// <summary>Beschreibt einen geordneten Tagesordnungspunkt mit stabilem Bezug und eigenem Protokolltext.</summary>
+public sealed class MeetingAgendaItem
+{
+    public Guid AgendaItemId { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid MeetingId { get; set; }
+    public required string Title { get; set; }
+    public int SortOrder { get; set; }
+    public string? Minutes { get; set; }
 }
 
 /// <summary>Speichert eine Sitzungsanlage als Datei für die freigegebene Zielgruppe.</summary>

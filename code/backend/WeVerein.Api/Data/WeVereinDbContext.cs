@@ -49,6 +49,7 @@ public sealed class WeVereinDbContext(
     public DbSet<EventParticipation> EventParticipations => Set<EventParticipation>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<Meeting> Meetings => Set<Meeting>();
+    public DbSet<MeetingAgendaItem> MeetingAgendaItems => Set<MeetingAgendaItem>();
     public DbSet<Resolution> Resolutions => Set<Resolution>();
     public DbSet<MeetingAttachment> MeetingAttachments => Set<MeetingAttachment>();
     public DbSet<Contact> Contacts => Set<Contact>();
@@ -764,7 +765,28 @@ public sealed class WeVereinDbContext(
                 .HasForeignKey(resolution => new { resolution.OrganizationId, resolution.MeetingId })
                 .HasPrincipalKey(meeting => new { meeting.OrganizationId, meeting.MeetingId })
                 .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<MeetingAgendaItem>().WithMany()
+                .HasForeignKey(resolution => new { resolution.OrganizationId, resolution.MeetingId, resolution.AgendaItemId })
+                .HasPrincipalKey(item => new { item.OrganizationId, item.MeetingId, item.AgendaItemId })
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(resolution => new { resolution.OrganizationId, resolution.MeetingId });
+            entity.HasIndex(resolution => resolution.AgendaItemId);
+        });
+
+        builder.Entity<MeetingAgendaItem>(entity =>
+        {
+            entity.HasKey(item => item.AgendaItemId);
+            entity.HasAlternateKey(item => new { item.OrganizationId, item.MeetingId, item.AgendaItemId });
+            entity.Property(item => item.Title).HasMaxLength(500).IsRequired();
+            entity.Property(item => item.Minutes).HasColumnType("text");
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Meeting>().WithMany()
+                .HasForeignKey(item => new { item.OrganizationId, item.MeetingId })
+                .HasPrincipalKey(meeting => new { meeting.OrganizationId, meeting.MeetingId })
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(item => new { item.OrganizationId, item.MeetingId, item.SortOrder });
         });
 
         builder.Entity<MeetingAttachment>(entity =>

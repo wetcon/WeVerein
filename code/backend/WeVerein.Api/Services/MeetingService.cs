@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
@@ -86,15 +87,159 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         return (await BuildResponsesAsync(organizationId, [meeting], cancellationToken))[0];
     }
 
-    /// <summary>Ersetzt die geordnete Tagesordnung einer Sitzung.</summary>
+    /// <summary>Ersetzt die geordnete Tagesordnung unter Erhalt der Kennungen und dokumentierter Punkte.</summary>
     public async Task<MeetingResponse?> UpdateAgendaAsync(
-        Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<string> items, CancellationToken cancellationToken)
+        Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<MeetingAgendaEntryRequest> entries, CancellationToken cancellationToken)
+    {
+        if (entries.Count > 100) throw new ArgumentException("Provide up to 100 nonempty agenda items of at most 500 characters.");
+        var meeting = await dbContext.Meetings.Include(item => item.Event).ThenInclude(item => item.Location)
+            .SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.MeetingId == meetingId, cancellationToken);
+        if (meeting is null) return null;
+        var existing = await dbContext.MeetingAgendaItems
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId)
+            .OrderBy(item => item.SortOrder).ToListAsync(cancellationToken);
+        var byId = existing.ToDictionary(item => item.AgendaItemId);
+        var requestedIds = new HashSet<Guid>();
+        var titles = new List<string>();
+        var planned = new List<(MeetingAgendaItem Item, string Title)>();
+        foreach (var entry in entries)
+        {
+            if (entry is null) throw new ArgumentException("Agenda entries cannot be empty.");
+            var title = entry.Title?.Trim() ?? "";
+            if (title.Length == 0 || title.Length > 500)
+                throw new ArgumentException("Provide up to 100 nonempty agenda items of at most 500 characters.");
+            titles.Add(title);
+            if (entry.AgendaItemId is { } id)
+            {
+                if (!byId.TryGetValue(id, out var item) || !requestedIds.Add(id))
+                    throw new ArgumentException("Ein Tagesordnungspunkt gehört nicht zu dieser Sitzung oder wurde mehrfach angegeben.");
+                planned.Add((item, title));
+            }
+            else
+            {
+                planned.Add((new MeetingAgendaItem
+                {
+                    AgendaItemId = Guid.NewGuid(), OrganizationId = organizationId, MeetingId = meetingId, Title = title
+                }, title));
+            }
+        }
+        var removed = existing.Where(item => !requestedIds.Contains(item.AgendaItemId)).ToArray();
+        foreach (var item in removed)
+        {
+            var documented = !string.IsNullOrWhiteSpace(item.Minutes) ||
+                await dbContext.Resolutions.AnyAsync(resolution => resolution.OrganizationId == organizationId &&
+                    resolution.MeetingId == meetingId && resolution.AgendaItemId == item.AgendaItemId, cancellationToken);
+            if (documented)
+                throw new ArgumentException($"Der Tagesordnungspunkt „{item.Title}“ ist bereits dokumentiert und kann nicht entfernt werden.");
+        }
+        dbContext.MeetingAgendaItems.RemoveRange(removed);
+        for (var index = 0; index < planned.Count; index++)
+        {
+            var (item, title) = planned[index];
+            item.Title = title;
+            item.SortOrder = index;
+            if (dbContext.Entry(item).State == EntityState.Detached) dbContext.MeetingAgendaItems.Add(item);
+        }
+        meeting.Agenda = JsonSerializer.Serialize(titles);
+        AddAudit(organizationId, actorId, meetingId, "MeetingAgendaUpdated", "Tagesordnung geändert.");
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return (await BuildResponsesAsync(organizationId, [meeting], cancellationToken))[0];
+    }
+
+    /// <summary>Speichert allgemeines Protokoll, TOP-Texte und Beschlussänderungen gemeinsam und prüft alle Bezüge vorab.</summary>
+    public async Task<MeetingResponse?> UpdateMinutesAsync(
+        Guid organizationId, Guid actorId, Guid meetingId, UpdateMeetingMinutesRequest request, CancellationToken cancellationToken)
     {
         var meeting = await dbContext.Meetings.Include(item => item.Event).ThenInclude(item => item.Location)
             .SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.MeetingId == meetingId, cancellationToken);
         if (meeting is null) return null;
-        meeting.Agenda = JsonSerializer.Serialize(items);
-        AddAudit(organizationId, actorId, meetingId, "MeetingAgendaUpdated", "Tagesordnung geändert.");
+        if (request.Items is null || request.Resolutions is null)
+            throw new ArgumentException("Items und Resolutions müssen vollständig übergeben werden.");
+        if (request.Minutes is { Length: > 20000 })
+            throw new ArgumentException("Minutes cannot exceed 20000 characters.");
+        var items = await dbContext.MeetingAgendaItems
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId).ToListAsync(cancellationToken);
+        var itemIds = items.Select(item => item.AgendaItemId).ToHashSet();
+        var itemMinutes = new Dictionary<Guid, string?>();
+        foreach (var entry in request.Items)
+        {
+            if (entry is null || !itemIds.Contains(entry.AgendaItemId) || itemMinutes.ContainsKey(entry.AgendaItemId))
+                throw new ArgumentException("Ein Tagesordnungspunkt gehört nicht zu dieser Sitzung oder wurde mehrfach angegeben.");
+            if (entry.Minutes is { Length: > 20000 })
+                throw new ArgumentException("Der Protokolltext eines Tagesordnungspunkts darf höchstens 20000 Zeichen lang sein.");
+            itemMinutes[entry.AgendaItemId] = Normalize(entry.Minutes);
+        }
+        var existingResolutions = await dbContext.Resolutions
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId).ToListAsync(cancellationToken);
+        var resolutionById = existingResolutions.ToDictionary(item => item.ResolutionId);
+        var seenResolutions = new HashSet<Guid>();
+        var removals = new List<Resolution>();
+        var updates = new List<(Resolution Resolution, string Text, string Result, Guid? AgendaItemId)>();
+        var additions = new List<(Resolution Resolution, string Text, string Result)>();
+        foreach (var entry in request.Resolutions)
+        {
+            if (entry is null) throw new ArgumentException("Beschlüsse dürfen nicht leer sein.");
+            if (entry.AgendaItemId is { } agendaItemId && !itemIds.Contains(agendaItemId))
+                throw new ArgumentException("Der angegebene Tagesordnungspunkt gehört nicht zu dieser Sitzung.");
+            if (entry.ResolutionId is { } resolutionId)
+            {
+                if (!resolutionById.TryGetValue(resolutionId, out var resolution) || !seenResolutions.Add(resolutionId))
+                    throw new ArgumentException("Ein Beschluss gehört nicht zu dieser Sitzung oder wurde mehrfach angegeben.");
+                if (entry.Remove)
+                {
+                    removals.Add(resolution);
+                    continue;
+                }
+                var (text, result) = ValidateResolution(new ResolutionRequest { Text = entry.Text, Result = entry.Result });
+                updates.Add((resolution, text, result, entry.AgendaItemId));
+            }
+            else
+            {
+                if (entry.Remove) throw new ArgumentException("Ein neuer Beschluss kann nicht entfernt werden.");
+                var (text, result) = ValidateResolution(new ResolutionRequest { Text = entry.Text, Result = entry.Result });
+                additions.Add((new Resolution
+                {
+                    ResolutionId = Guid.NewGuid(), OrganizationId = organizationId, MeetingId = meetingId,
+                    AgendaItemId = entry.AgendaItemId, Text = text, Result = result, DecidedAt = DateTimeOffset.UtcNow
+                }, text, result));
+            }
+        }
+        var itemMinutesChanged = false;
+        foreach (var item in items)
+        {
+            if (!itemMinutes.TryGetValue(item.AgendaItemId, out var minutes)) continue;
+            if (string.Equals(item.Minutes, minutes, StringComparison.Ordinal)) continue;
+            item.Minutes = minutes;
+            itemMinutesChanged = true;
+        }
+        if (request.Minutes is not null)
+        {
+            var minutes = Normalize(request.Minutes);
+            if (!string.Equals(meeting.Minutes, minutes, StringComparison.Ordinal))
+            {
+                meeting.Minutes = minutes;
+                AddAudit(organizationId, actorId, meetingId, "MeetingMinutesUpdated", "Protokoll geändert.");
+            }
+        }
+        if (itemMinutesChanged)
+            AddAudit(organizationId, actorId, meetingId, "MeetingMinutesUpdated", "Protokoll der Tagesordnungspunkte geändert.");
+        foreach (var resolution in removals)
+        {
+            dbContext.Resolutions.Remove(resolution);
+            AddAudit(organizationId, actorId, resolution.ResolutionId, "ResolutionDeleted", "Beschluss entfernt.", "Resolution");
+        }
+        foreach (var (resolution, text, result, agendaItemId) in updates)
+        {
+            resolution.Text = text;
+            resolution.Result = result;
+            if (agendaItemId is not null) resolution.AgendaItemId = agendaItemId;
+            AddAudit(organizationId, actorId, resolution.ResolutionId, "ResolutionUpdated", "Beschluss geändert.", "Resolution");
+        }
+        foreach (var (resolution, _, _) in additions)
+        {
+            dbContext.Resolutions.Add(resolution);
+            AddAudit(organizationId, actorId, resolution.ResolutionId, "ResolutionRecorded", "Beschluss dokumentiert.", "Resolution");
+        }
         await dbContext.SaveChangesAsync(cancellationToken);
         return (await BuildResponsesAsync(organizationId, [meeting], cancellationToken))[0];
     }
@@ -225,7 +370,7 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         return await dbContext.Resolutions.AsNoTracking()
             .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId)
             .OrderBy(item => item.DecidedAt).ThenBy(item => item.ResolutionId)
-            .Select(item => new ResolutionResponse(item.ResolutionId, item.MeetingId, item.Text, item.Result, item.DecidedAt))
+            .Select(item => new ResolutionResponse(item.ResolutionId, item.MeetingId, item.Text, item.Result, item.DecidedAt, item.AgendaItemId))
             .ToListAsync(cancellationToken);
     }
 
@@ -235,16 +380,20 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
     {
         if (!await dbContext.Meetings.AnyAsync(item => item.OrganizationId == organizationId && item.MeetingId == meetingId, cancellationToken))
             return null;
+        if (request.AgendaItemId is { } agendaItemId && !await dbContext.MeetingAgendaItems.AnyAsync(item =>
+                item.OrganizationId == organizationId && item.MeetingId == meetingId && item.AgendaItemId == agendaItemId, cancellationToken))
+            throw new ArgumentException("Der angegebene Tagesordnungspunkt gehört nicht zu dieser Sitzung.");
         var (text, result) = ValidateResolution(request);
         var resolution = new Resolution
         {
             ResolutionId = Guid.NewGuid(), OrganizationId = organizationId, MeetingId = meetingId,
+            AgendaItemId = request.AgendaItemId,
             Text = text, Result = result, DecidedAt = request.DecidedAt?.ToUniversalTime() ?? DateTimeOffset.UtcNow
         };
         dbContext.Resolutions.Add(resolution);
         AddAudit(organizationId, actorId, resolution.ResolutionId, "ResolutionRecorded", "Beschluss dokumentiert.", "Resolution");
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new ResolutionResponse(resolution.ResolutionId, meetingId, resolution.Text, resolution.Result, resolution.DecidedAt);
+        return new ResolutionResponse(resolution.ResolutionId, meetingId, resolution.Text, resolution.Result, resolution.DecidedAt, resolution.AgendaItemId);
     }
 
     /// <summary>Ändert einen Beschluss einer Sitzung.</summary>
@@ -264,9 +413,16 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
             resolution.Result = result;
         }
         if (request.DecidedAt is { } decidedAt) resolution.DecidedAt = decidedAt.ToUniversalTime();
+        if (request.AgendaItemId is { } agendaItemId)
+        {
+            if (!await dbContext.MeetingAgendaItems.AnyAsync(item => item.OrganizationId == organizationId &&
+                    item.MeetingId == meetingId && item.AgendaItemId == agendaItemId, cancellationToken))
+                throw new ArgumentException("Der angegebene Tagesordnungspunkt gehört nicht zu dieser Sitzung.");
+            resolution.AgendaItemId = agendaItemId;
+        }
         AddAudit(organizationId, actorId, resolutionId, "ResolutionUpdated", "Beschluss geändert.", "Resolution");
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new ResolutionResponse(resolution.ResolutionId, meetingId, resolution.Text, resolution.Result, resolution.DecidedAt);
+        return new ResolutionResponse(resolution.ResolutionId, meetingId, resolution.Text, resolution.Result, resolution.DecidedAt, resolution.AgendaItemId);
     }
 
     /// <summary>Entfernt einen Beschluss einer Sitzung.</summary>
@@ -308,6 +464,49 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         var attachment = await dbContext.MeetingAttachments.AsNoTracking().SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.MeetingId == meetingId && item.MeetingAttachmentId == attachmentId, cancellationToken);
         return attachment is null ? null : ToContent(attachment);
+    }
+
+    /// <summary>Erzeugt das gespeicherte Sitzungsprotokoll als PDF-Download für berechtigte Konten.</summary>
+    public async Task<MeetingPdfContent?> GetMeetingPdfAsync(
+        Guid organizationId, Guid meetingId, CancellationToken cancellationToken)
+    {
+        var meeting = await GetMeetingAsync(organizationId, meetingId, cancellationToken);
+        if (meeting is null) return null;
+        var organization = await dbContext.Organizations.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId)
+            .Select(item => new { item.Name, item.TimeZone }).SingleOrDefaultAsync(cancellationToken);
+        var data = MeetingPdfRenderer.Render(meeting, organization?.Name ?? "", organization?.TimeZone ?? "UTC");
+        return new MeetingPdfContent(BuildPdfFileName(meeting.Title), data);
+    }
+
+    /// <summary>Erstellt aus dem Sitzungstitel einen lesbaren, sicheren PDF-Dateinamen.</summary>
+    private static string BuildPdfFileName(string title)
+    {
+        var builder = new StringBuilder();
+        var pendingSeparator = false;
+        foreach (var character in title.Trim())
+        {
+            var replacement = character switch
+            {
+                'Ä' or 'ä' => "ae", 'Ö' or 'ö' => "oe", 'Ü' or 'ü' => "ue", 'ß' => "ss",
+                _ => character is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9')
+                    ? character.ToString().ToLowerInvariant() : ""
+            };
+            if (replacement.Length == 0)
+            {
+                pendingSeparator = builder.Length > 0;
+                continue;
+            }
+            if (pendingSeparator && builder.Length < 80)
+            {
+                builder.Append('-');
+                pendingSeparator = false;
+            }
+            if (builder.Length + replacement.Length > 80) break;
+            builder.Append(replacement);
+        }
+        var slug = builder.ToString().Trim('-');
+        return $"protokoll-{(slug.Length == 0 ? "sitzung" : slug)}.pdf";
     }
 
     /// <summary>Entfernt eine Sitzungsanlage.</summary>
@@ -365,6 +564,9 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         var resolutions = await dbContext.Resolutions.AsNoTracking()
             .Where(item => item.OrganizationId == organizationId && meetingIds.Contains(item.MeetingId))
             .OrderBy(item => item.DecidedAt).ThenBy(item => item.ResolutionId).ToListAsync(cancellationToken);
+        var agendaItems = await dbContext.MeetingAgendaItems.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId && meetingIds.Contains(item.MeetingId))
+            .OrderBy(item => item.SortOrder).ThenBy(item => item.AgendaItemId).ToListAsync(cancellationToken);
         var attachments = await dbContext.MeetingAttachments.AsNoTracking()
             .Where(item => item.OrganizationId == organizationId && meetingIds.Contains(item.MeetingId))
             .Select(item => new MeetingAttachmentResponse(item.MeetingAttachmentId, item.MeetingId, item.FileName,
@@ -372,10 +574,12 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
             .ToListAsync(cancellationToken);
         return meetings.Select(meeting => ToResponse(meeting,
             resolutions.Where(item => item.MeetingId == meeting.MeetingId)
-                .Select(item => new ResolutionResponse(item.ResolutionId, item.MeetingId, item.Text, item.Result, item.DecidedAt)).ToArray(),
+                .Select(item => new ResolutionResponse(item.ResolutionId, item.MeetingId, item.Text, item.Result, item.DecidedAt, item.AgendaItemId)).ToArray(),
             attachments.Where(item => item.MeetingId == meeting.MeetingId).OrderBy(item => item.UploadedAt).ToArray(),
             includeVideoMeetingUrl is null || includeVideoMeetingUrl(meeting) ? meeting.VideoMeetingUrl : null,
-            includeVideoMeetingUrl is null || includeVideoMeetingUrl(meeting))).ToArray();
+            includeVideoMeetingUrl is null || includeVideoMeetingUrl(meeting),
+            agendaItems.Where(item => item.MeetingId == meeting.MeetingId)
+                .Select(item => new MeetingAgendaItemResponse(item.AgendaItemId, item.Title, item.SortOrder, item.Minutes)).ToArray())).ToArray();
     }
 
     /// <summary>Löst einen Ortsnamen gegen die zentralen Orte der Organisation auf oder speichert ihn als abweichende Eingabe.</summary>
@@ -416,13 +620,16 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
     /// <summary>Wandelt eine Sitzung in die API-Antwort um.</summary>
     private static MeetingResponse ToResponse(
         Meeting meeting, IReadOnlyList<ResolutionResponse> resolutions, IReadOnlyList<MeetingAttachmentResponse> attachments,
-        string? videoMeetingUrl = null, bool includeVideoMeetingUrl = true) =>
+        string? videoMeetingUrl = null, bool includeVideoMeetingUrl = true,
+        IReadOnlyList<MeetingAgendaItemResponse>? agendaItems = null) =>
         new(meeting.MeetingId, meeting.EventId, meeting.Event.Title, meeting.Event.Description,
             meeting.Event.StartsAt, meeting.Event.EndsAt, meeting.Event.LocationId,
             meeting.Event.Location?.Name ?? meeting.Event.LocationText,
             meeting.Event.Visibility, ReadGroupIds(meeting.Event.TargetGroupIds),
-            DeserializeAgenda(meeting.Agenda), meeting.Minutes, meeting.Status, meeting.PublishedAt,
-            resolutions, attachments, includeVideoMeetingUrl ? (videoMeetingUrl ?? meeting.VideoMeetingUrl) : null);
+            agendaItems is { Count: > 0 } ? agendaItems.Select(item => item.Title).ToArray() : DeserializeAgenda(meeting.Agenda),
+            meeting.Minutes, meeting.Status, meeting.PublishedAt,
+            resolutions, attachments, includeVideoMeetingUrl ? (videoMeetingUrl ?? meeting.VideoMeetingUrl) : null,
+            agendaItems ?? []);
 
     /// <summary>Prüft und normalisiert einen optionalen Videomeeting-Link.</summary>
     private static string? ValidateVideoMeetingUrl(string? value)

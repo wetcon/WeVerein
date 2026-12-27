@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227132654_AddMemberHonorComment";
+    public override string LastMigrationId => "20261227153500_NormalizeMeetingAgendaItemGuids";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3023,6 +3023,36 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Meetings");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MeetingAgendaItem", b =>
+            {
+                b.Property<Guid>("AgendaItemId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MeetingId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Minutes")
+                    .HasColumnType("text");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("AgendaItemId");
+
+                b.HasIndex("OrganizationId", "MeetingId", "SortOrder");
+
+                b.ToTable("MeetingAgendaItems");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MeetingAttachment", b =>
             {
                 b.Property<Guid>("MeetingAttachmentId")
@@ -4311,6 +4341,9 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("AgendaItemId")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("DecidedAt")
                     .HasColumnType("INTEGER");
 
@@ -4331,7 +4364,11 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("ResolutionId");
 
+                b.HasIndex("AgendaItemId");
+
                 b.HasIndex("OrganizationId", "MeetingId");
+
+                b.HasIndex("OrganizationId", "MeetingId", "AgendaItemId");
 
                 b.ToTable("Resolutions");
             });
@@ -5377,6 +5414,22 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Event");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MeetingAgendaItem", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Meeting", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MeetingId")
+                    .HasPrincipalKey("OrganizationId", "MeetingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MeetingAttachment", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
@@ -5745,6 +5798,12 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasPrincipalKey("OrganizationId", "MeetingId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.MeetingAgendaItem", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId", "MeetingId", "AgendaItemId")
+                    .HasPrincipalKey("OrganizationId", "MeetingId", "AgendaItemId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.TaskComment", b =>

@@ -116,15 +116,94 @@ public sealed class MeetingsController(IMeetingService meetingService) : Control
         Guid meetingId, UpdateMeetingAgendaRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetScope(out var organizationId, out var actorId)) return Forbid();
-        if (request.Items is null || request.Items.Count > 100 ||
-            request.Items.Any(item => string.IsNullOrWhiteSpace(item) || item.Trim().Length > 500))
+        IReadOnlyList<MeetingAgendaEntryRequest> entries;
+        if (request.Entries is not null)
+        {
+            entries = request.Entries.Where(entry => entry is not null)
+                .Select(entry => new MeetingAgendaEntryRequest { AgendaItemId = entry!.AgendaItemId, Title = entry.Title }).ToArray();
+            if (request.Entries.Any(entry => entry is null) || entries.Count > 100 ||
+                entries.Any(entry => string.IsNullOrWhiteSpace(entry.Title) || entry.Title.Trim().Length > 500))
+            {
+                ModelState.AddModelError(nameof(request.Entries), "Provide up to 100 nonempty agenda items of at most 500 characters.");
+                return ValidationProblem(ModelState);
+            }
+        }
+        else if (request.Items is not null && request.Items.Count <= 100 &&
+                 request.Items.All(item => !string.IsNullOrWhiteSpace(item) && item.Trim().Length <= 500))
+        {
+            entries = request.Items.Select(item => new MeetingAgendaEntryRequest { Title = item!.Trim() }).ToArray();
+        }
+        else
         {
             ModelState.AddModelError(nameof(request.Items), "Provide up to 100 nonempty agenda items of at most 500 characters.");
             return ValidationProblem(ModelState);
         }
-        var items = request.Items.Select(item => item!.Trim()).ToArray();
-        var meeting = await meetingService.UpdateAgendaAsync(organizationId, actorId, meetingId, items, cancellationToken);
-        return meeting is null ? NotFound() : Ok(meeting);
+        try
+        {
+            var meeting = await meetingService.UpdateAgendaAsync(organizationId, actorId, meetingId, entries, cancellationToken);
+            return meeting is null ? NotFound() : Ok(meeting);
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(request), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    /// <summary>Speichert zusammenfassend das Protokoll einschließlich TOP-Texten und Beschlüssen.</summary>
+    [HttpPut("{meetingId:guid}/minutes")]
+    [Authorize(Policy = "MeetingsWrite")]
+    [ProducesResponseType<MeetingResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MeetingResponse>> UpdateMinutes(
+        Guid meetingId, UpdateMeetingMinutesRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out var actorId)) return Forbid();
+        if (request.Minutes?.Length > 20000)
+            ModelState.AddModelError(nameof(request.Minutes), "Minutes cannot exceed 20000 characters.");
+        if (request.Items is null)
+            ModelState.AddModelError(nameof(request.Items), "Items are required.");
+        else
+        {
+            for (var index = 0; index < request.Items.Count; index++)
+            {
+                var item = request.Items[index];
+                if (item is null) ModelState.AddModelError($"items[{index}]", "Ein Tagesordnungspunkt ist erforderlich.");
+                else if (item.Minutes?.Length > 20000)
+                    ModelState.AddModelError($"items[{index}].minutes", "Der Protokolltext eines Tagesordnungspunkts darf höchstens 20000 Zeichen lang sein.");
+            }
+        }
+        if (request.Resolutions is null)
+            ModelState.AddModelError(nameof(request.Resolutions), "Resolutions are required.");
+        else
+        {
+            for (var index = 0; index < request.Resolutions.Count; index++)
+            {
+                var resolution = request.Resolutions[index];
+                if (resolution is null)
+                {
+                    ModelState.AddModelError($"resolutions[{index}]", "Ein Beschluss ist erforderlich.");
+                    continue;
+                }
+                if (resolution.Remove) continue;
+                if (string.IsNullOrWhiteSpace(resolution.Text) || resolution.Text.Trim().Length > 5000)
+                    ModelState.AddModelError($"resolutions[{index}].text", "Bitte geben Sie einen Beschlusstext mit höchstens 5000 Zeichen ein.");
+                if (string.IsNullOrWhiteSpace(resolution.Result) || resolution.Result.Trim().Length > 200)
+                    ModelState.AddModelError($"resolutions[{index}].result", "Bitte geben Sie ein Ergebnis mit höchstens 200 Zeichen ein.");
+            }
+        }
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        try
+        {
+            var meeting = await meetingService.UpdateMinutesAsync(organizationId, actorId, meetingId, request, cancellationToken);
+            return meeting is null ? NotFound() : Ok(meeting);
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(request), exception.Message);
+            return ValidationProblem(ModelState);
+        }
     }
 
     /// <summary>Updates the meeting minutes through the legacy resolutions endpoint.</summary>
@@ -253,6 +332,20 @@ public sealed class MeetingsController(IMeetingService meetingService) : Control
         Response.Headers.CacheControl = "no-store";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         return File(content.Data, content.ContentType, content.FileName);
+    }
+
+    /// <summary>Lädt das gespeicherte Sitzungsprotokoll als PDF-Dokument herunter.</summary>
+    [HttpGet("{meetingId:guid}/pdf")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPdf(Guid meetingId, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out _)) return Forbid();
+        var content = await meetingService.GetMeetingPdfAsync(organizationId, meetingId, cancellationToken);
+        if (content is null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(content.Data, "application/pdf", content.FileName);
     }
 
     /// <summary>Deletes a meeting attachment.</summary>

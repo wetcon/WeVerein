@@ -369,6 +369,60 @@ public sealed class MeetingsTests
         Assert.Equal(2, items.Select(item => item.AgendaItemId).Distinct().Count());
     }
 
+    /// <summary>Prüft, dass nach der Migration übernommene Tagesordnungspunkte mit gültigen Kennungen entfernbar sind.</summary>
+    [Fact]
+    public async Task MigratedLegacyAgendaItemsCanBeRemoved()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options;
+        await using var db = new WeVereinDbContext(options);
+        await db.Database.GetService<IMigrator>().MigrateAsync("20261227132654_AddMemberHonorComment");
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
+        var meetingId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Users.Add(new Administrator { Id = actorId, OrganizationId = organizationId, UserName = "admin", NormalizedUserName = "ADMIN" });
+        db.Events.Add(new Event
+        {
+            EventId = eventId, OrganizationId = organizationId, Title = "Vorstandssitzung",
+            StartsAt = new DateTimeOffset(2027, 1, 11, 18, 30, 0, TimeSpan.Zero),
+            EndsAt = new DateTimeOffset(2027, 1, 11, 20, 39, 0, TimeSpan.Zero)
+        });
+        db.Meetings.Add(new Meeting
+        {
+            MeetingId = meetingId, OrganizationId = organizationId, EventId = eventId,
+            Agenda = "[\"1\",\"DFBNet\",\"Mitglieder APP\"]", Status = "Draft"
+        });
+        await db.SaveChangesAsync();
+
+        await db.Database.GetService<IMigrator>().MigrateAsync();
+        db.ChangeTracker.Clear();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT AgendaItemId FROM MeetingAgendaItems";
+            await using var reader = await command.ExecuteReaderAsync();
+            var storedIds = new List<string>();
+            while (await reader.ReadAsync()) storedIds.Add(reader.GetString(0));
+            Assert.Equal(3, storedIds.Count);
+            Assert.All(storedIds, id => Assert.Equal(id.ToUpperInvariant(), id));
+        }
+        var migrated = await db.MeetingAgendaItems.Where(item => item.MeetingId == meetingId)
+            .OrderBy(item => item.SortOrder).ToListAsync();
+
+        var service = new MeetingService(db);
+        var entries = migrated.Skip(1)
+            .Select(item => new MeetingAgendaEntryRequest { AgendaItemId = item.AgendaItemId, Title = item.Title }).ToList();
+        var updated = await service.UpdateAgendaAsync(organizationId, actorId, meetingId, entries, CancellationToken.None);
+
+        Assert.NotNull(updated);
+        Assert.Equal(new[] { "DFBNet", "Mitglieder APP" }, updated!.AgendaItems!.Select(item => item.Title));
+        Assert.Equal(new[] { 0, 1 }, updated.AgendaItems!.Select(item => item.SortOrder));
+        Assert.Equal(new[] { migrated[1].AgendaItemId, migrated[2].AgendaItemId },
+            updated.AgendaItems!.Select(item => item.AgendaItemId));
+    }
+
     /// <summary>Erzeugt ein PDF mit Kopf, Tagesordnung, Protokoll, Beschlüssen und Seitenzahlen aus dem gespeicherten Stand.</summary>
     [Fact]
     public async Task MeetingPdfContainsSavedProtocolAndResolutionsAcrossPages()

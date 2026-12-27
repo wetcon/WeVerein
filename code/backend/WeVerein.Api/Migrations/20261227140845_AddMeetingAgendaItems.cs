@@ -71,7 +71,7 @@ public partial class _20261227140845_AddMeetingAgendaItems : Migration
 
         migrationBuilder.Sql("""
             INSERT INTO "MeetingAgendaItems" ("AgendaItemId", "OrganizationId", "MeetingId", "Title", "SortOrder", "Minutes")
-            SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), m."OrganizationId", m."MeetingId", trim(j.value), CAST(j.key AS INTEGER), NULL
+            SELECT upper(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), m."OrganizationId", m."MeetingId", trim(j.value), CAST(j.key AS INTEGER), NULL
             FROM "Meetings" m, json_each(m."Agenda") j
             WHERE json_valid(m."Agenda") AND json_type(m."Agenda") = 'array'
               AND j.type = 'text' AND trim(j.value) <> '';

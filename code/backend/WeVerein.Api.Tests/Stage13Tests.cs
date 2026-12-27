@@ -227,6 +227,47 @@ public sealed class Stage13Tests
         Assert.Null(joinable.LatestMessage);
     }
 
+    /// <summary>Prüft bestätigtes Löschen von Gruppenchats samt Mitgliedschaften, Nachrichten, Protokollierung und Schutz für Direktchats.</summary>
+    [Fact]
+    public async Task ChatRoomsCanBeDeletedAfterConfirmationWithMembershipsAndMessages()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var adminId = Guid.NewGuid();
+        var memberA = Guid.NewGuid(); var accountA = Guid.NewGuid();
+        var memberB = Guid.NewGuid(); var accountB = Guid.NewGuid();
+        SeedOrganization(db, organizationId);
+        db.Users.Add(new Administrator { Id = adminId, OrganizationId = organizationId, UserName = "admin", Email = "admin@example.invalid", Status = "Active" });
+        SeedMember(db, organizationId, memberA, "Ada", "Lovelace");
+        SeedMember(db, organizationId, memberB, "Grace", "Hopper");
+        db.MemberAccounts.AddRange(
+            new MemberAccount { MemberAccountId = accountA, OrganizationId = organizationId, MemberId = memberA, Email = "a@x.invalid", NormalizedEmail = "A@X.INVALID", VerifiedAt = DateTimeOffset.UtcNow },
+            new MemberAccount { MemberAccountId = accountB, OrganizationId = organizationId, MemberId = memberB, Email = "b@x.invalid", NormalizedEmail = "B@X.INVALID", VerifiedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        var service = new ChatService(db);
+        var room = await service.CreateGroupRoomAsync(organizationId, adminId, new ChatRoomRequest
+        {
+            Name = "Vorstand intern", IsPublic = false, PostingPolicy = "AllMembers"
+        }, CancellationToken.None);
+        await service.AddMembershipAsync(organizationId, adminId, room.ChatRoomId, new ChatMembershipRequest { MemberId = memberA, Role = "Member" }, CancellationToken.None);
+        await service.AddMembershipAsync(organizationId, adminId, room.ChatRoomId, new ChatMembershipRequest { MemberId = memberB, Role = "RoomAdmin" }, CancellationToken.None);
+        await service.SendMessageAsync(accountA, room.ChatRoomId, new ChatMessageRequest { Body = "Hallo" }, CancellationToken.None);
+        var direct = await service.CreateOrGetDirectRoomAsync(accountA, memberB, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteGroupRoomAsync(organizationId, adminId, room.ChatRoomId, false, CancellationToken.None));
+        Assert.True(await db.ChatRooms.AnyAsync(item => item.ChatRoomId == room.ChatRoomId));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteGroupRoomAsync(organizationId, adminId, direct.ChatRoomId, true, CancellationToken.None));
+        Assert.False(await service.DeleteGroupRoomAsync(organizationId, adminId, Guid.NewGuid(), true, CancellationToken.None));
+        Assert.True(await service.DeleteGroupRoomAsync(organizationId, adminId, room.ChatRoomId, true, CancellationToken.None));
+
+        Assert.False(await db.ChatRooms.AnyAsync(item => item.ChatRoomId == room.ChatRoomId));
+        Assert.Empty(await db.ChatMemberships.Where(item => item.ChatRoomId == room.ChatRoomId).ToListAsync());
+        Assert.Empty(await db.ChatMessages.Where(item => item.ChatRoomId == room.ChatRoomId).ToListAsync());
+        var audit = Assert.Single(await db.AuditEntries.Where(item => item.Action == "ChatRoomDeleted").ToListAsync());
+        Assert.Equal((organizationId, adminId, room.ChatRoomId), (audit.OrganizationId, audit.AdministratorId, audit.EntityId));
+        Assert.Contains(await service.GetRoomsAsync(organizationId, adminId, CancellationToken.None), item => item.ChatRoomId == direct.ChatRoomId);
+        Assert.DoesNotContain(await service.GetMemberRoomsAsync(accountA, CancellationToken.None), item => item.ChatRoomId == room.ChatRoomId);
+    }
+
     /// <summary>Prüft Forumssichtbarkeit nach Gruppe, unveränderliche Beiträge und Schließen durch den Ersteller.</summary>
     [Fact]
     public async Task ForumEnforcesVisibilityImmutablePostsAndAuthorStatusChange()

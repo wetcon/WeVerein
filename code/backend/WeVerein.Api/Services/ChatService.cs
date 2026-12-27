@@ -13,6 +13,7 @@ public interface IChatService
     Task<ChatRoomResponse> CreateGroupRoomAsync(Guid organizationId, Guid actorId, ChatRoomRequest request, CancellationToken cancellationToken);
     Task<ChatOptionsResponse> GetMemberOptionsAsync(Guid memberAccountId, CancellationToken cancellationToken);
     Task<ChatRoomResponse?> UpdateGroupRoomAsync(Guid organizationId, Guid actorId, Guid roomId, ChatRoomRequest request, CancellationToken cancellationToken);
+    Task<bool> DeleteGroupRoomAsync(Guid organizationId, Guid actorId, Guid roomId, bool confirmed, CancellationToken cancellationToken);
     Task<ChatRoomResponse?> AddMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, ChatMembershipRequest request, CancellationToken cancellationToken);
     Task<bool> RemoveMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, Guid memberId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ChatMessageResponse>?> GetRoomMessagesAsync(Guid organizationId, Guid roomId, CancellationToken cancellationToken);
@@ -91,6 +92,25 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         AddAudit(organizationId, actorId, room.ChatRoomId, "ChatRoomUpdated", "Gruppenchat geändert.");
         await db.SaveChangesAsync(cancellationToken);
         return (await BuildAdminRoomsAsync(organizationId, [room], cancellationToken))[0];
+    }
+
+    /// <summary>Löscht einen Gruppenchat samt Mitgliedschaften und Nachrichten nach Bestätigung und protokolliert den Vorgang.</summary>
+    public async Task<bool> DeleteGroupRoomAsync(Guid organizationId, Guid actorId, Guid roomId, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed) throw new ArgumentException("Das Löschen des Chatraums muss ausdrücklich bestätigt werden.");
+        var room = await db.ChatRooms.SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId, cancellationToken);
+        if (room is null) return false;
+        if (room.RoomType != "Group") throw new ArgumentException("Direktchats können nicht über die Verwaltung gelöscht werden.");
+        var memberships = await db.ChatMemberships.Where(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId)
+            .ToListAsync(cancellationToken);
+        var messages = await db.ChatMessages.Where(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId)
+            .ToListAsync(cancellationToken);
+        db.ChatMemberships.RemoveRange(memberships);
+        db.ChatMessages.RemoveRange(messages);
+        db.ChatRooms.Remove(room);
+        AddAudit(organizationId, actorId, roomId, "ChatRoomDeleted", "Gruppenchat gelöscht.");
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>Fügt ein Mitglied einem Gruppenchat hinzu oder ändert dessen Rolle.</summary>

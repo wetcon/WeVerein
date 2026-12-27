@@ -73,6 +73,9 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<ChatRoom | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   async function loadRooms() {
     try {
@@ -93,6 +96,15 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
 
   useEffect(() => { void loadRooms() }, [])
 
+  useEffect(() => {
+    if (!deleteTarget) return
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !deleting) { setDeleteTarget(null); setDeleteError('') }
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [deleteTarget, deleting])
+
   async function openRoom(room: ChatRoom) {
     setSelected(room); setError(''); setNotice('')
     await loadMessages(room.chatRoomId)
@@ -100,6 +112,31 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
 
   function startEdit(room: ChatRoom) {
     setDraft({ chatRoomId: room.chatRoomId, name: room.name, groupId: room.groupId ?? '', isPublic: room.isPublic, postingPolicy: room.postingPolicy })
+  }
+
+  /** Öffnet die Löschbestätigung für einen Gruppenchat. */
+  function openDelete(room: ChatRoom) {
+    setDeleteTarget(room); setDeleteError(''); setError(''); setNotice('')
+  }
+
+  /** Schließt die Löschbestätigung, solange nicht gelöscht wird. */
+  function closeDelete() {
+    if (deleting) return
+    setDeleteTarget(null); setDeleteError('')
+  }
+
+  /** Löscht den bestätigten Gruppenchat samt Mitgliedschaften und Nachrichten und lädt die Übersicht neu. */
+  async function removeRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!deleteTarget) return
+    setDeleting(true); setDeleteError('')
+    try {
+      await api<void>(`/api/chat-rooms/${encodeURIComponent(deleteTarget.chatRoomId)}?confirmed=true`, { method: 'DELETE' })
+      if (selected?.chatRoomId === deleteTarget.chatRoomId) { setSelected(null); setMessages([]) }
+      setDeleteTarget(null); setNotice('Der Chatraum wurde gelöscht.')
+      await loadRooms()
+    } catch (cause) { setDeleteError(cause instanceof Error ? cause.message : 'Der Chatraum konnte nicht gelöscht werden.') }
+    finally { setDeleting(false) }
   }
 
   async function saveRoom(event: FormEvent<HTMLFormElement>) {
@@ -184,7 +221,10 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
                 {room.name} ({room.roomType === 'Direct' ? 'Direkt' : 'Gruppe'})
               </button>
               <span className="dt-muted">{room.members.length} Mitglieder{room.groupName ? ` · ${room.groupName}` : ''}</span>
-              {canWrite && room.roomType === 'Group' && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startEdit(room)}>Bearbeiten</button>}
+              {canWrite && room.roomType === 'Group' && <>
+                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startEdit(room)}>Bearbeiten</button>
+                <button className="dt-btn dt-btn--danger" type="button" onClick={() => openDelete(room)}>Löschen</button>
+              </>}
             </li>)}
           </ul>}
         </section>
@@ -226,6 +266,18 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
             <label className="dt-field"><span className="dt-field__label">Schreibregel</span><select className="dt-select" value={draft.postingPolicy} onChange={event => setDraft({ ...draft, postingPolicy: event.target.value })}><option value="AllMembers">Alle Mitglieder</option><option value="RoomAdminsOnly">Nur Raumverwaltung</option></select></label>
             <label className="dt-check"><input type="checkbox" checked={draft.isPublic} onChange={event => setDraft({ ...draft, isPublic: event.target.checked })} />Öffentlich beitretbar</label>
             <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit">Chatraum speichern</button><button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft(null)}>Abbrechen</button></div>
+          </form>
+        </section>
+      </div>}
+      {deleteTarget && canWrite && <div className="dt-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeDelete() }}>
+        <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="chat-delete-title">
+          <form onSubmit={removeRoom}>
+            <div className="dt-modal__head"><div><p className="dt-kicker">Chat</p><h2 id="chat-delete-title">Chatraum löschen<span className="dt-dot">.</span></h2></div><button className="dt-modal__close" type="button" disabled={deleting} onClick={closeDelete}>Schließen</button></div>
+            <div className="dt-modal__body">
+              <p>Der Gruppenchat „{deleteTarget.name}“ wird mit seinen Mitgliedschaften und allen Nachrichten endgültig gelöscht und kann nicht wiederhergestellt werden.</p>
+              {deleteError && <p className="dt-error" role="alert">{deleteError}</p>}
+            </div>
+            <div className="dt-modal__foot"><button className="dt-btn dt-btn--secondary" type="button" disabled={deleting} autoFocus onClick={closeDelete}>Abbrechen</button><button className="dt-btn dt-btn--danger" type="submit" disabled={deleting}>{deleting ? 'Wird gelöscht' : 'Endgültig löschen'}</button></div>
           </form>
         </section>
       </div>}

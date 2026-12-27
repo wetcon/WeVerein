@@ -52,6 +52,21 @@ public sealed class ChatController(IChatService chats) : ControllerBase
         catch (ArgumentException exception) { ModelState.AddModelError(nameof(request), exception.Message); return ValidationProblem(ModelState); }
     }
 
+    [HttpDelete("{roomId:guid}")]
+    [Authorize(Policy = "TasksWrite")]
+    public async Task<IActionResult> Delete(Guid roomId, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await chats.DeleteGroupRoomAsync(organizationId, actorId, roomId, confirmed, cancellationToken) ? NoContent() : NotFound();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = exception.Message });
+        }
+    }
+
     [HttpPost("{roomId:guid}/members")]
     [Authorize(Policy = "TasksWrite")]
     public async Task<ActionResult<ChatRoomResponse>> AddMember(Guid roomId, ChatMembershipRequest request, CancellationToken cancellationToken)

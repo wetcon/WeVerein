@@ -8,6 +8,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.AspNetCore.DataProtection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using WeVerein.Api.Controllers;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -146,6 +149,146 @@ public sealed class DeploymentConfigurationTests
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(databasePath)) File.Delete(databasePath);
+        }
+    }
+
+    /// <summary>Lädt eine externe Bereitstellungskonfiguration und lehnt fehlende oder relative Pfade ab.</summary>
+    [Fact]
+    public void ExternalDeploymentConfigurationIsLoadedAndValidated()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"weverein-config-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{\"Backup\":{\"TargetPath\":\"C:\\\\Sicherungen\"},\"Deployment\":{\"RedirectHttpToHttps\":true}}");
+        try
+        {
+            var manager = new Microsoft.Extensions.Configuration.ConfigurationManager();
+            manager.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Deployment:ConfigFile"] = path,
+                ["Backup:TargetPath"] = "alter Wert"
+            });
+            DeploymentConfigurationLoader.LoadExternalConfiguration(manager, manager);
+            Assert.Equal("C:\\Sicherungen", manager["Backup:TargetPath"]);
+            Assert.Equal("True", manager["Deployment:RedirectHttpToHttps"]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+
+        var relative = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        relative.AddInMemoryCollection(new Dictionary<string, string?> { ["Deployment:ConfigFile"] = "config\\weverein.json" });
+        Assert.Contains("absoluter Pfad", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationLoader.LoadExternalConfiguration(relative, relative)).Message);
+
+        var missing = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        missing.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:ConfigFile"] = Path.Combine(Path.GetTempPath(), $"weverein-fehlt-{Guid.NewGuid():N}.json")
+        });
+        Assert.Contains("nicht gefunden", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationLoader.LoadExternalConfiguration(missing, missing)).Message);
+    }
+
+    /// <summary>Lädt ein Zertifikat über den Windows-Zertifikatsspeicher und lehnt unbekannte Fingerabdrücke ab.</summary>
+    [Fact]
+    public void CertificateStoreValidationLoadsThumbprintAndRejectsUnknownCertificate()
+    {
+        var environment = new TestEnvironment();
+        var unknown = Configuration(new Dictionary<string, string?>
+        {
+            ["Kestrel:Endpoints:Https:Url"] = "https://localhost:5443",
+            ["Deployment:TlsCertificate:Thumbprint"] = "0000000000000000000000000000000000000000",
+            ["Deployment:TlsCertificate:Store"] = "My",
+            ["Deployment:TlsCertificate:Location"] = "CurrentUser"
+        });
+        Assert.Contains("konnte nicht geladen werden", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationValidator.ValidateNetwork(unknown, environment)).Message);
+
+        if (!OperatingSystem.IsWindows()) return;
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=weverein-test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
+        using var persisted = X509CertificateLoader.LoadPkcs12(
+            created.Export(X509ContentType.Pfx), null,
+            X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        store.Add(persisted);
+        try
+        {
+            var stored = Configuration(new Dictionary<string, string?>
+            {
+                ["Kestrel:Endpoints:Https:Url"] = "https://localhost:5443",
+                ["Deployment:TlsCertificate:Thumbprint"] = persisted.Thumbprint,
+                ["Deployment:TlsCertificate:Store"] = "My",
+                ["Deployment:TlsCertificate:Location"] = "CurrentUser"
+            });
+            var loaded = DeploymentConfigurationValidator.ValidateNetwork(stored, environment);
+            Assert.NotNull(loaded);
+            Assert.True(loaded!.HasPrivateKey);
+        }
+        finally
+        {
+            store.Remove(persisted);
+        }
+    }
+
+    /// <summary>Prüft Schlüsselpfad, Weiterleitung, Upload-Limit und Request-Größenberechnung.</summary>
+    [Fact]
+    public void DeploymentSettingsValidatePathsRedirectAndUploadLimit()
+    {
+        var valid = Configuration(new Dictionary<string, string?>
+        {
+            ["Deployment:DataProtectionKeysPath"] = Path.GetFullPath(Path.GetTempPath()),
+            ["Deployment:RedirectHttpToHttps"] = "true",
+            ["FileStorage:MaxFileSizeBytes"] = (25L * 1024 * 1024).ToString()
+        });
+        DeploymentConfigurationValidator.ValidateDeploymentSettings(valid);
+        Assert.Equal(35L * 1024 * 1024, DeploymentConfigurationValidator.ComputeMaxRequestBodySize(25L * 1024 * 1024));
+        Assert.Equal(105L * 1024 * 1024, DeploymentConfigurationValidator.ComputeMaxRequestBodySize(100L * 1024 * 1024));
+
+        var relativeKeys = Configuration(new Dictionary<string, string?> { ["Deployment:DataProtectionKeysPath"] = "keys" });
+        Assert.Contains("Deployment:DataProtectionKeysPath", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationValidator.ValidateDeploymentSettings(relativeKeys)).Message);
+
+        var invalidRedirect = Configuration(new Dictionary<string, string?> { ["Deployment:RedirectHttpToHttps"] = "vielleicht" });
+        Assert.Contains("Deployment:RedirectHttpToHttps", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationValidator.ValidateDeploymentSettings(invalidRedirect)).Message);
+
+        var invalidUpload = Configuration(new Dictionary<string, string?> { ["FileStorage:MaxFileSizeBytes"] = "0" });
+        Assert.Contains("FileStorage:MaxFileSizeBytes", Assert.Throws<InvalidOperationException>(() =>
+            DeploymentConfigurationValidator.ValidateDeploymentSettings(invalidUpload)).Message);
+    }
+
+    /// <summary>Speichert Data-Protection-Schlüssel im konfigurierten Ordner und entschlüsselt Daten über einen neuen Provider.</summary>
+    [Fact]
+    public async Task DataProtectionKeysPersistInConfiguredDirectory()
+    {
+        var keyDirectory = Path.Combine(Path.GetTempPath(), $"weverein-keys-{Guid.NewGuid():N}");
+        try
+        {
+            var configuration = Configuration(new Dictionary<string, string?>
+            {
+                ["Deployment:DataProtectionKeysPath"] = keyDirectory
+            });
+            var firstServices = new ServiceCollection();
+            DeploymentServices.ConfigureDataProtection(firstServices, configuration);
+            await using var firstProvider = firstServices.BuildServiceProvider();
+            var firstProtector = firstProvider.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("Test");
+            var protectedValue = firstProtector.Protect("geheim");
+            Assert.NotEmpty(Directory.GetFiles(keyDirectory, "*.xml"));
+
+            var secondServices = new ServiceCollection();
+            DeploymentServices.ConfigureDataProtection(secondServices, configuration);
+            await using var secondProvider = secondServices.BuildServiceProvider();
+            var secondProtector = secondProvider.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("Test");
+            Assert.Equal("geheim", secondProtector.Unprotect(protectedValue));
+        }
+        finally
+        {
+            if (Directory.Exists(keyDirectory)) Directory.Delete(keyDirectory, recursive: true);
         }
     }
 

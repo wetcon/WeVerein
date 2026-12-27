@@ -1,8 +1,8 @@
 # Sicherheits- und Datenschutzprüfung
 
 ## Meta
-- **Stand:** 2026-12-26
-- **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Security/`, `Services/`, `Controllers/`, `Services/BackupService.cs`, `code/frontend/docker-entrypoint.sh`, `installer/`
+- **Stand:** 2026-12-27
+- **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Security/`, `Services/`, `Controllers/`, `Services/BackupService.cs`, `Services/DeploymentConfiguration.cs`, `code/frontend/docker-entrypoint.sh`, `installer/`, `installer-windows-service/`
 
 ## Geltungsbereich
 Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für die Produktionsfreigabe zusammen. Sie ersetzt keine rechtliche Prüfung der Aufbewahrungsfristen und der Auftragsverarbeitung.
@@ -23,15 +23,17 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 
 ## Produktions-Erststart und Geheimnisse
 - Eine leere Datenbank startet im Produktionsmodus ohne `Bootstrap:OrganizationName`, `Bootstrap:AdministratorEmail` und `Bootstrap:AdministratorPassword` nicht. Der Standardzugang `admin@meinverein` / `admin` bleibt ausschließlich Entwicklung und Test vorbehalten.
-- Das Administratorkennwort wird vom Installer nur als Prozessumgebungsvariable für den Erststart übergeben und nicht in `.env` geschrieben.
-- SMTP-Passwörter werden mit Data Protection verschlüsselt gespeichert und nie zurückgegeben. TLS-Zertifikatskennwörter werden nicht protokolliert.
+- Das Administratorkennwort wird vom Installer nur als Prozessumgebungsvariable für den Erststart übergeben und nicht in `.env` geschrieben. In der Windows-Dienst-Variante wird es vorübergehend in der Dienstumgebung hinterlegt, nach erfolgreicher Einrichtung wieder entfernt und nicht in `weverein.json` geschrieben.
+- SMTP-Passwörter werden mit Data Protection verschlüsselt gespeichert und nie zurückgegeben. In der Windows-Dienst-Variante liegen die Data-Protection-Schlüssel unter `{Datenordner}\keys` und sind nicht Bestandteil der Datenbanksicherung; nach dem Einspielen einer Sicherung aus einer anderen Installation muss das SMTP-Passwort neu hinterlegt werden. TLS-Zertifikatskennwörter werden nicht protokolliert und nur beim Import in den Zertifikatsspeicher verwendet.
 - Einmalige Bestätigungs- und Einladungstoken werden gehasht gespeichert; Bestätigungslinks in Email Logs werden maskiert.
 - Erzeugte SEPA-Dateien und Sicherungen sind vertrauliche Dateien und müssen durch Dateisystemrechte und Zugriffskontrolle geschützt werden.
 
 ## Transport und Header
-- TLS wird im Webserver-Container beendet. Die API ist im internen Docker-Netz erreichbar; `Deployment:TrustForwardedHeaders=true` setzt die Forwarded-Header des lokalen Proxys durch.
-- Der Webserver und die API senden `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Permitted-Cross-Domain-Policies: none` und `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- In der Docker-Variante wird TLS im Webserver-Container beendet. Die API ist im internen Docker-Netz erreichbar; `Deployment:TrustForwardedHeaders=true` setzt die Forwarded-Header des lokalen Proxys durch.
+- In der Windows-Dienst-Variante beendet Kestrel TLS im selben Prozess wie WebUI und API. Das Zertifikat wird in `Lokaler Computer\Eigene Zertifikate` importiert; der private Schlüssel ist nur für das Dienstkonto und Administratoren lesbar. Ohne HTTPS bindet der HTTP-Endpunkt nur an `127.0.0.1`; mit HTTPS bindet HTTPS im LAN, HTTP nur an `127.0.0.1` und leitet auf HTTPS um. Die eingehende Firewallregel wird nur für den HTTPS-Port und das private Netzwerkprofil angelegt, auf `WeVerein.Api.exe` beschränkt und bei Rollback sowie Deinstallation entfernt.
+- Der Webserver und die API senden `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Permitted-Cross-Domain-Policies: none` und `Permissions-Policy: camera=(), microphone=(), geolocation=()`. In der Windows-Dienst-Variante setzt Kestrel diese Header direkt; die Anwendung liefert WebUI und API unter derselben Adresse aus.
 - Bei HTTPS werden `Strict-Transport-Security` und TLS 1.2/1.3 gesetzt. Öffentliche Aufnahme- und Kursansichten bleiben bewusst als iframe einbettbar; deshalb wird keine generelle `frame-ancestors`- oder `X-Frame-Options`-Sperre gesetzt.
+- Die Konfigurationsdatei der Windows-Dienst-Variante ist auf das Dienstkonto und Administratoren beschränkt und enthält keine Kennwörter. Der Dienst läuft unter dem virtuellen Dienstkonto `NT SERVICE\WeVerein`; der Programmordner erlaubt ihm nur Lesen und Ausführen, Daten- und Sicherungsordner Schreiben und Ändern.
 
 ## Eingabe- und Dateisicherheit
 - Eingaben werden serverseitig validiert; unbekannte Felder werden abgelehnt. Fehler werden als strukturierte Problemantworten oder gezielte Statuscodes geliefert.
@@ -49,7 +51,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 ## Betriebliche Prüfung und Nachweise
 - Health-Endpunkte unter `/api/health` und `/api/health/ready` prüfen Erreichbarkeit und Datenbankbereitschaft.
 - Die Wiederherstellung erfolgt außerhalb der Anwendung über `installer/Restore-WeVereinBackup.ps1` mit Prüfsummen- und SQLite-Headerprüfung sowie Sicherung der bisherigen Datenbank.
-- Automatisierte Tests prüfen Netzwerk- und Sicherungsparameter, Health-Antworten, Sicherheitsheader, den Produktions-Erststart, Sicherungsläufe und Wiederherstellung. Fachliche Abläufe werden durch Backend- und Playwright-Tests abgesichert.
+- Automatisierte Tests prüfen Netzwerk- und Sicherungsparameter, externe Bereitstellungskonfiguration, TLS-Zertifikatsspeicher, Schlüsselpfade, Upload-Limit, Data-Protection-Persistenz, Health-Antworten, Sicherheitsheader, den Produktions-Erststart, Sicherungsläufe und Wiederherstellung. Fachliche Abläufe werden durch Backend- und Playwright-Tests abgesichert; die Hilfsfunktionen des Windows-Dienst-Setups prüft `tests/installer/Test-WindowsServiceHelper.ps1`.
 
 ## Offene Punkte vor Produktivfreigabe
 - Rechtliche Bestätigung der Aufbewahrungsfristen für Rechnungen und Zahlungsbelege.

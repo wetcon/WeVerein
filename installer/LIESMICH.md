@@ -21,6 +21,16 @@ powershell -ExecutionPolicy Bypass -File .\New-WeVereinCertificate.ps1 -DnsName 
 
 Das Kennwort wird abgefragt. Die CER-Datei liegt neben der PFX-Datei und kann auf anderen Geräten als vertrauenswürdige Stammzertifizierungsstelle importiert werden. Mit `-TrustOnThisComputer` wird sie zusätzlich auf dem aktuellen Rechner eingetragen; dafür sind Administratorrechte erforderlich.
 
+## Öffentliches Zertifikat mit acme.sh erzeugen
+
+Für eine bei IONOS verwaltete Domain kann `New-WeVereinAcmeCertificate.ps1` ein Let's-Encrypt-Zertifikat per DNS-01 ausstellen und als PFX-Datei ablegen. Erforderlich sind Git für Windows (Git Bash) und ein IONOS-API-Key; `acme.sh` installiert das Skript bei Bedarf im Benutzerprofil. Die Installation von Git bietet es über `winget` an; danach ist die PowerShell neu zu starten.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\New-WeVereinAcmeCertificate.ps1 -Domain weverein.example.com -Email admin@example.com -PfxPath C:\WeVerein\certs\site.pfx
+```
+
+Das Skript fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt ab, sofern die Umgebungsvariablen `IONOS_PREFIX` und `IONOS_SECRET` nicht gesetzt sind. Im Installer kann alternativ die Frage nach der Zertifikatshilfe mit `j` beantwortet werden. Eine Erneuerung erfolgt mit `-Renew`; sie ersetzt die PFX-Datei am angegebenen Pfad. Eine ausführlichere Anleitung zur automatischen Erneuerung über die Windows-Aufgabenplanung steht im Projekt-Repository unter `docs/tls-zertifikat-ionos-acme-sh.md`.
+
 ## Installieren
 
 1. ZIP-Datei vollständig entpacken.
@@ -73,6 +83,7 @@ Datenordner und Sicherungen bleiben erhalten.
 | `Install-WeVerein.ps1` | Installation, Aktualisierung und Deinstallation |
 | `Restore-WeVereinBackup.ps1` | Wiederherstellung einer Sicherung |
 | `New-WeVereinCertificate.ps1` | Erzeugt ein selbstsigniertes TLS-Zertifikat als PFX- und CER-Datei |
+| `New-WeVereinAcmeCertificate.ps1` | Erstellt oder erneuert ein öffentliches Let's-Encrypt-Zertifikat über `acme.sh` und IONOS als PFX-Datei |
 | `docker-compose.deploy.yml` | Container für Anwendung und Webserver |
 | `docker-compose.deploy.https.yml` | Ergänzung für HTTPS |
 | `.env.example` | Vorlage für die Bereitstellung ohne Installer |

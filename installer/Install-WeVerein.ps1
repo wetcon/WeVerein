@@ -274,14 +274,28 @@ function Install-WeVerein {
     $httpsPort = 8443
     if ($httpsEnabled) {
         $httpsPort = Read-Port 'HTTPS-Port' 8443 $httpPort
-        do {
-            $tlsCertFile = Read-Value 'Pfad zur PFX-Zertifikatsdatei'
-            $certificateFound = $tlsCertFile -and (Test-Path -LiteralPath $tlsCertFile -PathType Leaf)
-            if (-not $certificateFound) { Write-Host 'Die Zertifikatsdatei wurde nicht gefunden.' }
-        } while (-not $certificateFound)
-        $tlsCertFile = (Resolve-Path -LiteralPath $tlsCertFile).Path
-        $tlsCertPassword = Read-Secret 'Zertifikatskennwort'
-        Assert-Certificate $tlsCertFile $tlsCertPassword
+        $useAcme = Read-YesNo 'Zertifikat per Let''s Encrypt ueber acme.sh (IONOS) ausstellen?'
+        if ($useAcme) {
+            $tlsCertFile = Join-Path $InstallDirectory 'certs\site.pfx'
+            $tlsCertPassword = Read-Secret 'Zertifikatskennwort fuer die PFX-Datei'
+            $acmeScript = Join-Path $PSScriptRoot 'New-WeVereinAcmeCertificate.ps1'
+            if (-not (Test-Path -LiteralPath $acmeScript -PathType Leaf)) {
+                throw 'Das Skript New-WeVereinAcmeCertificate.ps1 fehlt im Installationspaket.'
+            }
+            $securePassword = ConvertTo-SecureString $tlsCertPassword -AsPlainText -Force
+            & $acmeScript -PfxPath $tlsCertFile -PfxPassword $securePassword
+            Assert-Certificate $tlsCertFile $tlsCertPassword
+        }
+        else {
+            do {
+                $tlsCertFile = Read-Value 'Pfad zur PFX-Zertifikatsdatei'
+                $certificateFound = $tlsCertFile -and (Test-Path -LiteralPath $tlsCertFile -PathType Leaf)
+                if (-not $certificateFound) { Write-Host 'Die Zertifikatsdatei wurde nicht gefunden.' }
+            } while (-not $certificateFound)
+            $tlsCertFile = (Resolve-Path -LiteralPath $tlsCertFile).Path
+            $tlsCertPassword = Read-Secret 'Zertifikatskennwort'
+            Assert-Certificate $tlsCertFile $tlsCertPassword
+        }
     }
 
     Write-Host 'Daten und Sicherung'

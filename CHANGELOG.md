@@ -4,6 +4,18 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.2.29 – 27.12.2026
+
+### Neue Funktionen
+
+- Ehrungen in einem separaten Reiter in den Stammdaten
+- Filtermöglichkeit Ehrung in der Mitgliederansicht
+- Windows Installer
+
+### Fehlerbehebungen
+
+- windows installer
+
 ## 1.1.28 – 27.12.2026
 
 ### Neue Funktionen

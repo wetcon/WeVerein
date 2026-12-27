@@ -7,6 +7,7 @@ $script:WeVereinRegistryPath = 'HKLM:\Software\WeVerein\WindowsService'
 $script:WeVereinServiceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\WeVerein'
 $script:WeVereinFirewallGroup = 'WeVerein'
 $script:WeVereinFirewallRuleName = 'WeVerein-HTTPS'
+$script:WeVereinHttpFirewallRuleName = 'WeVerein-HTTP'
 $script:WeVereinDatabaseFileName = 'weverein.db'
 $script:WeVereinDefaultMaxFileSizeBytes = 26214400
 
@@ -229,7 +230,7 @@ function New-DeploymentConfiguration($Values, [string]$Thumbprint = '') {
     $dataDirectory = $Values.DataDirectory
     $databasePath = Get-DatabasePath $dataDirectory ([string]$Values.DatabaseFileName)
     $httpsEnabled = $Values.HttpsEnabled -and -not [string]::IsNullOrWhiteSpace($Thumbprint)
-    $httpEndpoint = [ordered]@{ Url = "http://127.0.0.1:$($Values.HttpPort)" }
+    $httpEndpoint = [ordered]@{ Url = "http://0.0.0.0:$($Values.HttpPort)" }
     $endpoints = [ordered]@{ Http = $httpEndpoint }
     $deployment = [ordered]@{
         RedirectHttpToHttps = $httpsEnabled
@@ -303,7 +304,7 @@ function Update-DeploymentCertificate([string]$ConfigPath, [string]$Thumbprint, 
     if (-not $existingHttpPort) { $existingHttpPort = 8080 }
     if ($HttpsPort -lt 1 -or $HttpsPort -gt 65535) { $HttpsPort = 8443 }
     if ($HttpsPort -eq $existingHttpPort) { throw 'HTTP-Port und HTTPS-Port muessen verschieden sein.' }
-    Set-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') "http://127.0.0.1:$existingHttpPort"
+    Set-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') "http://0.0.0.0:$existingHttpPort"
     Set-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') "https://0.0.0.0:$HttpsPort"
     Set-JsonProperty $configuration @('Deployment', 'RedirectHttpToHttps') $true
     Set-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Store') 'My'
@@ -452,31 +453,56 @@ function Remove-WeVereinFirewallRules {
     }
 }
 
-# Legt die eingehende HTTPS-Firewallregel im privaten Profil an und entfernt vorher alte WeVerein-Regeln.
-function Set-WeVereinFirewallRule([string]$ExecutablePath, [int]$HttpsPort) {
+# Liefert die zu setzenden Firewallregeln fuer HTTP und optional HTTPS.
+function Get-FirewallRuleDefinitions([string]$ExecutablePath, [int]$HttpPort, [int]$HttpsPort = 0) {
+    $definitions = @()
+    if ($HttpPort -ge 1) {
+        $definitions += [pscustomobject]@{
+            Name = $script:WeVereinHttpFirewallRuleName
+            DisplayName = "WeVerein HTTP (TCP $HttpPort)"
+            Port = $HttpPort
+        }
+    }
+    if ($HttpsPort -ge 1) {
+        $definitions += [pscustomobject]@{
+            Name = $script:WeVereinFirewallRuleName
+            DisplayName = "WeVerein HTTPS (TCP $HttpsPort)"
+            Port = $HttpsPort
+        }
+    }
+    return $definitions
+}
+
+# Legt die eingehenden Firewallregeln fuer HTTP und optional HTTPS im privaten Profil an und entfernt vorher alte WeVerein-Regeln.
+function Set-WeVereinFirewallRules([string]$ExecutablePath, [int]$HttpPort, [int]$HttpsPort = 0) {
     Remove-WeVereinFirewallRules
-    if ($HttpsPort -lt 1) { return }
-    New-NetFirewallRule -Name $script:WeVereinFirewallRuleName `
-        -DisplayName "WeVerein HTTPS (TCP $HttpsPort)" `
-        -Group $script:WeVereinFirewallGroup `
-        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $HttpsPort `
-        -Profile Private -Program $ExecutablePath -Enabled True | Out-Null
+    $definitions = @(Get-FirewallRuleDefinitions $ExecutablePath $HttpPort $HttpsPort)
+    if ($definitions.Count -eq 0) { return }
+    foreach ($definition in $definitions) {
+        New-NetFirewallRule -Name $definition.Name `
+            -DisplayName $definition.DisplayName `
+            -Group $script:WeVereinFirewallGroup `
+            -Direction Inbound -Action Allow -Protocol TCP -LocalPort $definition.Port `
+            -Profile Private -Program $ExecutablePath -Enabled True | Out-Null
+    }
     $publicProfiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object {
         $_.NetworkCategory -eq 'Public' -and $_.IPv4Connectivity -ne 'Disconnected'
     })
     if ($publicProfiles.Count -gt 0) {
-        Write-Log 'Hinweis: Das aktive Netzwerkprofil ist oeffentlich. Die Firewallregel gilt nur im privaten Profil.'
+        Write-Log 'Hinweis: Das aktive Netzwerkprofil ist oeffentlich. Die Firewallregeln gelten nur im privaten Profil.'
     }
 }
 
-# Gleicht die Firewallregel mit dem HTTPS-Endpunkt der Konfigurationsdatei ab.
+# Gleicht die Firewallregeln mit den HTTP- und HTTPS-Endpunkten der Konfigurationsdatei ab.
 function Update-FirewallFromConfiguration([string]$ConfigPath, [string]$ExecutablePath) {
     $configuration = Read-JsonFile $ConfigPath
+    $httpUrl = [string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Http', 'Url') '')
     $httpsUrl = [string](Get-JsonProperty $configuration @('Kestrel', 'Endpoints', 'Https', 'Url') '')
-    $port = Get-PortFromUrl $httpsUrl
-    if ($port) { Set-WeVereinFirewallRule $ExecutablePath $port }
+    $httpPort = Get-PortFromUrl $httpUrl
+    $httpsPort = Get-PortFromUrl $httpsUrl
+    if ($httpPort -or $httpsPort) { Set-WeVereinFirewallRules $ExecutablePath ([int]$httpPort) ([int]$httpsPort) }
     else { Remove-WeVereinFirewallRules }
-    return $port
+    return [pscustomobject]@{ HttpPort = $httpPort; HttpsPort = $httpsPort }
 }
 
 # Prueft, ob der Windows-Dienst WeVerein eingerichtet ist.
@@ -751,6 +777,9 @@ function Install-WeVereinService($Parameters) {
     $values.BackupDirectory = Initialize-WritableDirectory $values.BackupDirectory 'Sicherungsordner'
     foreach ($sub in @('data', 'config', 'keys')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $values.DataDirectory $sub) | Out-Null
+    }
+    if (-not $values.HttpsEnabled) {
+        Write-Log 'Hinweis: HTTP ist im lokalen Netz ohne Verschluesselung erreichbar; Zugangsdaten werden unverschluesselt uebertragen.'
     }
     $importedThumbprint = ''
     $configCreated = $false

@@ -46,7 +46,7 @@ function Test-DeploymentConfiguration([string]$RootDirectory) {
     $values.Version = '1.1.27'
     $configuration = New-DeploymentConfiguration $values 'AABBCCDD'
     Assert-True ($configuration.ConnectionStrings.Database.StartsWith('Data Source=')) 'Datenbankpfad wird gesetzt'
-    Assert-True ($configuration.Kestrel.Endpoints.Http.Url -eq 'http://127.0.0.1:18080') 'HTTP-Endpunkt bindet an localhost'
+    Assert-True ($configuration.Kestrel.Endpoints.Http.Url -eq 'http://0.0.0.0:18080') 'HTTP-Endpunkt bindet an alle Netzwerkschnittstellen'
     Assert-True ($null -eq $configuration.Kestrel.Endpoints.Https) 'Ohne HTTPS kein HTTPS-Endpunkt'
     Assert-True ($configuration.Deployment.RedirectHttpToHttps -eq $false) 'Ohne HTTPS keine Weiterleitung'
     Assert-True ($configuration.Deployment.DataProtectionKeysPath -eq (Join-Path $RootDirectory 'WeVerein-Daten/keys')) 'Schluesselpfad liegt im Datenordner'
@@ -81,10 +81,25 @@ function Test-CertificateUpdate([string]$RootDirectory) {
     $updated = Read-JsonFile $configPath
     Assert-True ($updated.Deployment.TlsCertificate.Thumbprint -eq '11223344') 'Fingerabdruck wird aktualisiert'
     Assert-True ($updated.Custom.Abschnitt -eq 'bleibt') 'Unbekannte Abschnitte bleiben erhalten'
-    Assert-True ($updated.Kestrel.Endpoints.Http.Url -eq 'http://127.0.0.1:18080') 'HTTP-Endpunkt bleibt erhalten'
+    Assert-True ($updated.Kestrel.Endpoints.Http.Url -eq 'http://0.0.0.0:18080') 'HTTP-Endpunkt bleibt im LAN erhalten'
     Assert-True ($updated.Kestrel.Endpoints.Https.Url -eq 'https://0.0.0.0:18443') 'HTTPS-Endpunkt wird gesetzt'
     $baseUrl = Get-LocalBaseUrlFromConfiguration $configPath
     Assert-True ($baseUrl -eq 'https://127.0.0.1:18443') 'Lokale Basisadresse verwendet HTTPS'
+}
+
+# Prueft die Firewallregeln fuer HTTP und optional HTTPS.
+function Test-FirewallRuleDefinitions([string]$RootDirectory) {
+    $executable = Get-ExecutablePath (Join-Path $RootDirectory 'Program Files/WeVerein')
+    $httpOnly = @(Get-FirewallRuleDefinitions $executable 18080 0)
+    Assert-True ($httpOnly.Count -eq 1) 'Ohne HTTPS wird eine Firewallregel angelegt'
+    Assert-True ($httpOnly[0].Name -eq 'WeVerein-HTTP') 'HTTP-Firewallregel hat den vorgesehenen Namen'
+    Assert-True ($httpOnly[0].DisplayName -eq 'WeVerein HTTP (TCP 18080)') 'HTTP-Firewallregel traegt den Port in der Anzeige'
+    Assert-True ($httpOnly[0].Port -eq 18080) 'HTTP-Firewallregel verwendet den HTTP-Port'
+
+    $withHttps = @(Get-FirewallRuleDefinitions $executable 18080 18443)
+    Assert-True ($withHttps.Count -eq 2) 'Mit HTTPS werden Firewallregeln fuer HTTP und HTTPS angelegt'
+    Assert-True (@($withHttps | Where-Object { $_.Name -eq 'WeVerein-HTTP' -and $_.Port -eq 18080 }).Count -eq 1) 'HTTP-Firewallregel bleibt bei aktivem HTTPS erhalten'
+    Assert-True (@($withHttps | Where-Object { $_.Name -eq 'WeVerein-HTTPS' -and $_.Port -eq 18443 }).Count -eq 1) 'HTTPS-Firewallregel verwendet den HTTPS-Port'
 }
 
 # Prueft die gequotete Kommandozeile fuer Pfade mit Leerzeichen.
@@ -180,6 +195,7 @@ New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
 try {
     Test-DeploymentConfiguration $temporaryRoot
     Test-CertificateUpdate $temporaryRoot
+    Test-FirewallRuleDefinitions $temporaryRoot
     Test-ServiceBinaryPath $temporaryRoot
     Test-DatabaseFileName $temporaryRoot
     Test-InstallationParameters $temporaryRoot

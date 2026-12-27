@@ -17,7 +17,7 @@ WeVerein kann als Docker-Installation oder als Windows-Dienst auf einem Windows-
 | Architektur | Webserver-Container (TLS, WebUI) und API-Container | Ein Prozess mit Kestrel für WebUI, API und TLS |
 | Konfiguration | `.env` und Compose-Dateien | `<Datenordner>\config\weverein.json` |
 | TLS-Zertifikat | PFX-Datei mit Kennwort für den Webserver-Container | Import in den Windows-Zertifikatsspeicher |
-| Firewall | Docker-Portfreigabe | Eingehende Windows-Firewallregel für HTTPS im privaten Profil |
+| Firewall | Docker-Portfreigabe | Eingehende Windows-Firewallregeln für HTTP und optional HTTPS im privaten Profil |
 | Dienstkonto | Container-Benutzer | Virtuelles Dienstkonto `NT SERVICE\WeVerein` |
 | Deinstallation | `Install-WeVerein.ps1 -Uninstall` | „Apps & Features“ |
 

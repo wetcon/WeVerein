@@ -352,13 +352,13 @@ begin
 
   NetworkOptionsPage := CreateInputOptionPage(BackupPage.ID,
     'Netzwerk', 'HTTPS und Erreichbarkeit',
-    'Fuer den Zugriff von anderen Geraeten im LAN ist HTTPS mit Zertifikat erforderlich.', False, False);
+    'WeVerein ist im lokalen Netz ueber HTTP erreichbar; Zugangsdaten werden dabei unverschluesselt uebertragen. Fuer verschluesselten Zugriff HTTPS mit Zertifikat aktivieren.', False, False);
   NetworkOptionsPage.Add('HTTPS aktivieren');
   NetworkOptionsPage.Values[0] := False;
 
   NetworkPage := CreateInputQueryPage(NetworkOptionsPage.ID,
     'Netzwerk und Zertifikat', 'Ports und TLS-Zertifikat',
-    'HTTPS bindet im LAN; ohne HTTPS ist WeVerein nur lokal erreichbar.');
+    'HTTP bindet im LAN; bei aktivem HTTPS leitet HTTP auf HTTPS um.');
   NetworkPage.Add('HTTP-Port', False);
   NetworkPage.Add('HTTPS-Port', False);
   NetworkPage.Add('Pfad zur PFX-Zertifikatsdatei', False);

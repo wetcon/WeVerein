@@ -22,7 +22,11 @@ public sealed record EventInvitationPreviewResponse(
     int RecipientCount,
     int SkippedCount,
     IReadOnlyList<EventInvitationRecipientPreview> Recipients,
-    IReadOnlyList<EventInvitationSkippedRecipient> Skipped);
+    IReadOnlyList<EventInvitationSkippedRecipient> Skipped)
+{
+    /// <summary>Bewahrt den Empfängerkreis der bestätigten Vorschau auch für Mitglieder ohne E-Mail.</summary>
+    internal IReadOnlyList<Guid> TargetIds { get; init; } = [];
+}
 
 /// <summary>Zusammenfassung eines ausgeführten Einladungsversands.</summary>
 public sealed record EventInvitationSendResponse(

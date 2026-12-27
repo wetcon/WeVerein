@@ -28,7 +28,10 @@ public sealed record EventResponse(
     int? Capacity,
     Guid? OrganizerId,
     int ConfirmedCount,
-    int DeclinedCount);
+    int DeclinedCount, DateTimeOffset? CancelledAt = null, string? CancellationReason = null);
+
+/// <summary>Fordert die ausdrückliche Bestätigung einer einzelnen Terminabsage an.</summary>
+public sealed record CancelEventRequest(bool Confirmed, string? Reason);
 
 /// <summary>Enthält eine Seite der Termine, ihre Gesamtzahl und die Zeitzone der Organisation.</summary>
 public sealed record EventListResponse(
@@ -85,7 +88,7 @@ public sealed record MemberEventResponse(
     int DeclinedCount,
     string Visibility,
     string? MyStatus,
-    string Source);
+    string Source, DateTimeOffset? CancelledAt = null, string? CancellationReason = null);
 
 /// <summary>Enthält die erzeugte Kalenderdatei eines Termins für den Download.</summary>
 public sealed record MemberCalendarFile(byte[] Content, string FileName);

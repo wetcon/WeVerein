@@ -65,6 +65,43 @@ public sealed class EventsController(IEventService events) : ControllerBase
         }
     }
 
+    /// <summary>Bestätigt die Absage für den ausgewählten Termin.</summary>
+    [HttpPost("{id:guid}/cancel")]
+    [Authorize(Policy = "MeetingsWrite")]
+    public async Task<IActionResult> Cancel(Guid id, CancelEventRequest request, CancellationToken ct)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try { return await events.CancelAsync(organizationId, actorId, id, request, ct) ? NoContent() : NotFound(); }
+        catch (ArgumentException error) { return BadRequest(new { message = error.Message }); }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Conflict(); }
+    }
+
+    /// <summary>Löscht einen Termin nach ausdrücklicher Bestätigung samt abhängiger Daten.</summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = "MeetingsWrite")]
+    public async Task<IActionResult> DeleteEvent(Guid id, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await events.DeleteEventAsync(organizationId, actorId, id, confirmed, cancellationToken)
+                ? NoContent()
+                : NotFound();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = exception.Message });
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            return Conflict();
+        }
+    }
+
     /// <summary>Aktualisiert einen Termin der Organisation.</summary>
     [HttpPatch("{id:guid}")]
     [Authorize(Policy = "MeetingsWrite")]
@@ -78,6 +115,7 @@ public sealed class EventsController(IEventService events) : ControllerBase
             var updated = await events.UpdateEventAsync(organizationId, actorId, id, request, cancellationToken);
             return updated is null ? NotFound() : Ok(updated);
         }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Conflict(); }
         catch (ArgumentException exception)
         {
             ModelState.AddModelError(nameof(request), exception.Message);

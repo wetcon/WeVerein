@@ -5,6 +5,7 @@
 // Nicht über die UI prüfbar: AK 1 (serverseitige Pflichtfeldprüfung) → Backend-Test
 import { expect, test } from '../fixtures/test'
 import { MeetingsAdminPage } from '../pages/MeetingsPage'
+import { MembersListPage } from '../pages/MembersListPage'
 import { openMemberPortal } from '../pages/MemberPortalPage'
 
 test.describe('S1 Termine veröffentlichen', () => {
@@ -59,6 +60,47 @@ test.describe('S1 Termine veröffentlichen', () => {
     await page.getByLabel('Aktion').fill('EventUpdated')
     await page.getByRole('button', { name: 'Filter anwenden' }).click()
     await expect(page.getByRole('row', { name: /EventUpdated/ })).toBeVisible()
+  })
+
+  /**
+   * Deckt ab:
+   * - AK 7: Administrierende mit `meetings.write` können einen Termin nach ausdrücklicher Bestätigung endgültig löschen.
+   * - AK 8: Das Löschen ohne `confirmed = true` wird abgewiesen.
+   * - AK 9: Der Termin erscheint danach weder in der Verwaltung noch im Mitgliederbereich.
+   * - AK 12: Die Oberfläche fragt vor dem Löschen mit Titel und Zeitpunkt nach; Abbrechen lässt den Termin unverändert.
+   */
+  test('Termin nach Bestätigung löschen', async ({ page }) => {
+    await new MembersListPage(page).signIn()
+    const start = new Date('2027-08-01T18:00:00Z')
+    const end = new Date('2027-08-01T20:00:00Z')
+    const created = await page.request.post('/api/events', { data: {
+      title: 'Sommerfest', startsAt: start.toISOString(), endsAt: end.toISOString(), visibility: 'Internal',
+    } })
+    expect(created.ok()).toBeTruthy()
+    const event = await created.json() as { eventId: string }
+    await new MeetingsAdminPage(page).openEvents()
+    const row = page.getByRole('row', { name: /Sommerfest/ })
+    await expect(row).toBeVisible()
+    await row.getByRole('button', { name: 'Löschen' }).click()
+    const dialog = page.getByRole('dialog', { name: /^Termin löschen/ })
+    await expect(dialog).toContainText('Sommerfest')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+    expect((await page.request.delete(`/api/events/${event.eventId}`)).status()).toBe(400)
+    await expect(row).toBeVisible()
+
+    await row.getByRole('button', { name: 'Löschen' }).click()
+    await dialog.getByRole('button', { name: 'Endgültig löschen' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('status').filter({ hasText: 'Der Termin wurde gelöscht.' })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Sommerfest/ })).toHaveCount(0)
+    expect((await page.request.get(`/api/events/${event.eventId}`)).status()).toBe(404)
+
+    await page.request.post('/api/auth/logout')
+    await new MembersListPage(page).signIn('reader@example.invalid')
+    await new MeetingsAdminPage(page).openEvents()
+    await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    expect((await page.request.delete(`/api/events/${event.eventId}?confirmed=true`)).status()).toBe(403)
   })
 
   /**

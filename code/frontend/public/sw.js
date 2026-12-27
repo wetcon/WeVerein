@@ -1,4 +1,16 @@
-const CACHE_NAME = 'weverein-shell-v1'
+const CACHE_NAME = 'weverein-shell-v2'
+
+self.addEventListener('push', (event) => {
+  const { kind, id } = event.data?.json() ?? {}
+  const body = kind === 'Changed' ? 'Ein Termin wurde geändert.' : kind === 'Cancelled' ? 'Ein Termin wurde abgesagt.' : 'Testnachricht'
+  event.waitUntil(self.registration.showNotification('WeVerein', { body, icon: '/icon-192.png', tag: id || 'test', data: id }))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const id = event.notification.data
+  event.waitUntil(self.clients.openWindow('/?mitgliederbereich=1' + (id ? '#hinweis=' + encodeURIComponent(id) : '')))
+})
 const CORE_ASSETS = [
   '/',
   '/index.html',

@@ -16,6 +16,9 @@ public sealed class Event
     public string TargetGroupIds { get; set; } = "[]";
     public int? Capacity { get; set; }
     public Guid? OrganizerId { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
+    public Guid Revision { get; set; }
 }
 
 /// <summary>Speichert die eindeutige Teilnahmeantwort eines Mitglieds zu einem Termin.</summary>

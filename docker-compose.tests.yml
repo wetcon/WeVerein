@@ -7,6 +7,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Testing
       ConnectionStrings__Database: Data Source=/tmp/weverein-ui-tests/weverein-ui-tests.db;Mode=ReadWrite;Foreign Keys=True
       EnableTestEndpoints: "true"
+      WebPush__Mode: Simulation
       Database__ApplyMigrationsOnStartup: "true"
       Backup__Enabled: "false"
       Backup__WorkerIntervalSeconds: "3600"

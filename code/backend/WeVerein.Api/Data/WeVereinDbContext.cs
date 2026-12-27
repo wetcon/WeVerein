@@ -46,6 +46,11 @@ public sealed class WeVereinDbContext(
     public DbSet<MemberTablePreference> MemberTablePreferences => Set<MemberTablePreference>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Event> Events => Set<Event>();
+    public DbSet<EventNotice> EventNotices => Set<EventNotice>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<PushDelivery> PushDeliveries => Set<PushDelivery>();
+    public DbSet<OrganizationWebPushSettings> OrganizationWebPushSettings => Set<OrganizationWebPushSettings>();
+    public DbSet<EventInvitationRecipient> EventInvitationRecipients => Set<EventInvitationRecipient>();
     public DbSet<EventParticipation> EventParticipations => Set<EventParticipation>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<Meeting> Meetings => Set<Meeting>();
@@ -117,6 +122,25 @@ public sealed class WeVereinDbContext(
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<Event>().Property(x => x.Revision).IsConcurrencyToken();
+        builder.Entity<EventInvitationRecipient>().HasKey(x => new { x.EventInvitationId, x.MemberId });
+        builder.Entity<EventInvitationRecipient>().HasOne<EventInvitation>().WithMany().HasForeignKey(x => x.EventInvitationId);
+        builder.Entity<EventNotice>().HasOne<MemberAccount>().WithMany().HasForeignKey(x => x.MemberAccountId);
+        builder.Entity<EventNotice>().HasIndex(x => new { x.MemberAccountId, x.EventKey }).IsUnique();
+        builder.Entity<PushDevice>().HasOne<MemberAccount>().WithMany().HasForeignKey(x => x.MemberAccountId);
+        builder.Entity<PushDevice>().HasIndex(x => x.EndpointHash).IsUnique();
+        builder.Entity<PushDelivery>().HasIndex(x => new { x.EventNoticeId, x.PushDeviceId }).IsUnique();
+        builder.Entity<PushDelivery>().HasIndex(x => new { x.Status, x.NextAttemptAt });
+        builder.Entity<OrganizationWebPushSettings>(entity =>
+        {
+            entity.HasKey(item => item.OrganizationId);
+            entity.Property(item => item.PublicKey).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.Subject).HasMaxLength(500).IsRequired();
+            entity.Property(item => item.EncryptedPrivateKey).HasMaxLength(4000);
+            entity.HasOne<Organization>().WithOne()
+                .HasForeignKey<OrganizationWebPushSettings>(item => item.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
         const string jsonColumnType = "TEXT";
         const string emptyObjectDefault = "'{}'";
         const string emptyArrayDefault = "'[]'";

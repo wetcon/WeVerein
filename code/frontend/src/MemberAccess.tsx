@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isValidIban, normalizeIban } from './iban'
 import AppHeader from './AppHeader'
@@ -10,6 +10,8 @@ import LoginOrganization from './LoginOrganization'
 import PasswordReset from './PasswordReset'
 import MemberForum from './MemberForum'
 import MemberFiles from './MemberFiles'
+import MemberNotifications, { NoticeBell } from './MemberNotifications'
+import { notifications } from './notificationApi'
 import { exchangeRequest, portalDatePart, portalDateTime, portalError } from './memberPortalFormat'
 import { MEMBER_APP_HELP_URL } from './help'
 import { MemberInitials, MemberRow, MemberSheet } from './MemberPortalUi'
@@ -21,6 +23,8 @@ type Access = { email: string; status: 'InvitationRequired' | 'Invited' | 'Activ
 type Dependent = { name: string }
 type ContributionOverview = { payerName: string | null; legacyExternalPayer: boolean; timeZone?: string; organizationName?: string; dependents: Dependent[]; contributions: { name: string; validFrom: string; validUntil: string | null }[] }
 type PortalEvent = {
+  cancelledAt?: string
+  cancellationReason?: string
   eventId: string
   title: string
   description: string | null
@@ -674,6 +678,33 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
 
   const hasOverview = overview !== null
 
+  /** Öffnet eine serverseitig geprüfte Referenz mit dem aktuellen Terminstand. */
+  async function openNotice(id: string, replace = false, signal?: AbortSignal) {
+    try {
+      const target = await notifications<{ eventId: string }>(`/${encodeURIComponent(id)}/open`, 'POST')
+      if (signal?.aborted) return
+      setEventsTab('overview'); setEventList({ status: 'loading' })
+      navigate({ tab: 'events', view: 'event', id: target.eventId }, replace)
+      void loadEvents()
+    } catch (cause) {
+      if (signal?.aborted) return
+      if (cause instanceof Error && cause.message === '401') {
+        window.location.hash = `hinweis=${encodeURIComponent(id)}`
+        resetPortal()
+      } else setError('Dieser Inhalt ist nicht verfügbar.')
+    }
+  }
+
+  /** Verarbeitet den Startlink erst nach erfolgreicher Anmeldung. */
+  const followPush = useEffectEvent((id: string, signal: AbortSignal) => openNotice(id, true, signal))
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.hash.slice(1)).get('hinweis')
+    if (!hasOverview || !id) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => void followPush(id, controller.signal), 0)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [hasOverview])
+
   useEffect(() => {
     const element = header.current
     const container = shell.current
@@ -1086,17 +1117,17 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       <strong>{item.title}</strong>
       <span>{portalDateTime(item.startsAt, overview?.timeZone)} bis {portalDateTime(item.endsAt, overview?.timeZone)}</span>
       {item.locationName && <span>Ort: {item.locationName}</span>}
-      {isCourseSession
+      {item.cancelledAt ? <strong>Abgesagt{item.cancellationReason && `: ${item.cancellationReason}`}</strong> : isCourseSession
         ? <span>Kursbuchung · Bestätigt</span>
         : <><span>Ihr Status: {portalParticipationLabel(item.myStatus)} · {item.confirmedCount} bestätigt</span>{renderParticipation(item)}</>}
-      <div className="member-calendar-actions">
+      {!item.cancelledAt && <div className="member-calendar-actions">
         <button className="dt-iconbtn" type="button" aria-label="In Kalender übertragen" title="In Kalender übertragen" onClick={() => void transferEventToCalendar(item.eventId)}>
           <NavigationIcon name="calendar" />
         </button>
         {canShareCalendar && <button className="dt-iconbtn" type="button" aria-label="Teilen" title="Teilen" onClick={() => void shareEventToCalendar(item.eventId, item.title)}>
           <NavigationIcon name="share" />
         </button>}
-      </div>
+      </div>}
     </li>
   }
 
@@ -1131,7 +1162,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const events = eventList.status === 'ready' ? eventList.data : []
   const eventSelection = view === 'event' ? route.id : undefined
   const linkedEvent = events.find((item) => item.eventId === eventSelection)
-  const nextEvent = events.filter((item) => Date.parse(item.endsAt) > now)
+  const nextEvent = events.filter((item) => !item.cancelledAt && Date.parse(item.endsAt) > now)
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))[0]
   const nextPoll = polls.filter((poll) => poll.status === 'Open' && !poll.hasVoted && Date.parse(poll.closesAt) > now)
     .sort((left, right) => Date.parse(left.closesAt) - Date.parse(right.closesAt))[0]
@@ -1187,6 +1218,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           {activeTab === 'start' && logoFailed && <p>Das Vereinslogo konnte nicht geladen werden.</p>}
         </div>
         <p className="member-top__product"><img src="/favicon.png" alt="WeVerein-App-Icon" /><BrandWordmark onDark /></p>
+        {activeTab === 'start' && <NoticeBell open={() => navigate({ tab: 'profile', view: 'notifications' })} />}
         <a className="member-top__action" href={MEMBER_APP_HELP_URL} target="_blank" rel="noopener noreferrer" aria-label="Hilfe" title="Hilfe"><NavigationIcon name="help" /></a>
         {activeTab === 'start' && name && <button className="member-top__action" type="button" aria-label="Eigenes Profil öffnen" onClick={() => openTab('profile')}><MemberInitials name={name} /></button>}
         {(view === 'requests' || view === 'request') && detailsStatus === 'ready' && <button className="member-top__action" type="button" aria-label="Neuer Antrag" onClick={openRequest}><NavigationIcon name="add" /></button>}
@@ -1346,6 +1378,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         </form>
       </section>}
 
+      {view === 'notifications' && <MemberNotifications timeZone={timeZone} open={id => void openNotice(id)} />}
       {view === 'notifications' && profile && <section className="member-portal-section" aria-label="Benachrichtigungen">
         <label className="dt-check"><input type="checkbox" checked={emailNotifications} onChange={(event) => setEmailNotifications(event.target.checked)} />E-Mail-Benachrichtigungen</label>
         <div className="profile-actions"><button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void savePreferences()}><NavigationIcon name="save" />Einstellungen speichern</button></div>

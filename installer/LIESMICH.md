@@ -41,7 +41,7 @@ Das Skript fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt 
    powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1
    ```
 
-   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `weverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe.
+   Der Installer fragt das Datenverzeichnis und den Dateinamen der SQLite-Datenbank ab. Der Vorgabewert für die Datenbankdatei ist `weverein.db`; gültig ist ein Dateiname mit der Endung `.db` ohne Pfadangabe. Auf Wunsch erzeugt die Anwendung beim Erststart ein VAPID-Schlüsselpaar für Web Push; dafür wird eine Kontaktadresse (`mailto:` oder `https:`) abgefragt, Vorgabe ist `mailto:<Administrator-E-Mail-Adresse>`. Node.js, npm oder npx sind dafür nicht erforderlich.
 
 4. Die angezeigte Adresse öffnen und mit dem angelegten Administrationskonto anmelden.
 

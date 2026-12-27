@@ -63,7 +63,8 @@ public sealed class EventInvitationService(
             recipients.Add(new EventInvitationRecipientPreview(name, email));
         }
         return new EventInvitationPreviewResponse(eventItem.EventId, eventItem.Title, eventItem.StartsAt,
-            eventItem.EndsAt, isResend, recipients.Count, skipped.Count, recipients, skipped);
+            eventItem.EndsAt, isResend, recipients.Count, skipped.Count, recipients, skipped)
+        { TargetIds = candidates.Where(x => !x.IsDeleted).Select(x => x.MemberId).ToArray() };
     }
 
     /// <summary>Versendet die bestätigte Einladung an den ermittelten Empfängerkreis.</summary>
@@ -79,6 +80,7 @@ public sealed class EventInvitationService(
                 : "Es sind keine adressierbaren Empfänger vorhanden.");
         var eventItem = await db.Events.AsNoTracking().Include(item => item.Location)
             .SingleAsync(item => item.OrganizationId == organizationId && item.EventId == eventId, cancellationToken);
+        EnsureInvitable(eventItem);
         var effective = await smtpSettings.GetEffectiveAsync(organizationId, cancellationToken);
         if (!effective.IsComplete())
             throw new SmtpConfigurationException("Die SMTP-Konfiguration ist unvollständig.");
@@ -142,6 +144,13 @@ public sealed class EventInvitationService(
             Status = failed == 0 ? "Sent" : success == 0 ? "Failed" : "PartiallyFailed"
         };
         db.EventInvitations.Add(invitation);
+        if (!preview.IsResend)
+        {
+            db.EventInvitationRecipients.AddRange(preview.TargetIds.Select(id => new EventInvitationRecipient
+            {
+                OrganizationId = organizationId, EventInvitationId = invitation.EventInvitationId, MemberId = id
+            }));
+        }
         db.EmailLogs.AddRange(logs);
         db.AuditEntries.Add(new AuditEntry
         {
@@ -162,6 +171,7 @@ public sealed class EventInvitationService(
     /// <summary>Prüft, ob ein gespeicherter Termin vollständig einladbar ist.</summary>
     private static void EnsureInvitable(Event eventItem)
     {
+        if (eventItem.CancelledAt != null) throw new ArgumentException("Der Termin wurde abgesagt.");
         if (string.IsNullOrWhiteSpace(eventItem.Title))
             throw new ArgumentException("Der Termin benötigt einen Titel.");
         if (eventItem.StartsAt == default || eventItem.EndsAt == default || eventItem.EndsAt < eventItem.StartsAt)
@@ -218,7 +228,7 @@ public sealed class EventInvitationService(
     }
 
     /// <summary>Formatiert einen UTC-Zeitpunkt in der Zeitzone der Organisation.</summary>
-    private static string FormatLocal(DateTimeOffset value, string timeZoneId)
+    internal static string FormatLocal(DateTimeOffset value, string timeZoneId)
     {
         try { return TimeZoneInfo.ConvertTime(value, TimeZoneInfo.FindSystemTimeZoneById(timeZoneId)).ToString("dd.MM.yyyy HH:mm"); }
         catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException)

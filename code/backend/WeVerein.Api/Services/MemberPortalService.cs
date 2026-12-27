@@ -103,6 +103,8 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         if (fields is not null) preference.VisibleProfileFields = JsonSerializer.Serialize(fields);
         if (request.NotificationSettings is not null)
         {
+            if (request.NotificationSettings.Keys.Any(key => key != "email"))
+                throw new ArgumentException("Die persönlichen Benachrichtigungskanäle kann nur das Mitglied ändern.");
             var merged = ReadNotificationSettings(preference);
             foreach (var entry in request.NotificationSettings) merged[entry.Key] = entry.Value;
             preference.NotificationSettings = JsonSerializer.Serialize(merged);
@@ -644,7 +646,7 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
     }
 
     /// <summary>Liest Benachrichtigungseinstellungen defensiv und ergänzt die Standardeinstellung.</summary>
-    private static Dictionary<string, bool> ReadNotificationSettings(PortalPreference preference)
+    internal static Dictionary<string, bool> ReadNotificationSettings(PortalPreference preference)
     {
         var settings = new Dictionary<string, bool>(StringComparer.Ordinal) { ["email"] = true };
         try

@@ -83,6 +83,8 @@ function Test-Lifecycle([bool]$Https) {
         'Administrator-E-Mail'        = 'admin@example.org'
         'Administratorkennwort'       = $password
         'Kennwort wiederholen'        = $password
+        'VAPID-Schluesselpaar'        = 'j'
+        'Kontaktadresse fuer Web Push' = 'mailto:admin@example.org'
     }
     $common = @{ InstallDirectory = $directory; SkipPull = -not $hasImageArchive }
     try {
@@ -92,12 +94,20 @@ function Test-Lifecycle([bool]$Https) {
         }
         & $installer @common -ImagePrefix $ImagePrefix -Version $Version -ProjectName $project
         Assert-Login $baseUrl "$name`: Anmeldung nach der Installation"
+        $cookieFile = Join-Path $root "cookies-$name.txt"
+        $loginBody = Join-Path $root 'login.json'
+        $loginStatus = & $curl -k -s -o $(if ($env:OS -eq 'Windows_NT') { 'NUL' } else { '/dev/null' }) -w '%{http_code}' -c $cookieFile -H 'Content-Type: application/json' --data-binary "@$loginBody" "$baseUrl/api/auth/login"
+        Assert-True ($loginStatus -match '^20[04]$') "$name`: Anmeldung fuer Web-Push-Pruefung"
+        $webPushJson = & $curl -k -s -b $cookieFile "$baseUrl/api/organization/web-push-settings"
+        Assert-True ("$webPushJson" -match '"isConfigured":true' -and "$webPushJson" -match '"hasPrivateKey":true' -and "$webPushJson" -match '"usesFallback":false' -and "$webPushJson" -match '"subject":"mailto:admin@example.org"') "$name`: Web Push ist mit erzeugtem VAPID-Schluesselpaar konfiguriert"
         Assert-True ((Get-Status @("$baseUrl/")) -eq '200') "$name`: Oberflaeche wird ausgeliefert"
         Assert-True (@(Get-ChildItem $backups -Filter 'weverein-*.db').Count -gt 0) "$name`: erste Sicherung vorhanden"
         $environment = & docker inspect "$project-api-1" --format '{{json .Config.Env}}'
         Assert-True (-not "$environment".Contains('Installer-Test-2026')) "$name`: kein Administratorkennwort im Container"
+        Assert-True (-not "$environment".Contains('Bootstrap__WebPushGenerateKeyPair')) "$name`: keine Web-Push-Bootstrap-Angabe im Container"
         $configuration = [System.IO.File]::ReadAllText((Join-Path $directory '.env'))
         Assert-True (-not $configuration.Contains($password) -and -not $configuration.Contains($certificatePassword)) "$name`: keine Kennwoerter in .env"
+        Assert-True (-not $configuration.Contains('Bootstrap__WebPush')) "$name`: keine Web-Push-Bootstrap-Angabe in .env"
         Assert-True ($configuration.Contains("DATABASE_FILE_NAME=$databaseFileName")) "$name`: Datenbankname in .env"
         if ($Https) {
             $location = & $curl -s -o $(if ($env:OS -eq 'Windows_NT') { 'NUL' } else { '/dev/null' }) -w '%{redirect_url}' "http://localhost:$HttpPort/start"

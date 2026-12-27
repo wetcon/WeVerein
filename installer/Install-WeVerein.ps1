@@ -25,9 +25,20 @@ function Read-Value([string]$Prompt, [string]$Default = '') {
     return $value
 }
 
-# Stellt eine Ja/Nein-Frage; ohne Eingabe gilt Nein.
-function Read-YesNo([string]$Prompt) {
-    return "$(Read-Host "$Prompt (j/N)")" -match '^(j|y)$'
+# Stellt eine Ja/Nein-Frage; ohne Eingabe gilt Nein, mit DefaultYes Ja.
+function Read-YesNo([string]$Prompt, [switch]$DefaultYes) {
+    $suffix = if ($DefaultYes) { '(J/n)' } else { '(j/N)' }
+    $answer = "$(Read-Host "$Prompt $suffix")".Trim()
+    if ([string]::IsNullOrWhiteSpace($answer)) { return [bool]$DefaultYes }
+    return $answer -match '^(j|y)$'
+}
+
+# Prueft eine VAPID-Kontaktadresse auf absolute https:- oder mailto:-Angabe bis 500 Zeichen.
+function Test-WebPushSubject([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or $Value.Trim().Length -gt 500) { return $false }
+    $uri = $null
+    if (-not [System.Uri]::TryCreate($Value.Trim(), [System.UriKind]::Absolute, [ref]$uri)) { return $false }
+    return $uri.Scheme -eq 'https' -or $uri.Scheme -eq 'mailto'
 }
 
 # Fragt ein Kennwort verdeckt ab und liefert es als Klartext fuer den laufenden Prozess.
@@ -329,6 +340,20 @@ function Install-WeVerein {
         Write-Host 'Das Kennwort erfuellt die Richtlinie nicht.'
     }
 
+    Write-Host 'Web Push'
+    $webPushGenerateKeyPair = Read-YesNo 'VAPID-Schluesselpaar fuer Web Push erzeugen und hinterlegen?' -DefaultYes
+    $webPushSubject = ''
+    if ($webPushGenerateKeyPair) {
+        $defaultWebPushSubject = "mailto:$adminEmail"
+        do {
+            $webPushSubject = Read-Value 'Kontaktadresse fuer Web Push (mailto: oder https:)' $defaultWebPushSubject
+            if (-not (Test-WebPushSubject $webPushSubject)) {
+                Write-Host 'Bitte eine gueltige mailto:- oder https:-Adresse angeben.'
+            }
+        } while (-not (Test-WebPushSubject $webPushSubject))
+        $webPushSubject = $webPushSubject.Trim()
+    }
+
     New-Item -ItemType Directory -Force -Path $InstallDirectory | Out-Null
     $envLines = @(
         "WEVEREIN_PROJECT_NAME=$ProjectName",
@@ -362,6 +387,10 @@ function Install-WeVerein {
         $env:BOOTSTRAP_ORGANIZATION_NAME = $organizationName
         $env:BOOTSTRAP_ADMINISTRATOR_EMAIL = $adminEmail
         $env:BOOTSTRAP_ADMINISTRATOR_PASSWORD = $adminPassword
+        if ($webPushGenerateKeyPair) {
+            $env:Bootstrap__WebPushGenerateKeyPair = 'true'
+            $env:Bootstrap__WebPushSubject = $webPushSubject
+        }
         Start-Stack
         # Der zweite Start erzeugt die Container ohne Erstzugangsdaten neu, damit das Kennwort nicht in Docker verbleibt.
         Clear-Secrets
@@ -397,11 +426,13 @@ function Install-WeVerein {
     Write-Host "Sicherungsordner: $backupDirectory"
     Write-Host "Konfiguration: $EnvFile"
     Write-Host "Administrator: $adminEmail"
+    if ($webPushGenerateKeyPair) { Write-Host 'Web Push: mit erzeugtem VAPID-Schluesselpaar eingerichtet' }
+    else { Write-Host 'Web Push: nicht eingerichtet' }
 }
 
 # Entfernt Kennwoerter und Erstzugangsdaten aus der Prozessumgebung.
 function Clear-Secrets {
-    Remove-Item Env:BOOTSTRAP_ORGANIZATION_NAME, Env:BOOTSTRAP_ADMINISTRATOR_EMAIL, Env:BOOTSTRAP_ADMINISTRATOR_PASSWORD, Env:TLS_CERT_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:BOOTSTRAP_ORGANIZATION_NAME, Env:BOOTSTRAP_ADMINISTRATOR_EMAIL, Env:BOOTSTRAP_ADMINISTRATOR_PASSWORD, Env:Bootstrap__WebPushGenerateKeyPair, Env:Bootstrap__WebPushSubject, Env:TLS_CERT_PASSWORD -ErrorAction SilentlyContinue
 }
 
 $isInstalled = (Test-Path -LiteralPath $EnvFile) -and (Test-Path -LiteralPath $ComposeBase)

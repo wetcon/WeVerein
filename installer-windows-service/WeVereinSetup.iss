@@ -54,6 +54,8 @@ var
   NetworkOptionsPage: TInputOptionWizardPage;
   NetworkPage: TInputQueryWizardPage;
   AdminPage: TInputQueryWizardPage;
+  WebPushOptionsPage: TInputOptionWizardPage;
+  WebPushPage: TInputQueryWizardPage;
   CertificatePage: TInputQueryWizardPage;
   ExistingInstall: Boolean;
   ExistingInstallDirectory: String;
@@ -147,6 +149,16 @@ begin
   else Result := Trim(DataPage.Values[2]);
 end;
 
+function IsValidWebPushSubject(const Value: String): Boolean;
+var
+  Subject: String;
+begin
+  Subject := Trim(Value);
+  Result := (Length(Subject) > 0) and (Length(Subject) <= 500) and
+    (((CompareText(Copy(Subject, 1, 7), 'mailto:') = 0) and (Length(Subject) > 7)) or
+     ((CompareText(Copy(Subject, 1, 8), 'https://') = 0) and (Length(Subject) > 8)));
+end;
+
 function IsValidDatabaseFileName(const Value: String): Boolean;
 var
   Name: String;
@@ -196,6 +208,18 @@ begin
   else Result := NetworkPage.Values[3];
 end;
 
+function CurrentWebPushGenerateKeyPair: Boolean;
+begin
+  if ExistingInstall or IsCertificateMode then Result := False
+  else Result := WebPushOptionsPage.Values[0];
+end;
+
+function CurrentWebPushSubject: String;
+begin
+  if ExistingInstall or IsCertificateMode or (not WebPushOptionsPage.Values[0]) then Result := ''
+  else Result := Trim(WebPushPage.Values[0]);
+end;
+
 function BuildParametersJson: String;
 var
   BackupEnabled: Boolean;
@@ -219,6 +243,8 @@ begin
     '  "OrganizationName": ' + JsonString(Trim(AdminPage.Values[0])) + ',' + #13#10 +
     '  "AdministratorEmail": ' + JsonString(Trim(AdminPage.Values[1])) + ',' + #13#10 +
     '  "AdministratorPassword": ' + JsonString(AdminPage.Values[2]) + ',' + #13#10 +
+    '  "WebPushGenerateKeyPair": ' + JsonBool(CurrentWebPushGenerateKeyPair) + ',' + #13#10 +
+    '  "WebPushSubject": ' + JsonString(CurrentWebPushSubject) + ',' + #13#10 +
     '  "BackupEnabled": ' + JsonBool(BackupEnabled) + ',' + #13#10 +
     '  "BackupSchedule": ' + Trim(BackupPage.Values[0]) + ',' + #13#10 +
     '  "BackupRetentionPeriod": ' + Trim(BackupPage.Values[1]) + ',' + #13#10 +
@@ -380,7 +406,19 @@ begin
   AdminPage.Values[2] := '';
   AdminPage.Values[3] := '';
 
-  CertificatePage := CreateInputQueryPage(AdminPage.ID,
+  WebPushOptionsPage := CreateInputOptionPage(AdminPage.ID,
+    'Web Push', 'VAPID-Schluesselpaar erzeugen',
+    'Web Push kann direkt bei der Einrichtung mit einem neuen VAPID-Schluesselpaar konfiguriert werden. Die Schluessel werden verschluesselt in der Datenbank gespeichert.', False, False);
+  WebPushOptionsPage.Add('VAPID-Schluesselpaar fuer Web Push erzeugen und hinterlegen');
+  WebPushOptionsPage.Values[0] := True;
+
+  WebPushPage := CreateInputQueryPage(WebPushOptionsPage.ID,
+    'Web Push', 'Kontaktadresse',
+    'Bitte eine absolute https:- oder mailto:-Adresse mit hoechstens 500 Zeichen angeben.');
+  WebPushPage.Add('Kontaktadresse fuer Web Push', False);
+  WebPushPage.Values[0] := '';
+
+  CertificatePage := CreateInputQueryPage(WebPushPage.ID,
     'TLS-Zertifikat aendern', 'Neues Zertifikat auswaehlen',
     'Das Zertifikat wird in den Windows-Zertifikatsspeicher importiert und der Dienst neu gestartet.');
   CertificatePage.Add('Pfad zur PFX-Zertifikatsdatei', False);
@@ -425,6 +463,10 @@ begin
     if ExistingInstall or IsCertificateMode then Result := True;
   end
   else if PageID = AdminPage.ID then
+  begin
+    if ExistingInstall or IsCertificateMode then Result := True;
+  end
+  else if (PageID = WebPushOptionsPage.ID) or (PageID = WebPushPage.ID) then
   begin
     if ExistingInstall or IsCertificateMode then Result := True;
   end
@@ -536,6 +578,17 @@ begin
       Result := False;
       Exit;
     end;
+    if (not ExistingInstall) and (not IsCertificateMode) and (Trim(WebPushPage.Values[0]) = '') then
+      WebPushPage.Values[0] := 'mailto:' + Trim(AdminPage.Values[1]);
+  end
+  else if CurPageID = WebPushPage.ID then
+  begin
+    if WebPushOptionsPage.Values[0] and (not IsValidWebPushSubject(WebPushPage.Values[0])) then
+    begin
+      MsgBox('Bitte eine gueltige Kontaktadresse mit mailto: oder https: und hoechstens 500 Zeichen eingeben.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
   end
   else if CurPageID = CertificatePage.ID then
   begin
@@ -636,6 +689,13 @@ begin
   begin
     RunSetupHelper('RollbackUpgrade');
   end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (not ExistingInstall) and IsInstallMode and WebPushOptionsPage.Values[0] then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'Web Push wurde mit einem erzeugten VAPID-Schluesselpaar eingerichtet.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

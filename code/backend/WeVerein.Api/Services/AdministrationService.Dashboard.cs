@@ -124,7 +124,7 @@ public sealed partial class AdministrationService
     private async Task LoadUpcomingEventsAsync(
         DashboardResponse result, Guid organizationId, DateTimeOffset now, CancellationToken ct)
     {
-        var events = db.Events.AsNoTracking().Where(item => item.OrganizationId == organizationId && item.StartsAt >= now);
+        var events = db.Events.AsNoTracking().Where(item => item.OrganizationId == organizationId && item.CancelledAt == null && item.StartsAt >= now);
         result.UpcomingEvents = await events.CountAsync(ct);
         result.UpcomingEventList = await events
             .OrderBy(item => item.StartsAt).ThenBy(item => item.EventId)

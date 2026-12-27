@@ -97,6 +97,14 @@ function Test-PasswordPolicy([string]$Password) {
     return $true
 }
 
+# Prueft eine VAPID-Kontaktadresse auf absolute https:- oder mailto:-Angabe bis 500 Zeichen.
+function Test-WebPushSubject([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or $Value.Trim().Length -gt 500) { return $false }
+    $uri = $null
+    if (-not [System.Uri]::TryCreate($Value.Trim(), [System.UriKind]::Absolute, [ref]$uri)) { return $false }
+    return $uri.Scheme -eq 'https' -or $uri.Scheme -eq 'mailto'
+}
+
 # Laedt eine PFX-Datei zur Pruefung und verlangt einen privaten Schluessel.
 function Assert-CertificateFile([string]$Path, [string]$Password) {
     if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Der Pfad zur PFX-Zertifikatsdatei darf nicht leer sein.' }
@@ -181,6 +189,11 @@ function Assert-InstallParameters($Parameters, [bool]$SkipPortCheck = $false) {
     if (-not (Test-PasswordPolicy $adminPassword)) {
         throw 'Das Administratorkennwort erfuellt die Kennwortrichtlinie nicht.'
     }
+    $webPushGenerateKeyPair = [bool](Get-ParameterValue $Parameters 'WebPushGenerateKeyPair' $false)
+    $webPushSubject = if ($webPushGenerateKeyPair) { ([string](Get-ParameterValue $Parameters 'WebPushSubject' '')).Trim() } else { '' }
+    if ($webPushGenerateKeyPair -and -not (Test-WebPushSubject $webPushSubject)) {
+        throw 'Die Kontaktadresse fuer Web Push muss eine gueltige https:- oder mailto:-Adresse mit hoechstens 500 Zeichen sein.'
+    }
     return @{
         InstallDirectory = $installDirectory
         DataDirectory = $dataDirectory
@@ -197,6 +210,8 @@ function Assert-InstallParameters($Parameters, [bool]$SkipPortCheck = $false) {
         OrganizationName = $organizationName
         AdministratorEmail = $adminEmail
         AdministratorPassword = $adminPassword
+        WebPushGenerateKeyPair = $webPushGenerateKeyPair
+        WebPushSubject = $webPushSubject
     }
 }
 
@@ -581,14 +596,23 @@ function Remove-WeVereinService {
     }
 }
 
-# Hinterlegt die Bootstrap-Zugangsdaten voruebergehend in der Dienstumgebung.
-function Set-WeVereinBootstrapEnvironment($Values) {
+# Liefert die voruebergehenden Bootstrap-Angaben fuer den ersten Dienststart.
+function Get-WeVereinBootstrapEnvironment($Values) {
     $environment = @(
         "Bootstrap__OrganizationName=$($Values.OrganizationName)",
         "Bootstrap__AdministratorEmail=$($Values.AdministratorEmail)",
         "Bootstrap__AdministratorPassword=$($Values.AdministratorPassword)"
     )
-    New-ItemProperty -Path $script:WeVereinServiceRegistryPath -Name 'Environment' -PropertyType MultiString -Value $environment -Force | Out-Null
+    if ($Values.WebPushGenerateKeyPair) {
+        $environment += 'Bootstrap__WebPushGenerateKeyPair=true'
+        $environment += "Bootstrap__WebPushSubject=$($Values.WebPushSubject)"
+    }
+    return $environment
+}
+
+# Hinterlegt die Bootstrap-Zugangsdaten voruebergehend in der Dienstumgebung.
+function Set-WeVereinBootstrapEnvironment($Values) {
+    New-ItemProperty -Path $script:WeVereinServiceRegistryPath -Name 'Environment' -PropertyType MultiString -Value (Get-WeVereinBootstrapEnvironment $Values) -Force | Out-Null
 }
 
 # Entfernt die Bootstrap-Zugangsdaten aus der Dienstumgebung.
@@ -662,6 +686,29 @@ function Test-LocalLogin([string]$BaseUrl, [string]$Email, [string]$Password) {
     }
     catch {
         throw "Die Anmeldung mit dem Administratorkonto ist fehlgeschlagen: $($_.Exception.Message)"
+    }
+}
+
+# Prueft nach der Ersteinrichtung, dass die erzeugten Web-Push-Schluessel gespeichert und verwendbar sind.
+function Test-LocalWebPushSettings([string]$BaseUrl, [string]$Email, [string]$Password, [string]$Subject) {
+    Initialize-LocalHttpsClient
+    $body = @{ email = $Email; password = $Password; rememberMe = $false } | ConvertTo-Json
+    try {
+        $webSession = $null
+        $loginResponse = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' `
+            -Body $body -Uri "$BaseUrl/api/auth/login" -TimeoutSec 30 -SessionVariable webSession
+        if ($loginResponse.StatusCode -lt 200 -or $loginResponse.StatusCode -ge 300) {
+            throw "Unerwarteter HTTP-Status $($loginResponse.StatusCode)."
+        }
+        $response = Invoke-WebRequest -UseBasicParsing -WebSession $webSession `
+            -Uri "$BaseUrl/api/organization/web-push-settings" -TimeoutSec 30
+        $settings = $response.Content | ConvertFrom-Json
+        if (-not $settings.isConfigured -or -not $settings.hasPrivateKey -or $settings.usesFallback -or $settings.subject -ne $Subject) {
+            throw 'Die Web-Push-Einstellungen sind nach der Einrichtung nicht vollstaendig konfiguriert.'
+        }
+    }
+    catch {
+        throw "Die Pruefung der Web-Push-Einrichtung ist fehlgeschlagen: $($_.Exception.Message)"
     }
 }
 
@@ -805,6 +852,9 @@ function Install-WeVereinService($Parameters) {
         Stop-WeVereinService
         Start-WeVereinService
         $baseUrl = Wait-HealthReady $configPath 120
+        if ($values.WebPushGenerateKeyPair) {
+            Test-LocalWebPushSettings $baseUrl $values.AdministratorEmail $values.AdministratorPassword $values.WebPushSubject
+        }
         if ($values.BackupEnabled) {
             $artifact = Wait-BackupArtifact $values.BackupDirectory 60
             Write-Log "Erste Sicherung erstellt: $artifact"
@@ -815,6 +865,8 @@ function Install-WeVereinService($Parameters) {
         Write-Log "Datenordner: $($values.DataDirectory)"
         Write-Log "Sicherungsordner: $($values.BackupDirectory)"
         Write-Log "Konfiguration: $configPath"
+        if ($values.WebPushGenerateKeyPair) { Write-Log 'Web Push ist mit einem erzeugten VAPID-Schluesselpaar eingerichtet.' }
+        else { Write-Log 'Web Push ist nicht eingerichtet.' }
     }
     catch {
         $failure = $_.Exception.Message

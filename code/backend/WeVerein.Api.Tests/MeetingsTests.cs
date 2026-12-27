@@ -6,7 +6,10 @@ using WeVerein.Api.Domain;
 using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace WeVerein.Api.Tests;
 
@@ -242,6 +245,138 @@ public sealed class MeetingsTests
 
         Assert.True(await controller.DeleteAttachment(created.MeetingId, upload.MeetingAttachmentId, CancellationToken.None) is NoContentResult);
         Assert.Null(await service.GetMemberAttachmentAsync(allowedAccount, created.MeetingId, upload.MeetingAttachmentId, CancellationToken.None));
+    }
+
+    /// <summary>Erhält Protokoll und Beschlusszuordnung beim Umsortieren und schützt dokumentierte Punkte.</summary>
+    [Fact]
+    public async Task AgendaItemIdsPreserveDocumentationWhenReorderedAndProtectRemoval()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var controller = CreateController(db, organizationId, actorId);
+        var created = await CreateMeeting(controller);
+        var agenda = await Agenda(controller, created.MeetingId, "Begrüßung", "Kassenbericht");
+        var first = agenda[0]; var second = agenda[1];
+
+        var saved = await controller.UpdateMinutes(created.MeetingId, new UpdateMeetingMinutesRequest
+        {
+            Minutes = "Allgemeiner Hinweis",
+            Items = [new() { AgendaItemId = first, Minutes = "Text Begrüßung" }, new() { AgendaItemId = second, Minutes = "Text Kasse" }],
+            Resolutions = [new() { AgendaItemId = first, Text = "Beschluss zur Begrüßung", Result = "Angenommen" }]
+        }, CancellationToken.None);
+        var savedResponse = Assert.IsType<MeetingResponse>(Assert.IsType<OkObjectResult>(saved.Result).Value);
+        Assert.Equal(first, savedResponse.Resolutions.Single().AgendaItemId);
+
+        var reordered = await controller.UpdateAgenda(created.MeetingId, new UpdateMeetingAgendaRequest
+        {
+            Entries = [new() { AgendaItemId = second, Title = "Kassenbericht" }, new() { AgendaItemId = first, Title = "Begrüßung" }]
+        }, CancellationToken.None);
+        var reorderedResponse = Assert.IsType<MeetingResponse>(Assert.IsType<OkObjectResult>(reordered.Result).Value);
+        Assert.Equal(new[] { second, first }, reorderedResponse.AgendaItems!.Select(item => item.AgendaItemId));
+        Assert.Equal("Text Kasse", reorderedResponse.AgendaItems![0].Minutes);
+        Assert.Equal("Text Begrüßung", reorderedResponse.AgendaItems![1].Minutes);
+        Assert.Equal(first, reorderedResponse.Resolutions.Single().AgendaItemId);
+
+        var removal = await controller.UpdateAgenda(created.MeetingId, new UpdateMeetingAgendaRequest
+        {
+            Entries = [new() { AgendaItemId = second, Title = "Kassenbericht" }]
+        }, CancellationToken.None);
+        var errors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(removal.Result).Value).Errors;
+        Assert.Contains("Begrüßung", Assert.Single(errors).Value.Single());
+        db.ChangeTracker.Clear();
+        var persisted = await new MeetingService(db).GetMeetingAsync(organizationId, created.MeetingId, CancellationToken.None);
+        Assert.Equal(2, persisted!.AgendaItems!.Count);
+        Assert.Single(persisted.Resolutions);
+    }
+
+    /// <summary>Speichert Protokoll und Beschlüsse nur gemeinsam gültig und weist fremde Tagesordnungspunkte zurück.</summary>
+    [Fact]
+    public async Task MinutesAreSavedTogetherAndRejectInvalidOrForeignItemsWithoutChanges()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var controller = CreateController(db, organizationId, actorId);
+        var firstMeeting = await CreateMeeting(controller);
+        var secondMeeting = await CreateMeeting(controller);
+        var firstAgenda = await Agenda(controller, firstMeeting.MeetingId, "Punkt A", "Punkt B");
+        var foreignAgenda = await Agenda(controller, secondMeeting.MeetingId, "Fremder Punkt");
+
+        var valid = await controller.UpdateMinutes(firstMeeting.MeetingId, new UpdateMeetingMinutesRequest
+        {
+            Minutes = "Allgemein gespeichert",
+            Items = [new() { AgendaItemId = firstAgenda[0], Minutes = "Abschnitt A" }],
+            Resolutions = [new() { AgendaItemId = firstAgenda[0], Text = "Erster Beschluss", Result = "Angenommen" }]
+        }, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(valid.Result);
+
+        var invalid = await controller.UpdateMinutes(firstMeeting.MeetingId, new UpdateMeetingMinutesRequest
+        {
+            Minutes = "Darf nicht gespeichert werden",
+            Items = [new() { AgendaItemId = firstAgenda[0], Minutes = "Geänderter Abschnitt" }],
+            Resolutions = [new() { AgendaItemId = firstAgenda[0], Text = "Ungültiger Beschluss", Result = " " }]
+        }, CancellationToken.None);
+        var invalidErrors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(invalid.Result).Value).Errors;
+        Assert.Contains("resolutions[0].result", invalidErrors.Keys);
+
+        var foreign = await controller.UpdateMinutes(firstMeeting.MeetingId, new UpdateMeetingMinutesRequest
+        {
+            Minutes = "Auch nicht speichern",
+            Items = [new() { AgendaItemId = foreignAgenda[0], Minutes = "Fremd" }],
+            Resolutions = []
+        }, CancellationToken.None);
+        Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(foreign.Result).Value);
+
+        db.ChangeTracker.Clear();
+        var persisted = await new MeetingService(db).GetMeetingAsync(organizationId, firstMeeting.MeetingId, CancellationToken.None);
+        Assert.Equal("Allgemein gespeichert", persisted!.Minutes);
+        Assert.Equal("Abschnitt A", persisted.AgendaItems!.Single(item => item.AgendaItemId == firstAgenda[0]).Minutes);
+        Assert.Equal("Erster Beschluss", persisted.Resolutions.Single().Text);
+        var audits = await db.AuditEntries.Where(entry => entry.Action == "ResolutionRecorded").ToListAsync();
+        Assert.Single(audits);
+    }
+
+    /// <summary>Übernimmt veraltete Tagesordnungseinträge bei der Migration als geordnete Punkte mit Kennungen.</summary>
+    [Fact]
+    public async Task MigrationBackfillsLegacyAgendaIntoStableAgendaItems()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options;
+        await using var db = new WeVereinDbContext(options);
+        await db.Database.GetService<IMigrator>().MigrateAsync("20261227132654_AddMemberHonorComment");
+        var organizationId = Guid.NewGuid(); var eventId = Guid.NewGuid(); var meetingId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Events.Add(new Event
+        {
+            EventId = eventId, OrganizationId = organizationId, Title = "Vorstandssitzung",
+            StartsAt = new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero),
+            EndsAt = new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero)
+        });
+        db.Meetings.Add(new Meeting
+        {
+            MeetingId = meetingId, OrganizationId = organizationId, EventId = eventId,
+            Agenda = "[\"Begrüßung\",\"Kassenbericht\"]", Status = "Draft"
+        });
+        await db.SaveChangesAsync();
+
+        await db.Database.GetService<IMigrator>().MigrateAsync();
+        db.ChangeTracker.Clear();
+        var items = await db.MeetingAgendaItems.Where(item => item.MeetingId == meetingId)
+            .OrderBy(item => item.SortOrder).ToListAsync();
+        Assert.Equal(new[] { "Begrüßung", "Kassenbericht" }, items.Select(item => item.Title));
+        Assert.Equal(new[] { 0, 1 }, items.Select(item => item.SortOrder));
+        Assert.All(items, item => Assert.Equal(organizationId, item.OrganizationId));
+        Assert.Equal(2, items.Select(item => item.AgendaItemId).Distinct().Count());
+    }
+
+    private static async Task<Guid[]> Agenda(MeetingsController controller, Guid meetingId, params string[] titles)
+    {
+        var result = await controller.UpdateAgenda(meetingId, new UpdateMeetingAgendaRequest
+        {
+            Entries = titles.Select(title => new MeetingAgendaEntryRequest { Title = title }).ToList()
+        }, CancellationToken.None);
+        var response = Assert.IsType<MeetingResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        return response.AgendaItems!.Select(item => item.AgendaItemId).ToArray();
     }
 
     private static WeVereinDbContext CreateDatabase() =>

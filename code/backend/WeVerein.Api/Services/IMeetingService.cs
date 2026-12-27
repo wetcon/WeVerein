@@ -8,7 +8,8 @@ public interface IMeetingService
     Task<MeetingListResponse> GetMeetingsAsync(Guid organizationId, int page, int pageSize, CancellationToken cancellationToken);
     Task<MeetingResponse?> GetMeetingAsync(Guid organizationId, Guid meetingId, CancellationToken cancellationToken);
     Task<MeetingResponse> CreateMeetingAsync(Guid organizationId, Guid actorId, CreateMeetingRequest request, CancellationToken cancellationToken);
-    Task<MeetingResponse?> UpdateAgendaAsync(Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<string> items, CancellationToken cancellationToken);
+    Task<MeetingResponse?> UpdateAgendaAsync(Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<MeetingAgendaEntryRequest> entries, CancellationToken cancellationToken);
+    Task<MeetingResponse?> UpdateMinutesAsync(Guid organizationId, Guid actorId, Guid meetingId, UpdateMeetingMinutesRequest request, CancellationToken cancellationToken);
     Task<MeetingResponse?> UpdateMeetingAsync(Guid organizationId, Guid actorId, Guid meetingId, UpdateMeetingRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<ResolutionResponse>?> GetResolutionsAsync(Guid organizationId, Guid meetingId, CancellationToken cancellationToken);
     Task<ResolutionResponse?> CreateResolutionAsync(Guid organizationId, Guid actorId, Guid meetingId, ResolutionRequest request, CancellationToken cancellationToken);

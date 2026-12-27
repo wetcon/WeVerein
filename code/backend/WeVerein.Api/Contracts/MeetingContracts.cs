@@ -44,6 +44,39 @@ public sealed record UpdateMeetingResolutionsRequest
 public sealed record UpdateMeetingAgendaRequest
 {
     public IReadOnlyList<string?>? Items { get; init; }
+    public IReadOnlyList<MeetingAgendaEntryRequest?>? Entries { get; init; }
+}
+
+/// <summary>Behält beim Ersetzen der Tagesordnung die Kennung eines bestehenden Punktes bei.</summary>
+public sealed record MeetingAgendaEntryRequest
+{
+    public Guid? AgendaItemId { get; init; }
+    public string? Title { get; init; }
+}
+
+/// <summary>Gemeinsame Änderung von allgemeinem Protokolltext, TOP-Texten und Beschlüssen.</summary>
+public sealed record UpdateMeetingMinutesRequest
+{
+    public string? Minutes { get; init; }
+    public IReadOnlyList<MeetingMinutesItemRequest?>? Items { get; init; }
+    public IReadOnlyList<MeetingMinutesResolutionRequest?>? Resolutions { get; init; }
+}
+
+/// <summary>Setzt den Protokolltext eines Tagesordnungspunkts.</summary>
+public sealed record MeetingMinutesItemRequest
+{
+    public Guid AgendaItemId { get; init; }
+    public string? Minutes { get; init; }
+}
+
+/// <summary>Legt einen Beschluss im Abschnitt an, ändert ihn oder entfernt ihn.</summary>
+public sealed record MeetingMinutesResolutionRequest
+{
+    public Guid? ResolutionId { get; init; }
+    public Guid? AgendaItemId { get; init; }
+    public string? Text { get; init; }
+    public string? Result { get; init; }
+    public bool Remove { get; init; }
 }
 
 /// <summary>Legt einen Beschluss einer Sitzung an oder ändert ihn.</summary>
@@ -52,6 +85,7 @@ public sealed record ResolutionRequest
     public string? Text { get; init; }
     public string? Result { get; init; }
     public DateTimeOffset? DecidedAt { get; init; }
+    public Guid? AgendaItemId { get; init; }
 }
 
 /// <summary>Beschreibt einen Beschluss samt Ergebnis und Beschlusszeitpunkt.</summary>
@@ -60,7 +94,15 @@ public sealed record ResolutionResponse(
     Guid MeetingId,
     string Text,
     string Result,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    Guid? AgendaItemId = null);
+
+/// <summary>Beschreibt einen Tagesordnungspunkt samt stabiler Kennung und Protokolltext.</summary>
+public sealed record MeetingAgendaItemResponse(
+    Guid AgendaItemId,
+    string Title,
+    int SortOrder,
+    string? Minutes);
 
 /// <summary>Beschreibt eine Sitzungsanlage ohne Dateiinhalte.</summary>
 public sealed record MeetingAttachmentResponse(
@@ -97,7 +139,8 @@ public sealed record MeetingResponse(
     DateTimeOffset? PublishedAt,
     IReadOnlyList<ResolutionResponse> Resolutions,
     IReadOnlyList<MeetingAttachmentResponse> Attachments,
-    string? VideoMeetingUrl = null);
+    string? VideoMeetingUrl = null,
+    IReadOnlyList<MeetingAgendaItemResponse>? AgendaItems = null);
 
 /// <summary>Enthält eine Seite der Sitzungen, ihre Gesamtzahl und die Zeitzone der Organisation.</summary>
 public sealed record MeetingListResponse(

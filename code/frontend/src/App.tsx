@@ -223,6 +223,8 @@ function AdministrationApp() {
     new URLSearchParams(window.location.search).get('aufgabe'))
   const [initialEventId, setInitialEventId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get('termin'))
+  const [initialMeetingId, setInitialMeetingId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('sitzung'))
   const [createMemberOnOpen, setCreateMemberOnOpen] = useState(false)
   const [communicationSection, setCommunicationSection] = useState<CommunicationSection>(communicationSectionFromLocation)
   const [integrationSection, setIntegrationSection] = useState<IntegrationSection>(integrationSectionFromLocation)
@@ -245,6 +247,7 @@ function AdministrationApp() {
       setInitialMemberId(new URLSearchParams(window.location.search).get('mitglied'))
       setInitialTaskId(new URLSearchParams(window.location.search).get('aufgabe'))
       setInitialEventId(new URLSearchParams(window.location.search).get('termin'))
+      setInitialMeetingId(new URLSearchParams(window.location.search).get('sitzung'))
       setCommunicationSection(communicationSectionFromLocation())
       setIntegrationSection(integrationSectionFromLocation())
       setCreateMemberOnOpen(false)
@@ -390,11 +393,12 @@ function AdministrationApp() {
   }
 
   /** Wechselt das Ziel und hält es als berechtigtes Sprungziel für die Anmeldung fest. */
-  const navigate = (page: ActivePage, options?: { memberId?: string; taskId?: string; eventId?: string; create?: boolean; section?: AdministrationSection; communicationSection?: CommunicationSection; integrationSection?: IntegrationSection; push?: boolean }) => {
+  const navigate = (page: ActivePage, options?: { memberId?: string; taskId?: string; eventId?: string; meetingId?: string; create?: boolean; section?: AdministrationSection; communicationSection?: CommunicationSection; integrationSection?: IntegrationSection; push?: boolean }) => {
     setActivePage(page)
     setInitialMemberId(options?.memberId ?? null)
     setInitialTaskId(options?.taskId ?? null)
     setInitialEventId(options?.eventId ?? null)
+    setInitialMeetingId(options?.meetingId ?? null)
     setCreateMemberOnOpen(options?.create ?? false)
     setInitialAdminSection(options?.section)
     if (options?.communicationSection) setCommunicationSection(options.communicationSection)
@@ -414,6 +418,8 @@ function AdministrationApp() {
     else url.searchParams.delete('aufgabe')
     if (page === 'events' && options?.eventId) url.searchParams.set('termin', options.eventId)
     else url.searchParams.delete('termin')
+    if (page === 'meetings' && options?.meetingId) url.searchParams.set('sitzung', options.meetingId)
+    else url.searchParams.delete('sitzung')
     if (options?.push) window.history.pushState(null, '', url)
     else window.history.replaceState(null, '', url)
   }
@@ -591,6 +597,9 @@ function AdministrationApp() {
       canWrite={view.session.permissions.includes('meetings.write')}
       permissions={view.session.permissions}
       busy={busy}
+      meetingId={initialMeetingId}
+      onSelectMeeting={(meetingId) => navigate('meetings', { meetingId, push: true })}
+      onBackToList={() => navigate('meetings')}
       onLogout={() => void logout()}
       onNavigateMembers={() => navigate('members')}
       onNavigateContacts={() => navigate('contacts')}

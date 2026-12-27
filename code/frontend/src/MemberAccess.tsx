@@ -42,10 +42,11 @@ type PortalMeeting = {
   endsAt: string
   locationName: string | null
   agenda: string[]
+  agendaItems?: { agendaItemId: string; title: string; sortOrder: number; minutes: string | null }[]
   minutes: string | null
   publishedAt: string | null
   videoMeetingUrl?: string | null
-  resolutions: { resolutionId: string; text: string; result: string; decidedAt: string }[]
+  resolutions: { resolutionId: string; agendaItemId?: string | null; text: string; result: string; decidedAt: string }[]
   attachments: { meetingAttachmentId: string; fileName: string; sizeBytes: number }[]
 }
 type PortalProfile = {
@@ -1500,9 +1501,13 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           {meetings.map((item) => <li key={item.meetingId} className="member-portal-item">
             <strong>{item.title}</strong>
             <span>{portalDateTime(item.startsAt, overview.timeZone)}{item.publishedAt && ` · veröffentlicht am ${portalDateTime(item.publishedAt, overview.timeZone)}`}</span>
-            {item.agenda.length > 0 && <><h3>Tagesordnung</h3><ol>{item.agenda.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ol></>}
+            {(item.agendaItems?.length ?? 0) > 0 ? <><h3>Tagesordnung und Protokoll</h3><ol>{item.agendaItems!.map((entry) => <li key={entry.agendaItemId}>
+              <strong>{entry.title}</strong>
+              {entry.minutes && <p className="meeting-minutes">{entry.minutes}</p>}
+              {item.resolutions.filter((resolution) => resolution.agendaItemId === entry.agendaItemId).map((resolution) => <p key={resolution.resolutionId}>{resolution.text} · Ergebnis: {resolution.result}</p>)}
+            </li>)}</ol></> : item.agenda.length > 0 && <><h3>Tagesordnung</h3><ol>{item.agenda.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ol></>}
             {item.minutes && <><h3>Protokoll</h3><p className="meeting-minutes">{item.minutes}</p></>}
-            {item.resolutions.length > 0 && <><h3>Beschlüsse</h3><ul>{item.resolutions.map((resolution) => <li key={resolution.resolutionId}>{resolution.text} · Ergebnis: {resolution.result}</li>)}</ul></>}
+            {item.resolutions.filter((resolution) => !resolution.agendaItemId).length > 0 && <><h3>Beschlüsse</h3><ul>{item.resolutions.filter((resolution) => !resolution.agendaItemId).map((resolution) => <li key={resolution.resolutionId}>{resolution.text} · Ergebnis: {resolution.result}</li>)}</ul></>}
             {item.videoMeetingUrl && <div className="profile-actions">
               <a className="dt-btn dt-btn--primary" href={item.videoMeetingUrl} target="_blank" rel="noopener noreferrer"><NavigationIcon name="integrations" />Videomeeting beitreten</a>
               <span className="dt-muted">Kamera- und Mikrofonberechtigungen werden beim externen Anbieter erteilt.</span>

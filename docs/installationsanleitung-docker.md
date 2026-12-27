@@ -102,7 +102,7 @@ Die Datei `.env` im Installationsordner ist die einzige Konfigurationsquelle der
 |---|---|
 | `WEVEREIN_PROJECT_NAME` | Name des Compose-Projekts, den der Installer verwendet. |
 | `WEVEREIN_IMAGE_PREFIX`, `WEVEREIN_VERSION` | Herkunft und Version der Images. |
-| `HTTP_BIND`, `HTTPS_BIND` | Netzwerkadresse der Ports. Ohne HTTPS ist HTTP an `127.0.0.1` gebunden, weil die Anmeldung von anderen Geräten HTTPS verlangt. Für einen Reverse Proxy auf einem anderen Rechner wird `HTTP_BIND` angepasst. |
+| `HTTP_BIND`, `HTTPS_BIND` | Netzwerkadresse der Ports. Ohne HTTPS ist HTTP standardmäßig an `127.0.0.1` gebunden; für Zugriff von anderen Geräten HTTPS aktivieren oder `HTTP_BIND` bewusst auf eine LAN-Adresse setzen und die unverschlüsselte Übertragung berücksichtigen. Für einen Reverse Proxy auf einem anderen Rechner wird `HTTP_BIND` angepasst. |
 | `HTTP_PORT`, `HTTPS_PORT` | Externe Ports des Webservers. |
 | `DATA_DIRECTORY`, `DATABASE_FILE_NAME`, `BACKUP_DIRECTORY` | Host-Ordner für die Datenbank, Dateiname der SQLite-Datenbank und Host-Ordner für Sicherungen. Der Installer fragt Datenverzeichnis und Dateinamen (Endung `.db`, ohne Pfadangabe) ab. |
 | `BACKUP_*` | Werte des Abschnitts `Backup` der API-Konfiguration. |

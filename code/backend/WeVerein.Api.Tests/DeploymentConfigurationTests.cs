@@ -9,8 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.DataProtection;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using WeVerein.Api.Contracts;
 using WeVerein.Api.Controllers;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -149,6 +151,46 @@ public sealed class DeploymentConfigurationTests
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if (File.Exists(databasePath)) File.Delete(databasePath);
+        }
+    }
+
+    /// <summary>Prüft, dass Produktions-Cookies im HTTP-Zugriff ohne Secure-Flag und im HTTPS-Zugriff mit Secure-Flag gesetzt werden.</summary>
+    [Fact]
+    public async Task ProductionCookiesFollowRequestScheme()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"weverein-cookies-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new ProductionCookieApplication(databasePath);
+            var login = new LoginRequest("admin@example.invalid", "ExamplePassword123!", false);
+            using var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("http://localhost"), HandleCookies = false
+            });
+            using var httpResponse = await httpClient.PostAsJsonAsync("/api/auth/login", login);
+            Assert.True(httpResponse.IsSuccessStatusCode, await httpResponse.Content.ReadAsStringAsync());
+            var httpCookie = Assert.Single(httpResponse.Headers.GetValues("Set-Cookie"),
+                value => value.StartsWith("DeinVerein.Auth=", StringComparison.Ordinal));
+            Assert.DoesNotContain("; secure", httpCookie, StringComparison.OrdinalIgnoreCase);
+
+            using var httpsClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"), HandleCookies = false
+            });
+            using var httpsResponse = await httpsClient.PostAsJsonAsync("/api/auth/login", login);
+            Assert.True(httpsResponse.IsSuccessStatusCode, await httpsResponse.Content.ReadAsStringAsync());
+            var httpsCookie = Assert.Single(httpsResponse.Headers.GetValues("Set-Cookie"),
+                value => value.StartsWith("DeinVerein.Auth=", StringComparison.Ordinal));
+            Assert.Contains("; secure", httpsCookie, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var file = databasePath + suffix;
+                if (File.Exists(file)) File.Delete(file);
+            }
         }
     }
 
@@ -311,6 +353,32 @@ public sealed class DeploymentConfigurationTests
         public string ContentRootPath { get; set; } = Path.GetTempPath();
         /// <summary>Dateianbieter des Inhaltspfads.</summary>
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    /// <summary>Startet die Anwendung im Produktionsmodus mit einer frischen Datenbank und Bootstrap-Administratorkonto.</summary>
+    private sealed class ProductionCookieApplication(string databasePath) : WebApplicationFactory<Program>
+    {
+        /// <summary>Konfiguriert Produktionsumgebung, Migrationen und Bootstrap-Werte für den Cookie-Test.</summary>
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Production");
+            var connectionString = $"Data Source={databasePath};Mode=ReadWriteCreate;Foreign Keys=True";
+            builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Database"] = connectionString,
+                    ["Database:ApplyMigrationsOnStartup"] = "true",
+                    ["Bootstrap:OrganizationName"] = "Testverein",
+                    ["Bootstrap:AdministratorEmail"] = "admin@example.invalid",
+                    ["Bootstrap:AdministratorPassword"] = "ExamplePassword123!"
+                }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<WeVereinDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<WeVereinDbContext>>();
+                services.AddDbContext<WeVereinDbContext>(options => options.UseSqlite(connectionString));
+            });
+        }
     }
 
     /// <summary>Startet die Anwendung im Produktionsmodus mit leerer Datenbank ohne Bootstrap-Werte.</summary>

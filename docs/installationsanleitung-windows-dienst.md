@@ -11,8 +11,8 @@ Die Windows-Dienst-Variante betreibt die gesamte Anwendung in einem Prozess. Das
 
 ```mermaid
 graph TB
-    Browser["Browser im LAN"] -->|"HTTPS (Port)"| Kestrel["WeVerein-Dienst (Kestrel)<br/>WebUI, API, TLS, HTTP-Weiterleitung"]
-    Local["Browser auf dem Rechner"] -->|"HTTP 127.0.0.1"| Kestrel
+    Browser["Browser im LAN"] -->|"HTTP (Port), mit HTTPS: HTTPS (Port)"| Kestrel["WeVerein-Dienst (Kestrel)<br/>WebUI, API, TLS, HTTP-Weiterleitung"]
+    Local["Browser auf dem Rechner"] -->|"HTTP (Port)"| Kestrel
     Kestrel -->|"EF Core"| Data[("SQLite<br/>{Datenordner}\data\{Datenbankdatei}<br/>Vorgabe weverein.db")]
     Kestrel -->|"Online-Backup"| Backups[("Sicherungen<br/>{Sicherungsordner}")]
     Kestrel -->|"Data Protection"| Keys[("Schlüssel<br/>{Datenordner}\keys")]
@@ -70,15 +70,15 @@ Der Paketinhalt besteht aus:
 7. Erst-Einrichtung ausfüllen: Vereinsname, Administrator-E-Mail, Administratorkennwort und Wiederholung.
 8. Die Installation starten; das Setup kopiert die Programmdateien und führt anschließend die Einrichtung aus.
 
-Das Setup prüft beim Weiter und vor der Installation die Eingaben, freie Ports, Schreibrechte, die Kennwortrichtlinie sowie das Zertifikat. Bei der Einrichtung importiert es das Zertifikat in den Zertifikatsspeicher `Lokaler Computer\Eigene Zertifikate`, erzeugt die Konfiguration, richtet den Dienst ein, setzt NTFS-Rechte, legt die Firewallregel an, startet den Dienst, prüft `/api/health/ready`, prüft die Anmeldung mit dem angelegten Administrationskonto und wartet auf die erste Sicherung.
+Das Setup prüft beim Weiter und vor der Installation die Eingaben, freie Ports, Schreibrechte, die Kennwortrichtlinie sowie das Zertifikat. Bei der Einrichtung importiert es das Zertifikat in den Zertifikatsspeicher `Lokaler Computer\Eigene Zertifikate`, erzeugt die Konfiguration, richtet den Dienst ein, setzt NTFS-Rechte, legt die Firewallregeln an, startet den Dienst, prüft `/api/health/ready`, prüft die Anmeldung mit dem angelegten Administrationskonto und wartet auf die erste Sicherung.
 
 - Das Administratorkennwort und das Zertifikatskennwort werden nicht in `weverein.json` geschrieben.
 - Das Bootstrap-Kennwort wird nur vorübergehend in der Dienstumgebung für den Erststart benötigt und nach erfolgreicher Einrichtung wieder entfernt; anschließend wird der Dienst neu gestartet.
-- Bei einem Fehler während der Installation entfernt das Setup Dienst, importiertes Zertifikat, Firewallregel und die kopierten Programmdateien; der Datenordner und bereits erstellte Sicherungen bleiben erhalten.
+- Bei einem Fehler während der Installation entfernt das Setup Dienst, importiertes Zertifikat, Firewallregeln und die kopierten Programmdateien; der Datenordner und bereits erstellte Sicherungen bleiben erhalten.
 - Nach erfolgreicher Installation zeigt das Setup die Adresse der Anwendung, die Speicherorte und den Pfad der Konfigurationsdatei an.
 - Die Anwendung erscheint unter „Apps & Features“ mit Version und Deinstallationsfunktion.
 
-Ohne HTTPS bindet der HTTP-Endpunkt ausschließlich an `127.0.0.1`; WeVerein ist dann nur auf dem Installationsrechner erreichbar. Für den Zugriff aus dem LAN ist HTTPS mit Zertifikat erforderlich.
+Der HTTP-Endpunkt bindet an alle Netzwerkschnittstellen und ist im lokalen Netz über den konfigurierten HTTP-Port erreichbar. Ohne HTTPS erfolgt der Zugriff im LAN unverschlüsselt über HTTP; das Setup weist auf die unverschlüsselte Übertragung von Zugangsdaten hin. Bei aktivem HTTPS bindet zusätzlich der HTTPS-Endpunkt an alle Netzwerkschnittstellen und HTTP im LAN leitet auf HTTPS um.
 
 ## Konfiguration
 Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json` und wird beim Start des Dienstes übergeben (`--Deployment:ConfigFile`). Sie ist UTF-8 ohne BOM und enthält keine Kennwörter. Der Installer erzeugt sie; Änderungen an der Datei werden nach einem Neustart des Dienstes wirksam.
@@ -93,7 +93,7 @@ Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json
   },
   "Kestrel": {
     "Endpoints": {
-      "Http": { "Url": "http://127.0.0.1:8080" },
+      "Http": { "Url": "http://0.0.0.0:8080" },
       "Https": { "Url": "https://0.0.0.0:8443" }
     }
   },
@@ -126,7 +126,7 @@ Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json
 
 | Schlüssel | Bedeutung |
 |---|---|
-| `Kestrel:Endpoints:Http:Url` | HTTP-Endpunkt; ohne HTTPS und bei aktivem HTTPS auf `127.0.0.1` gebunden. |
+| `Kestrel:Endpoints:Http:Url` | HTTP-Endpunkt; bindet an alle Netzwerkschnittstellen und ist im LAN erreichbar. |
 | `Kestrel:Endpoints:Https:Url` | HTTPS-Endpunkt im LAN; fehlt der Abschnitt, ist HTTPS abgeschaltet. |
 | `Deployment:RedirectHttpToHttps` | Leitet HTTP auf den HTTPS-Port um. |
 | `Deployment:TlsCertificate` | Speicherort, Speichername und Fingerabdruck des importierten Zertifikats. |
@@ -141,11 +141,12 @@ Fehlende Werte werden beim Lesen durch die dokumentierten Vorgaben ersetzt; ein 
 Die Data-Protection-Schlüssel liegen dauerhaft unter `{Datenordner}\keys` und bleiben bei Neustarts und Upgrades erhalten. Verschlüsselte SMTP-Passwörter bleiben dadurch lesbar. Die Schlüssel sind nicht Bestandteil der Datenbanksicherung. Wird eine Sicherung in eine andere Installation eingespielt, muss das SMTP-Passwort in der Administration neu hinterlegt werden.
 
 ## Netzwerk, TLS und Firewall
-- Bei aktivem HTTPS bindet der HTTPS-Endpunkt an alle Netzwerkschnittstellen; der HTTP-Endpunkt bleibt an `127.0.0.1` gebunden und leitet auf den HTTPS-Port um.
-- Ohne HTTPS bindet der HTTP-Endpunkt ausschließlich an `127.0.0.1`; es wird keine Firewallregel angelegt.
-- Das Setup legt bei aktivem HTTPS eine eingehende Windows-Firewallregel für TCP auf dem konfigurierten HTTPS-Port an. Die Regel gilt nur für das private Netzwerkprofil, ist auf `WeVerein.Api.exe` beschränkt und gehört zur Regelgruppe `WeVerein`.
-- Ist das aktive Netzwerkprofil öffentlich, weist das Setup darauf hin, dass die Regel nicht greift.
-- Bei geändertem HTTPS-Port entfernt das Setup die bisherige WeVerein-Regel und legt die Regel für den neuen Port an. Bei Rollback und Deinstallation werden alle von WeVerein angelegten Regeln entfernt; fremde Regeln bleiben unberührt.
+- Der HTTP-Endpunkt bindet an alle Netzwerkschnittstellen und ist im lokalen Netz über den konfigurierten HTTP-Port erreichbar.
+- Bei aktivem HTTPS bindet zusätzlich der HTTPS-Endpunkt an alle Netzwerkschnittstellen; der HTTP-Endpunkt leitet im LAN auf den HTTPS-Port um.
+- Ohne HTTPS bleibt der HTTP-Zugang im LAN ohne TLS verfügbar.
+- Das Setup legt eine eingehende Windows-Firewallregel für TCP auf dem konfigurierten HTTP-Port an und bei aktivem HTTPS zusätzlich eine für den HTTPS-Port. Die Regeln gelten nur für das private Netzwerkprofil, sind auf `WeVerein.Api.exe` beschränkt und gehören zur Regelgruppe `WeVerein`.
+- Ist das aktive Netzwerkprofil öffentlich, weist das Setup darauf hin, dass die Regeln nicht greifen.
+- Bei geändertem HTTP- oder HTTPS-Port entfernt das Setup die betroffenen bisherigen WeVerein-Regeln und legt die Regeln für die neuen Ports an. Bei Rollback und Deinstallation werden alle von WeVerein angelegten Regeln entfernt; fremde Regeln bleiben unberührt.
 
 Der Dienst verweigert bei aktivem HTTPS den Start mit klarer Meldung, wenn das Zertifikat nicht gefunden werden kann, keinen privaten Schlüssel besitzt oder ungültig ist. Das Zertifikatskennwort wird nur beim Import verwendet und nicht dauerhaft in einer Datei gespeichert.
 
@@ -160,7 +161,7 @@ Ein TLS-Zertifikat kann ohne Anwendungsupdate gewechselt werden:
 1. `WeVerein-Setup-<Version>.exe` auf dem installierten Rechner starten.
 2. Auf der Aktionsseite „TLS-Zertifikat ändern“ wählen.
 3. Neue PFX-Datei und Zertifikatskennwort angeben.
-4. Das Setup importiert das Zertifikat, aktualisiert Fingerabdruck und HTTPS-Einstellungen in `weverein.json`, gewährt dem Dienstkonto Zugriff auf den neuen privaten Schlüssel, passt die Firewallregel an und startet den Dienst neu.
+4. Das Setup importiert das Zertifikat, aktualisiert Fingerabdruck und HTTPS-Einstellungen in `weverein.json`, gewährt dem Dienstkonto Zugriff auf den neuen privaten Schlüssel, passt die Firewallregeln an und startet den Dienst neu.
 5. Nach erfolgreicher Prüfung von `/api/health/ready` entfernt das Setup ein vom Installer früher importiertes Zertifikat, das nicht mehr verwendet wird.
 
 Die Anwendungsversion, die Datenbank und die übrige Konfiguration bleiben beim Zertifikatswechsel unverändert. Schlägt der Wechsel fehl, stellt das Setup die vorherige Konfiguration wieder her und entfernt das neue Zertifikat.
@@ -174,7 +175,7 @@ Ein Upgrade erfolgt mit `WeVerein-Setup-<Version>.exe` der neuen Version. Das Se
 4. Dienst mit unveränderter Dienstregistrierung starten; Datenbankmigrationen laufen beim Start.
 5. Erreichbarkeit von `/api/health/ready` prüfen.
 
-Erhalten bleiben Datenordner, Datenbank, Konfigurationsdatei, Data-Protection-Schlüssel, Zertifikat im Zertifikatsspeicher, Dienstkonto und Dienstregistrierung. Die vorhandene Konfigurationsdatei wird nicht überschrieben; neue Schlüssel erhalten dokumentierte Vorgaben, unbekannte Abschnitte bleiben erhalten. Bei geändertem HTTPS-Port wird die Firewallregel angepasst.
+Erhalten bleiben Datenordner, Datenbank, Konfigurationsdatei, Data-Protection-Schlüssel, Zertifikat im Zertifikatsspeicher, Dienstkonto und Dienstregistrierung. Die vorhandene Konfigurationsdatei wird nicht überschrieben; neue Schlüssel erhalten dokumentierte Vorgaben, unbekannte Abschnitte bleiben erhalten. Bei geändertem HTTP- oder HTTPS-Port passt das Setup die Firewallregeln an.
 
 Schlägt der Start, eine Migration oder die Erreichbarkeitsprüfung fehl, stellt das Setup die vorherige Programmversion, die gesicherte Konfiguration und die Datenbank wieder her und startet den alten Dienst. Die Sicherungen vor dem Upgrade bleiben erhalten. Ein Upgrade von der zuletzt veröffentlichten Version auf die neue Version sowie die Rücknahme bei einem fehlerhaften Paket gehören zum Abnahmetest.
 
@@ -221,10 +222,10 @@ Docker-Installation und Windows-Dienst dürfen nicht gleichzeitig auf derselben 
 | `Das Zertifikat konnte nicht geladen werden` | PFX-Pfad und Kennwort prüfen; bei aktivem HTTPS ist ein Zertifikat mit privatem Schlüssel erforderlich. |
 | `Der Dienst konnte nicht gestartet werden` | Ereignisprotokoll mit Quelle `WeVerein` und die Datei `{Datenordner}\config\weverein.json` prüfen; Dienstkonto-Rechte und Zertifikatsschlüssel prüfen. |
 | `Die Anwendung ist nicht rechtzeitig bereit geworden` | `/api/health/ready` lokal prüfen, Ereignisprotokoll und Datenbankpfad kontrollieren. |
-| kein Zugriff aus dem LAN | HTTPS aktiv, Firewallregel `WeVerein` im privaten Profil, Zertifikatsname und Port prüfen; bei öffentlichem Netzwerkprofil weist das Setup darauf hin. |
+| kein Zugriff aus dem LAN | Gleiches Netz und privates Netzwerkprofil prüfen; Firewallregeln `WeVerein` für HTTP und bei aktivem HTTPS für HTTPS prüfen; bei aktivem HTTPS Zertifikatsname und Port prüfen; bei öffentlichem Netzwerkprofil weist das Setup darauf hin. |
 | `Die Anmeldung mit dem Administratorkonto ist fehlgeschlagen` | Eingaben prüfen; bei bestehender Datenbank gelten die vorhandenen Konten, nicht die Bootstrap-Angaben. |
 | Upgrade schlägt fehl | Das Setup stellt die vorherige Version automatisch wieder her; Sicherungsordner unter `vor-update-<Zeitpunkt>` und Ereignisprotokoll prüfen. |
 | `Datenordner bleibt erhalten` nach Deinstallation | Datenordner und Sicherungen werden absichtlich nicht entfernt; bei Bedarf nach eigener Prüfung manuell archivieren oder löschen. |
 
 ## Tests und Abnahme
-Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit und die Data-Protection-Persistenz. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Parameterprüfung, Datenbankdateiname und Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.
+Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit, die Data-Protection-Persistenz und die Cookie-Eigenschaften für HTTP und HTTPS. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Firewallregeln, Parameterprüfung, Datenbankdateiname und Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTP und HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.

@@ -11,7 +11,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 - Administrations- und Mitgliederbereich verwenden getrennte Cookie-Sitzungen. Beide prüfen den aktuellen Sperr- und Sicherheitsstempel bei Anfragen.
 - Passwörter werden über ASP.NET Identity gehasht; es gelten Mindestlänge 12 und Zeichenklassen. Fehlanmeldungen werden gesperrt und protokolliert.
 - Passwort-Reset verwendet einmalige, gehashte Token mit 60 Minuten Gültigkeit und beendet bestehende Sitzungen.
-- Im Produktionsmodus sind Cookies auf `Secure` gesetzt. Der Webserver leitet HTTP bei aktivem HTTPS um; HSTS wird ausgegeben.
+- Sitzungscookies tragen im Produktionsmodus das `Secure`-Attribut, wenn die Anfrage über HTTPS läuft; für HTTP-Zugriff im lokalen Netz werden sie ohne `Secure` gesetzt. Bei aktivem HTTPS leitet der Webserver HTTP um; HSTS wird ausgegeben.
 
 ## Autorisierung und Mandantentrennung
 - Jede geschützte Anfrage prüft die Organisation des angemeldeten Kontos und die erforderliche Berechtigung serverseitig. Die Rechte werden aus direkten Claims und Rollen zum aktuellen Datenbankstand ermittelt.
@@ -30,7 +30,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 
 ## Transport und Header
 - In der Docker-Variante wird TLS im Webserver-Container beendet. Die API ist im internen Docker-Netz erreichbar; `Deployment:TrustForwardedHeaders=true` setzt die Forwarded-Header des lokalen Proxys durch.
-- In der Windows-Dienst-Variante beendet Kestrel TLS im selben Prozess wie WebUI und API. Das Zertifikat wird in `Lokaler Computer\Eigene Zertifikate` importiert; der private Schlüssel ist nur für das Dienstkonto und Administratoren lesbar. Ohne HTTPS bindet der HTTP-Endpunkt nur an `127.0.0.1`; mit HTTPS bindet HTTPS im LAN, HTTP nur an `127.0.0.1` und leitet auf HTTPS um. Die eingehende Firewallregel wird nur für den HTTPS-Port und das private Netzwerkprofil angelegt, auf `WeVerein.Api.exe` beschränkt und bei Rollback sowie Deinstallation entfernt.
+- In der Windows-Dienst-Variante beendet Kestrel TLS im selben Prozess wie WebUI und API. Das Zertifikat wird in `Lokaler Computer\Eigene Zertifikate` importiert; der private Schlüssel ist nur für das Dienstkonto und Administratoren lesbar. Der HTTP-Endpunkt bindet an alle Netzwerkschnittstellen und ist im lokalen Netz über HTTP erreichbar; ohne HTTPS werden Zugangsdaten dabei unverschlüsselt übertragen. Mit aktivem HTTPS bindet zusätzlich HTTPS im LAN und HTTP leitet auf HTTPS um. Der Installer legt eine eingehende Firewallregel für den HTTP-Port und bei aktivem HTTPS zusätzlich für den HTTPS-Port im privaten Netzwerkprofil an, beschränkt auf `WeVerein.Api.exe`, und entfernt die Regeln bei Rollback sowie Deinstallation.
 - Der Webserver und die API senden `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Permitted-Cross-Domain-Policies: none` und `Permissions-Policy: camera=(), microphone=(), geolocation=()`. In der Windows-Dienst-Variante setzt Kestrel diese Header direkt; die Anwendung liefert WebUI und API unter derselben Adresse aus.
 - Bei HTTPS werden `Strict-Transport-Security` und TLS 1.2/1.3 gesetzt. Öffentliche Aufnahme- und Kursansichten bleiben bewusst als iframe einbettbar; deshalb wird keine generelle `frame-ancestors`- oder `X-Frame-Options`-Sperre gesetzt.
 - Die Konfigurationsdatei der Windows-Dienst-Variante ist auf das Dienstkonto und Administratoren beschränkt und enthält keine Kennwörter. Der Dienst läuft unter dem virtuellen Dienstkonto `NT SERVICE\WeVerein`; der Programmordner erlaubt ihm nur Lesen und Ausführen, Daten- und Sicherungsordner Schreiben und Ändern.
@@ -51,7 +51,7 @@ Diese Prüfung fasst den Sicherheits- und Datenschutzstand der Anwendung für di
 ## Betriebliche Prüfung und Nachweise
 - Health-Endpunkte unter `/api/health` und `/api/health/ready` prüfen Erreichbarkeit und Datenbankbereitschaft.
 - Die Wiederherstellung erfolgt außerhalb der Anwendung über `installer/Restore-WeVereinBackup.ps1` mit Prüfsummen- und SQLite-Headerprüfung sowie Sicherung der bisherigen Datenbank.
-- Automatisierte Tests prüfen Netzwerk- und Sicherungsparameter, externe Bereitstellungskonfiguration, TLS-Zertifikatsspeicher, Schlüsselpfade, Upload-Limit, Data-Protection-Persistenz, Health-Antworten, Sicherheitsheader, den Produktions-Erststart, Sicherungsläufe und Wiederherstellung. Fachliche Abläufe werden durch Backend- und Playwright-Tests abgesichert; die Hilfsfunktionen des Windows-Dienst-Setups prüft `tests/installer/Test-WindowsServiceHelper.ps1`.
+- Automatisierte Tests prüfen Netzwerk- und Sicherungsparameter, externe Bereitstellungskonfiguration, TLS-Zertifikatsspeicher, Schlüsselpfade, Upload-Limit, Data-Protection-Persistenz, Cookie-Eigenschaften für HTTP und HTTPS, Health-Antworten, Sicherheitsheader, den Produktions-Erststart, Sicherungsläufe und Wiederherstellung. Fachliche Abläufe werden durch Backend- und Playwright-Tests abgesichert; die Hilfsfunktionen des Windows-Dienst-Setups prüft `tests/installer/Test-WindowsServiceHelper.ps1`.
 
 ## Offene Punkte vor Produktivfreigabe
 - Rechtliche Bestätigung der Aufbewahrungsfristen für Rechnungen und Zahlungsbelege.

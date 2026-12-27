@@ -566,9 +566,13 @@ export default function MeetingDetailPage({ meetingId, timeZone, canWrite, onBac
           <span className={`dt-badge ${meeting.status === 'Published' ? 'dt-badge--green' : meeting.status === 'Archived' ? 'dt-badge--neutral' : 'dt-badge--orange'}`}>{statusLabel(meeting.status)}</span>
         </div>
       </div>
-      {canWrite && <button className="dt-btn dt-btn--primary" type="button" disabled={busy || !isDirty} onClick={() => void saveMinutes()}>
-        {busy ? 'Speichern läuft' : 'Protokoll speichern'}
-      </button>}
+      <div className="meeting-detail__actions">
+        <a className="dt-btn dt-btn--secondary" href={`/api/meetings/${encodeURIComponent(meeting.meetingId)}/pdf`}
+          download title="Enthält den gespeicherten Stand des Protokolls">PDF herunterladen</a>
+        {canWrite && <button className="dt-btn dt-btn--primary" type="button" disabled={busy || !isDirty} onClick={() => void saveMinutes()}>
+          {busy ? 'Speichern läuft' : 'Protokoll speichern'}
+        </button>}
+      </div>
     </header>
     <div className="dt-content meeting-detail">
       {notice && <p className="dt-success" role="status">{notice}</p>}

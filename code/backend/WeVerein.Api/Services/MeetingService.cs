@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
@@ -463,6 +464,49 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         var attachment = await dbContext.MeetingAttachments.AsNoTracking().SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.MeetingId == meetingId && item.MeetingAttachmentId == attachmentId, cancellationToken);
         return attachment is null ? null : ToContent(attachment);
+    }
+
+    /// <summary>Erzeugt das gespeicherte Sitzungsprotokoll als PDF-Download für berechtigte Konten.</summary>
+    public async Task<MeetingPdfContent?> GetMeetingPdfAsync(
+        Guid organizationId, Guid meetingId, CancellationToken cancellationToken)
+    {
+        var meeting = await GetMeetingAsync(organizationId, meetingId, cancellationToken);
+        if (meeting is null) return null;
+        var organization = await dbContext.Organizations.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId)
+            .Select(item => new { item.Name, item.TimeZone }).SingleOrDefaultAsync(cancellationToken);
+        var data = MeetingPdfRenderer.Render(meeting, organization?.Name ?? "", organization?.TimeZone ?? "UTC");
+        return new MeetingPdfContent(BuildPdfFileName(meeting.Title), data);
+    }
+
+    /// <summary>Erstellt aus dem Sitzungstitel einen lesbaren, sicheren PDF-Dateinamen.</summary>
+    private static string BuildPdfFileName(string title)
+    {
+        var builder = new StringBuilder();
+        var pendingSeparator = false;
+        foreach (var character in title.Trim())
+        {
+            var replacement = character switch
+            {
+                'Ä' or 'ä' => "ae", 'Ö' or 'ö' => "oe", 'Ü' or 'ü' => "ue", 'ß' => "ss",
+                _ => character is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9')
+                    ? character.ToString().ToLowerInvariant() : ""
+            };
+            if (replacement.Length == 0)
+            {
+                pendingSeparator = builder.Length > 0;
+                continue;
+            }
+            if (pendingSeparator && builder.Length < 80)
+            {
+                builder.Append('-');
+                pendingSeparator = false;
+            }
+            if (builder.Length + replacement.Length > 80) break;
+            builder.Append(replacement);
+        }
+        var slug = builder.ToString().Trim('-');
+        return $"protokoll-{(slug.Length == 0 ? "sitzung" : slug)}.pdf";
     }
 
     /// <summary>Entfernt eine Sitzungsanlage.</summary>

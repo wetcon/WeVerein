@@ -121,6 +121,11 @@ public sealed record MeetingAttachmentContent(
     string ContentType,
     byte[] Data);
 
+/// <summary>Enthält den erzeugten PDF-Inhalt und den vorgeschlagenen Dateinamen eines Sitzungsprotokolls.</summary>
+public sealed record MeetingPdfContent(
+    string FileName,
+    byte[] Data);
+
 /// <summary>Enthält die administrativen Angaben einer Sitzung mit Tagesordnung, Protokoll, Beschlüssen und Anlagen.</summary>
 public sealed record MeetingResponse(
     Guid MeetingId,

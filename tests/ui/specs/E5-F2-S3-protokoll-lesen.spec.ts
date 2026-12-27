@@ -82,6 +82,12 @@ test.describe('S3 Sitzungsprotokoll auf einer eingebetteten Seite lesen', () => 
       await expect(document.getByText('Noch kein Eintrag.', { exact: true })).toHaveCount(1)
       await expect(reader.getByRole('textbox')).toHaveCount(0)
       await expect(reader.getByRole('button', { name: /Mitschreiben|Bearbeiten|Protokoll speichern|Sitzung speichern|entfernen/ })).toHaveCount(0)
+      const pdfLink = reader.getByRole('link', { name: 'PDF herunterladen' })
+      await expect(pdfLink).toBeVisible()
+      const pdfResponse = await context.request.get(await pdfLink.getAttribute('href') ?? '')
+      expect(pdfResponse.status()).toBe(200)
+      expect(pdfResponse.headers()['content-type']).toContain('application/pdf')
+      expect(pdfResponse.headers()['content-disposition']).toContain('attachment')
 
       await reader.getByRole('navigation', { name: 'Tagesordnung im Protokoll' })
         .getByRole('button', { name: /Beachvolleyball/ }).click()

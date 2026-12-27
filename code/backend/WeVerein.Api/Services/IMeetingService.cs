@@ -17,6 +17,7 @@ public interface IMeetingService
     Task<bool> DeleteResolutionAsync(Guid organizationId, Guid actorId, Guid meetingId, Guid resolutionId, CancellationToken cancellationToken);
     Task<MeetingAttachmentResponse?> AddAttachmentAsync(Guid organizationId, Guid actorId, Guid meetingId, string fileName, string contentType, byte[] data, CancellationToken cancellationToken);
     Task<MeetingAttachmentContent?> GetAttachmentAsync(Guid organizationId, Guid meetingId, Guid attachmentId, CancellationToken cancellationToken);
+    Task<MeetingPdfContent?> GetMeetingPdfAsync(Guid organizationId, Guid meetingId, CancellationToken cancellationToken);
     Task<bool> DeleteAttachmentAsync(Guid organizationId, Guid actorId, Guid meetingId, Guid attachmentId, CancellationToken cancellationToken);
     Task<IReadOnlyList<MeetingResponse>> GetPublishedMeetingsForMemberAsync(Guid memberAccountId, CancellationToken cancellationToken);
     Task<MeetingAttachmentContent?> GetMemberAttachmentAsync(Guid memberAccountId, Guid meetingId, Guid attachmentId, CancellationToken cancellationToken);

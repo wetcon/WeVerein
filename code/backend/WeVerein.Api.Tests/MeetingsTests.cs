@@ -369,6 +369,42 @@ public sealed class MeetingsTests
         Assert.Equal(2, items.Select(item => item.AgendaItemId).Distinct().Count());
     }
 
+    /// <summary>Erzeugt ein PDF mit Kopf, Tagesordnung, Protokoll, Beschlüssen und Seitenzahlen aus dem gespeicherten Stand.</summary>
+    [Fact]
+    public async Task MeetingPdfContainsSavedProtocolAndResolutionsAcrossPages()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        await db.SaveChangesAsync();
+        var controller = CreateController(db, organizationId, actorId);
+        var created = await CreateMeeting(controller);
+        var agenda = await Agenda(controller, created.MeetingId, "Begrüßung", "Kassenbericht");
+        var longText = string.Concat(Enumerable.Repeat("Die Verwaltung erläutert den Haushaltsplan und beantwortet Rückfragen. ", 65));
+        var saved = await controller.UpdateMinutes(created.MeetingId, new UpdateMeetingMinutesRequest
+        {
+            Minutes = "Allgemeiner Hinweis zur Sitzung.",
+            Items = [new() { AgendaItemId = agenda[0], Minutes = longText }, new() { AgendaItemId = agenda[1], Minutes = "Der Kassenbericht wird erläutert." }],
+            Resolutions = [new() { AgendaItemId = agenda[1], Text = "Der Haushalt wird angenommen.", Result = "Einstimmig" }]
+        }, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(saved.Result);
+
+        var result = await controller.GetPdf(created.MeetingId, CancellationToken.None);
+        var file = Assert.IsType<FileContentResult>(result);
+        Assert.Equal("application/pdf", file.ContentType);
+        Assert.Equal("protokoll-vorstandssitzung.pdf", file.FileDownloadName);
+        var content = System.Text.Encoding.Latin1.GetString(file.FileContents);
+        Assert.StartsWith("%PDF-1.4", content);
+        Assert.Contains("Vorstandssitzung", content);
+        Assert.Contains("TOP 1", content);
+        Assert.Contains("Beschluss", content);
+        Assert.Contains("Ergebnis: Einstimmig", content);
+        Assert.Contains("Seite 1 von 2", content);
+        Assert.Contains("Seite 2 von 2", content);
+        Assert.EndsWith("%%EOF\n", content);
+        Assert.Null(await new MeetingService(db).GetMeetingPdfAsync(Guid.NewGuid(), created.MeetingId, CancellationToken.None));
+    }
+
     private static async Task<Guid[]> Agenda(MeetingsController controller, Guid meetingId, params string[] titles)
     {
         var result = await controller.UpdateAgenda(meetingId, new UpdateMeetingAgendaRequest

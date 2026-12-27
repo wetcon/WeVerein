@@ -334,6 +334,20 @@ public sealed class MeetingsController(IMeetingService meetingService) : Control
         return File(content.Data, content.ContentType, content.FileName);
     }
 
+    /// <summary>Lädt das gespeicherte Sitzungsprotokoll als PDF-Dokument herunter.</summary>
+    [HttpGet("{meetingId:guid}/pdf")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPdf(Guid meetingId, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out _)) return Forbid();
+        var content = await meetingService.GetMeetingPdfAsync(organizationId, meetingId, cancellationToken);
+        if (content is null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(content.Data, "application/pdf", content.FileName);
+    }
+
     /// <summary>Deletes a meeting attachment.</summary>
     [HttpDelete("{meetingId:guid}/attachments/{attachmentId:guid}")]
     [Authorize(Policy = "MeetingsWrite")]

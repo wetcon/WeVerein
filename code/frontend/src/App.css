@@ -322,6 +322,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .meeting-detail__heading { min-width: 0; }
 .meeting-detail__heading h1 { overflow-wrap: anywhere; }
 .meeting-detail__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; color: var(--dt-muted); font-size: 14px; }
+.meeting-detail__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
+.meeting-detail__actions a { text-decoration: none; }
 .meeting-back { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px -6px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dt-orange-ink); font: inherit; font-weight: 700; cursor: pointer; }
 .meeting-back:hover { background: var(--dt-orange-soft); }
 .meeting-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -395,7 +397,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 }
 @media (max-width: 699px) {
   .meeting-detail__topbar { flex-direction: column; align-items: stretch; padding: 16px; }
-  .meeting-detail__topbar > .dt-btn { width: 100%; }
+  .meeting-detail__actions { justify-content: stretch; }
+  .meeting-detail__actions > * { flex: 1 1 100%; }
   .meeting-detail { padding: 16px; }
   .meeting-doc-section--editing { padding: 12px; }
   .meeting-doc-section__head { flex-wrap: wrap; }

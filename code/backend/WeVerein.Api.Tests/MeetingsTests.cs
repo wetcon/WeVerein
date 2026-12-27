@@ -335,6 +335,13 @@ public sealed class MeetingsTests
         Assert.Single(audits);
     }
 
+    /// <summary>Schreibt ausschließlich Spalten der historischen Termintabelle vor den späteren Migrationen.</summary>
+    private static async Task InsertLegacyEvent(WeVereinDbContext db, Guid organizationId, Guid eventId, DateTimeOffset start, DateTimeOffset end)
+    {
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"INSERT INTO Events (OrganizationId, EventId, Title, StartsAt, EndsAt) VALUES ({organizationId}, {eventId}, 'Vorstandssitzung', {start.UtcTicks}, {end.UtcTicks})");
+    }
+
     /// <summary>Übernimmt veraltete Tagesordnungseinträge bei der Migration als geordnete Punkte mit Kennungen.</summary>
     [Fact]
     public async Task MigrationBackfillsLegacyAgendaIntoStableAgendaItems()
@@ -346,12 +353,7 @@ public sealed class MeetingsTests
         await db.Database.GetService<IMigrator>().MigrateAsync("20261227132654_AddMemberHonorComment");
         var organizationId = Guid.NewGuid(); var eventId = Guid.NewGuid(); var meetingId = Guid.NewGuid();
         db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
-        db.Events.Add(new Event
-        {
-            EventId = eventId, OrganizationId = organizationId, Title = "Vorstandssitzung",
-            StartsAt = new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero),
-            EndsAt = new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero)
-        });
+        await InsertLegacyEvent(db, organizationId, eventId, new(2027, 1, 1, 10, 0, 0, TimeSpan.Zero), new(2027, 1, 1, 12, 0, 0, TimeSpan.Zero));
         db.Meetings.Add(new Meeting
         {
             MeetingId = meetingId, OrganizationId = organizationId, EventId = eventId,
@@ -384,12 +386,7 @@ public sealed class MeetingsTests
         var meetingId = Guid.NewGuid();
         db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
         db.Users.Add(new Administrator { Id = actorId, OrganizationId = organizationId, UserName = "admin", NormalizedUserName = "ADMIN" });
-        db.Events.Add(new Event
-        {
-            EventId = eventId, OrganizationId = organizationId, Title = "Vorstandssitzung",
-            StartsAt = new DateTimeOffset(2027, 1, 11, 18, 30, 0, TimeSpan.Zero),
-            EndsAt = new DateTimeOffset(2027, 1, 11, 20, 39, 0, TimeSpan.Zero)
-        });
+        await InsertLegacyEvent(db, organizationId, eventId, new(2027, 1, 11, 18, 30, 0, TimeSpan.Zero), new(2027, 1, 11, 20, 39, 0, TimeSpan.Zero));
         db.Meetings.Add(new Meeting
         {
             MeetingId = meetingId, OrganizationId = organizationId, EventId = eventId,

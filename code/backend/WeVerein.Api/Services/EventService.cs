@@ -10,7 +10,7 @@ namespace WeVerein.Api.Services;
 public sealed class EventConflictException(string message) : Exception(message);
 
 /// <summary>Verwaltet Termine, Teilnahmen und Orte innerhalb einer Organisation.</summary>
-public sealed class EventService(WeVereinDbContext db) : IEventService
+public sealed class EventService(WeVereinDbContext db, PushTransport? push = null) : IEventService
 {
     /// <summary>Liefert die Termine der Organisation gefiltert und seitenweise zurück.</summary>
     public async Task<EventListResponse> GetEventsAsync(Guid organizationId, EventQuery query, CancellationToken cancellationToken)
@@ -70,6 +70,23 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         return ToResponse(item, counts);
     }
 
+    /// <summary>Speichert Absage, Audit und Hinweise gemeinsam und nur einmal.</summary>
+    public async Task<bool> CancelAsync(Guid organizationId, Guid actorId, Guid eventId, CancelEventRequest request, CancellationToken ct)
+    {
+        if (!request.Confirmed || request.Reason?.Length > 500)
+            throw new ArgumentException("Bitte bestätigen Sie die Absage. Der Grund darf höchstens 500 Zeichen enthalten.");
+        var item = await db.Events.SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.EventId == eventId, ct);
+        if (item is null) return false;
+        if (item.CancelledAt != null) return true;
+        if (item.EndsAt <= DateTimeOffset.UtcNow) throw new ArgumentException("Der Termin ist bereits beendet.");
+        item.CancelledAt = DateTimeOffset.UtcNow;
+        item.CancellationReason = request.Reason?.Trim();
+        await EventNotices.CreateAsync(db, item, "Cancelled", "", push, ct);
+        AddAudit(organizationId, actorId, eventId, "EventCancelled", "Termin abgesagt.");
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     /// <summary>Aktualisiert einen Termin vollständig und protokolliert geänderte Felder.</summary>
     public async Task<EventResponse?> UpdateEventAsync(
         Guid organizationId, Guid actorId, Guid eventId, EventRequest request, CancellationToken cancellationToken)
@@ -77,6 +94,8 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         var item = await db.Events.Include(entry => entry.Location)
             .SingleOrDefaultAsync(entry => entry.OrganizationId == organizationId && entry.EventId == eventId, cancellationToken);
         if (item is null) return null;
+        if (item.CancelledAt != null) throw new ArgumentException("Der Termin wurde abgesagt.");
+        var previous = (item.StartsAt, item.EndsAt, Place: item.Location?.Name ?? item.LocationText);
         var (title, description, startsAt, endsAt, visibility, targetGroups, capacity, locationId, locationText) =
             await NormalizeAndValidateAsync(organizationId, request, cancellationToken);
         var changed = new List<string>();
@@ -93,6 +112,18 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         if (item.OrganizerId is null) item.OrganizerId = actorId;
         if (changed.Count > 0)
         {
+            if (changed.Any(field => field is "StartsAt" or "EndsAt" or "LocationId" or "LocationName"))
+            {
+                var place = locationId == null ? locationText : await db.Locations.Where(x => x.LocationId == locationId && x.OrganizationId == organizationId)
+                    .Select(x => x.Name).SingleAsync(cancellationToken);
+                var changes = new List<string>();
+                var zone = await GetTimeZoneAsync(organizationId, cancellationToken);
+                if (previous.StartsAt != startsAt) changes.Add($"Beginn: {EventInvitationService.FormatLocal(previous.StartsAt, zone)} → {EventInvitationService.FormatLocal(startsAt, zone)}");
+                if (previous.EndsAt != endsAt) changes.Add($"Ende: {EventInvitationService.FormatLocal(previous.EndsAt, zone)} → {EventInvitationService.FormatLocal(endsAt, zone)}");
+                if (previous.Place != place) changes.Add($"Ort: {previous.Place ?? "–"} → {place ?? "–"}");
+                if (changes.Count > 0 && previous.EndsAt > DateTimeOffset.UtcNow)
+                    await EventNotices.CreateAsync(db, item, "Changed", string.Join(" · ", changes), push, cancellationToken);
+            }
             AddAudit(organizationId, actorId, item.EventId, "EventUpdated", $"Termin geändert: {string.Join(", ", changed)}");
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -136,6 +167,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         var item = await db.Events.AsNoTracking()
             .SingleOrDefaultAsync(entry => entry.OrganizationId == organizationId && entry.EventId == eventId, cancellationToken);
         if (item is null) throw new KeyNotFoundException("Der Termin wurde nicht gefunden.");
+        if (item.CancelledAt != null) throw new EventConflictException("Der Termin wurde abgesagt.");
         var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(entry =>
             entry.OrganizationId == organizationId && entry.MemberId == memberId && !entry.IsDeleted, cancellationToken);
         if (member is null) throw new KeyNotFoundException("Das Mitglied wurde nicht gefunden.");
@@ -195,7 +227,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     {
         var visible = await GetMemberEventsAsync(memberAccountId, cancellationToken);
         var item = visible.FirstOrDefault(entry => entry.EventId == eventId);
-        if (item is null) return null;
+        if (item is null || item.CancelledAt != null) return null;
         var location = string.Join(", ", new[] { item.LocationName, item.LocationAddress }
             .Where(part => !string.IsNullOrWhiteSpace(part)));
         var content = CalendarFile.Build(item.EventId, item.Title, item.Description, item.StartsAt, item.EndsAt,
@@ -372,7 +404,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     }
 
     /// <summary>Ermittelt die aktuell gültigen Gruppen eines Mitglieds.</summary>
-    private async Task<HashSet<Guid>> ActiveGroupIdsAsync(Guid organizationId, Guid memberId, CancellationToken cancellationToken)
+    internal async Task<HashSet<Guid>> ActiveGroupIdsAsync(Guid organizationId, Guid memberId, CancellationToken cancellationToken)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var ids = await db.GroupAssignments.AsNoTracking().Where(item =>
@@ -383,7 +415,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
     }
 
     /// <summary>Prüft, ob ein Termin für die übergebenen Gruppen sichtbar ist.</summary>
-    private static bool IsVisible(Event item, HashSet<Guid> groupIds)
+    internal static bool IsVisible(Event item, HashSet<Guid> groupIds)
     {
         if (item.Visibility is "Public" or "Internal") return true;
         if (item.Visibility != "Group") return false;
@@ -434,7 +466,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         var count = counts.GetValueOrDefault(item.EventId);
         return new EventResponse(item.EventId, item.Title, item.StartsAt, item.EndsAt, item.Description,
             item.LocationId, item.Location?.Name ?? item.LocationText, item.Visibility, ReadGroupIds(item.TargetGroupIds),
-            item.Capacity, item.OrganizerId, count.Confirmed, count.Declined);
+            item.Capacity, item.OrganizerId, count.Confirmed, count.Declined, item.CancelledAt, item.CancellationReason);
     }
 
     /// <summary>Wandelt einen Termin in die Mitgliederansicht um.</summary>
@@ -444,7 +476,7 @@ public sealed class EventService(WeVereinDbContext db) : IEventService
         var count = counts.GetValueOrDefault(item.EventId);
         return new MemberEventResponse(item.EventId, item.Title, item.Description, item.StartsAt, item.EndsAt,
             item.Location?.Name ?? item.LocationText, item.Location?.Address, item.Capacity, count.Confirmed, count.Declined,
-            item.Visibility, ownStatus, "Event");
+            item.Visibility, ownStatus, "Event", item.CancelledAt, item.CancellationReason);
     }
 
     /// <summary>Wandelt einen Ort in die API-Antwort um.</summary>

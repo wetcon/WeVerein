@@ -180,6 +180,7 @@ public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationS
             item.OrganizationId == organizationId && item.MemberId == memberId, cancellationToken);
         if (account is null) return false;
         account.IsBlocked = true;
+        db.PushDevices.RemoveRange(await db.PushDevices.Where(x => x.MemberAccountId == account.MemberAccountId).ToListAsync(cancellationToken));
         account.InvitationHash = null;
         account.InvitationExpiresAt = null;
         account.SecurityStamp = Guid.NewGuid();

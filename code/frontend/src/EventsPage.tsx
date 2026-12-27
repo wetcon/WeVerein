@@ -6,6 +6,8 @@ import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
 type EventItem = {
+  cancelledAt?: string
+  cancellationReason?: string
   eventId: string
   title: string
   startsAt: string
@@ -140,6 +142,19 @@ export default function EventsPage({
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState<EventDraft | null>(null)
   const [saving, setSaving] = useState(false)
+  const [cancelTarget, setCancelTarget] = useState<EventItem | null>(null)
+  const [loadedAt, setLoadedAt] = useState(Date.now)
+
+  /** Sagt ausschließlich den im Dialog bestätigten Termin ab. */
+  async function cancelEvent(reason: string) {
+    if (!cancelTarget || saving) return
+    setSaving(true); setError('')
+    try {
+      await api(`/api/events/${cancelTarget.eventId}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, reason }) })
+      setCancelTarget(null); setDraft(null); setNotice('Der Termin wurde abgesagt.'); setRefresh(value => value + 1)
+    } catch { setError('Der Termin konnte nicht abgesagt werden. Bitte prüfen Sie den aktuellen Stand.') }
+    finally { setSaving(false) }
+  }
   const [participationEvent, setParticipationEvent] = useState<EventItem | null>(null)
   const [participationStatus, setParticipationStatus] = useState('')
   const [participations, setParticipations] = useState<ParticipationList | null>(null)
@@ -179,7 +194,7 @@ export default function EventsPage({
     if (visibilityFilter) query.set('visibility', visibilityFilter)
     setLoading(true)
     api<EventList>(`/api/events?${query}`, { signal: abort.signal })
-      .then((result) => { setEvents(result.items); setTotal(result.totalCount); setTimeZone(result.timeZone); setError('') })
+      .then((result) => { setLoadedAt(Date.now()); setEvents(result.items); setTotal(result.totalCount); setTimeZone(result.timeZone); setError('') })
       .catch((cause: unknown) => { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Termine konnten nicht geladen werden.') })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     return () => abort.abort()
@@ -343,7 +358,7 @@ export default function EventsPage({
           {loading ? <p role="status">Termine werden geladen.</p> : events.length === 0 ? <p className="dt-muted">Keine Termine gefunden.</p> : <div className="dt-table-scroll"><table className="dt-table">
             <thead><tr><th>Titel</th><th>Beginn</th><th>Ende</th><th>Ort</th><th>Sichtbarkeit</th><th>Kapazität</th><th>Teilnahmen</th><th>Aktionen</th></tr></thead>
             <tbody>{events.map((item) => <tr key={item.eventId}>
-              <td className="dt-cell-strong">{item.title}</td>
+              <td className="dt-cell-strong">{item.title}{item.cancelledAt && <p>Abgesagt{item.cancellationReason && `: ${item.cancellationReason}`}</p>}</td>
               <td>{formatDateTime(item.startsAt, timeZone)}</td>
               <td>{formatDateTime(item.endsAt, timeZone)}</td>
               <td>{item.locationName ?? '–'}</td>
@@ -352,14 +367,25 @@ export default function EventsPage({
               <td>{item.confirmedCount} bestätigt · {item.declinedCount} abgesagt</td>
               <td className="member-table-actions">
                 <button className="dt-btn dt-btn--secondary" type="button" onClick={() => openParticipations(item)}>Teilnahmen</button>
-                {canWrite && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openInvitation(item)}>Einladen</button>}
-                {canWrite && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => editEvent(item)}>Bearbeiten</button>}
+                {canWrite && !item.cancelledAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openInvitation(item)}>Einladen</button>}
+                {canWrite && !item.cancelledAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => editEvent(item)}>Bearbeiten</button>}
+                {canWrite && !item.cancelledAt && Date.parse(item.endsAt) > loadedAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setCancelTarget(item) }}>Termin absagen</button>}
               </td>
             </tr>)}</tbody>
           </table></div>}
         </section>
       </div>
     </main>
+    {cancelTarget && <dialog className="dt-modal dt-modal--sm" aria-labelledby="cancel-title" ref={element => { if (element && !element.open) element.showModal() }} onCancel={event => { if (saving) event.preventDefault(); else setCancelTarget(null) }}>
+      <form onSubmit={event => { event.preventDefault(); void cancelEvent(String(new FormData(event.currentTarget).get('reason'))) }}>
+        <div className="dt-modal__head"><h2 id="cancel-title">Termin absagen<span className="dt-dot">.</span></h2></div>
+        <div className="dt-modal__body"><p>{cancelTarget.title} · {formatDateTime(cancelTarget.startsAt, timeZone)}</p>
+          <label className="dt-field">Grund (optional)<textarea name="reason" className="dt-input" maxLength={500} /></label>
+          {error && <p role="alert">{error}</p>}</div>
+        <div className="dt-modal__foot"><button type="button" className="dt-btn dt-btn--secondary" disabled={saving} onClick={() => setCancelTarget(null)}>Abbrechen</button>
+          <button type="submit" className="dt-btn dt-btn--danger" disabled={saving}>Absage bestätigen</button></div>
+      </form>
+    </dialog>}
     {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) setDraft(null) }}>
       <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="event-dialog-title">
         <div className="dt-modal__head">

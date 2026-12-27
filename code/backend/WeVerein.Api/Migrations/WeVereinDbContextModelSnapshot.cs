@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227153500_NormalizeMeetingAgendaItemGuids";
+    public override string LastMigrationId => "20261227205023_EventNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2254,6 +2254,12 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("CancellationReason")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("CancelledAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int?>("Capacity")
                     .HasColumnType("INTEGER");
 
@@ -2275,6 +2281,10 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<Guid?>("OrganizerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("Revision")
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.Property<long>("StartsAt")
@@ -2341,6 +2351,70 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrganizationId", "EventId", "InvitedAt");
 
                 b.ToTable("EventInvitations");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.EventInvitationRecipient", b =>
+            {
+                b.Property<Guid>("EventInvitationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("EventInvitationId", "MemberId");
+
+                b.ToTable("EventInvitationRecipients");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.EventNotice", b =>
+            {
+                b.Property<Guid>("EventNoticeId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Changes")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("EventId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("EventKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ExpiresAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberAccountId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("ReadAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("ShowInInbox")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("EventNoticeId");
+
+                b.HasIndex("EventId");
+
+                b.HasIndex("MemberAccountId", "EventKey")
+                    .IsUnique();
+
+                b.ToTable("EventNotices");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.EventParticipation", b =>
@@ -4296,6 +4370,80 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PortalPreferences");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.PushDelivery", b =>
+            {
+                b.Property<Guid>("PushDeliveryId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("EventNoticeId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("NextAttemptAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("PushDeviceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("PushDeliveryId");
+
+                b.HasIndex("PushDeviceId");
+
+                b.HasIndex("EventNoticeId", "PushDeviceId")
+                    .IsUnique();
+
+                b.HasIndex("Status", "NextAttemptAt");
+
+                b.ToTable("PushDeliveries");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PushDevice", b =>
+            {
+                b.Property<Guid>("PushDeviceId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("EndpointHash")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Label")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MemberAccountId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProtectedSubscription")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Simulated")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("PushDeviceId");
+
+                b.HasIndex("EndpointHash")
+                    .IsUnique();
+
+                b.HasIndex("MemberAccountId");
+
+                b.ToTable("PushDevices");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.RecycleBinEntry", b =>
             {
                 b.Property<Guid>("RecycleBinEntryId")
@@ -5175,6 +5323,32 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.EventInvitationRecipient", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.EventInvitation", null)
+                    .WithMany()
+                    .HasForeignKey("EventInvitationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.EventNotice", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Event", "Event")
+                    .WithMany()
+                    .HasForeignKey("EventId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.MemberAccount", null)
+                    .WithMany()
+                    .HasForeignKey("MemberAccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Event");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.EventParticipation", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
@@ -5770,6 +5944,34 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PushDelivery", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.EventNotice", "Notice")
+                    .WithMany()
+                    .HasForeignKey("EventNoticeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.PushDevice", "Device")
+                    .WithMany()
+                    .HasForeignKey("PushDeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Device");
+
+                b.Navigation("Notice");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.PushDevice", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberAccount", null)
+                    .WithMany()
+                    .HasForeignKey("MemberAccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

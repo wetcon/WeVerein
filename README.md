@@ -54,6 +54,8 @@ Der aktuelle Stand konzentriert sich auf:
 
 Für E4 besteht das Epic ausschließlich aus SEPA-Zahlungen/Überweisungen und Beitragsläufen; weitere E4-Funktionen sind nicht Bestandteil der Anforderungen.
 
+- Terminabsagen mit optionalem Grund und persönliche Hinweise zu Änderungen von Zeit und Ort. Die Glocke im Mitgliederbereich führt zu gelesenen und ungelesenen Hinweisen sowie zur Geräte- und Kanalauswahl. Web Push ist optional.
+
 ## Buchhaltung und DFBnet Finanz
 
 Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen wir **Odoo**. WeVerein erzeugt die SEPA-Dateien für Beitrags- und Kursläufe, führt aber selbst keine Finanzbuchhaltung. Odoo ist eine eigenständige Software und nicht Bestandteil von WeVerein.
@@ -119,6 +121,27 @@ Auf dem Zielrechner wird `WeVerein.Api.exe` gestartet; die Oberfläche ist danac
 Für Mitgliedereinladungen, Passwort-Resets, Vorabinformationen für SEPA-Beitragsläufe sowie Serien- und Automatisierungsnachrichten werden die SMTP-Angaben (`Host`, `Port`, `From`, `PublicBaseUrl`, optional `Username` und Passwort) je Organisation in der Administration unter „Vereinsdaten“ im Bereich „E-Mail-Versand (SMTP)“ gepflegt. Das Passwort wird mit Data Protection verschlüsselt gespeichert, nie zurückgegeben und nie protokolliert. Die `appsettings.json` enthält keinen `Smtp`-Abschnitt mehr; für Bereitstellungen bleibt der Fallback über `Smtp__*`-Umgebungsvariablen erhalten. Der Versand verwendet STARTTLS. Ohne vollständige Konfiguration meldet der Versand einen Fehler; vorhandene Funktionen bleiben nutzbar. Für SEPA-Beitragsläufe werden Gläubiger-ID (`sepaCreditorIdentifier`), Gläubiger-IBAN (`sepaCreditorIban`), optional Gläubigername und Gläubiger-BIC sowie die Standard-Vorabfrist (`sepaPreNotificationLeadDays`, Vorgabe 14) in den Systemeinstellungen der Organisation hinterlegt. Die Vorabinformation ist optional; die Lastschriftdatei kann auch ohne sie erzeugt werden.
 
 Die E-Mail-Adresse eines Mitgliederzugangs muss über alle Vereine hinweg eindeutig sein. Die Mitgliedersitzung ist von der Administrationssitzung getrennt; der Mitgliederbereich zeigt die eigenen Zahlerzuordnungen, freigegebene Profilfelder, Benachrichtigungseinstellungen, Anträge, Bankverbindung und Online-SEPA-Mandat, die optional freigegebene Mitgliederliste sowie sichtbare Termine und veröffentlichte Sitzungsunterlagen.
+
+### Terminbenachrichtigungen und Web Push
+
+Vor dem Update die SQLite-Datenbank sichern und die Migration `EventNotifications` über den bestehenden Migrationsprozess anwenden. Die Zentrale funktioniert ohne Schlüssel und ohne externe Push-Dienste. Sie berücksichtigt bestätigte Teilnahmen und nachgewiesene Einladungen ohne Antwort bei weiterhin sichtbaren Terminen. Ab diesem Update wird der Empfängerkreis einer bestätigten Einladung unabhängig vom E-Mail-Erfolg gespeichert. Frühere Einladungen ohne eindeutige Mitgliedszuordnung werden nicht nachträglich rekonstruiert.
+
+Für echten Versand einmalig je Installation ein VAPID-Schlüsselpaar erzeugen, beispielsweise mit `npx web-push generate-vapid-keys` auf einem vertrauenswürdigen Administrationsrechner. Den privaten Schlüssel vertraulich behandeln. Die folgenden Werte über die geschützte Serverkonfiguration setzen und den Dienst neu starten:
+
+| Umgebungsvariable | Wert |
+|---|---|
+| `WebPush__Mode` | `WebPush` (Standard) |
+| `WebPush__PublicKey` | Öffentlicher VAPID-Schlüssel im Base64url-Format |
+| `WebPush__PrivateKey` | Privater VAPID-Schlüssel im Base64url-Format, ausschließlich serverseitig |
+| `WebPush__Subject` | Kontaktadresse der Installation, z. B. `mailto:technik@example.org` |
+
+Bei Docker die Werte dem API-Container übergeben. Schlüssel und den ASP.NET-Data-Protection-Schlüsselbund dauerhaft sichern. Ein Wechsel des VAPID-Schlüsselpaars erfordert eine erneute Browserregistrierung. Die API verwendet `Lib.Net.Http.WebPush` und benötigt ausgehendes HTTPS zu den unterstützten Push-Diensten von Google, Mozilla, Apple oder Microsoft. Nur eine versendende API-Instanz je Datenbank betreiben.
+
+Mitglieder öffnen **Profil → Benachrichtigungen → Meine Geräte**, erlauben Push auf dem aktuellen Gerät, senden eine Testnachricht und wählen Push je Anlass. Eine Abmeldung entfernt die Gerätezuordnung. Push enthält nur einen neutralen Anlass, der Link prüft die Berechtigung erneut. Push kann ausfallen oder verspätet eintreffen. Es gibt keine automatische Ersatz-E-Mail. Gelesene Hinweise werden nach 30 Tagen, ungelesene nach 90 Tagen beim täglichen Bereinigungslauf entfernt.
+
+Echter Empfang erfordert einen sicheren Browserkontext. Lokal ist `localhost` möglich, im LAN ist ein auf dem Mobilgerät vertrauenswürdiges HTTPS-Zertifikat erforderlich. Auf iPhone und iPad die App vom Home-Bildschirm starten. Zum Prüfen die Ansicht nach Auslösen der Testnachricht schließen und zusätzlich eine Absage von einem zweiten Gerät auslösen. Eine Annahme durch den Dienst bestätigt keinen Empfang.
+
+Für isolierte Tests in `Development` oder `Testing` kann `WebPush__Mode=Simulation` gesetzt werden. Der UI-Teststack verwendet diesen Modus. Testgeräte benötigen weder Schlüssel noch Systemfreigabe; die Übergabe erfolgt ausschließlich lokal. Die Simulation ist im Produktivbetrieb gesperrt. Die automatisierten Tests laufen mit `dotnet test code/WeVerein.slnx --filter FullyQualifiedName~NotificationTests` und im UI-Teststack unter `tests/ui` mit `npx playwright test E15-F1`.
 
 ### Serverinstallation und Betrieb
 

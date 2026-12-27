@@ -91,6 +91,8 @@ public sealed class EventInvitationTests
             Assert.Equal("Sent", log.Status);
         });
         var invitation = await db.EventInvitations.SingleAsync();
+        Assert.Equal(4, await db.EventInvitationRecipients.CountAsync(r => r.EventInvitationId == invitation.EventInvitationId));
+        Assert.True(await db.EventInvitationRecipients.AnyAsync(r => db.Members.Any(m => m.MemberId == r.MemberId && m.PrimaryEmail == null)));
         Assert.Equal("Sent", invitation.Status);
         Assert.Equal(2, invitation.RecipientCount);
         Assert.Equal(3, invitation.SkippedCount);

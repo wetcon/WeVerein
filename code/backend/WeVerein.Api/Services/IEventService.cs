@@ -5,6 +5,8 @@ namespace WeVerein.Api.Services;
 /// <summary>Stellt Termine, Teilnahmen, Orte und die Sichtbarkeitsregeln für Mitglieder bereit.</summary>
 public interface IEventService
 {
+    /// <summary>Sagt genau einen noch laufenden oder zukünftigen Termin ab.</summary>
+    Task<bool> CancelAsync(Guid organizationId, Guid actorId, Guid eventId, CancelEventRequest request, CancellationToken ct);
     Task<EventListResponse> GetEventsAsync(Guid organizationId, EventQuery query, CancellationToken cancellationToken);
     Task<EventResponse?> GetEventAsync(Guid organizationId, Guid eventId, CancellationToken cancellationToken);
     Task<EventResponse> CreateEventAsync(Guid organizationId, Guid actorId, EventRequest request, CancellationToken cancellationToken);

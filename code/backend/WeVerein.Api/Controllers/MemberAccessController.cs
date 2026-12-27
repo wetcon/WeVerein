@@ -177,6 +177,7 @@ public sealed class MemberAccessController(
         var identity = new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, account.MemberAccountId.ToString()),
             new Claim("member_stamp", account.SecurityStamp.ToString())], "MemberPortal");
+        await BrowserDevice.ReleaseAsync(HttpContext, account.MemberAccountId);
         await HttpContext.SignInAsync("MemberPortal", new ClaimsPrincipal(identity));
         return NoContent();
     }
@@ -268,6 +269,7 @@ public sealed class MemberAccessController(
     {
         if (!TryGetAccountId(out var accountId)) return Forbid();
         Response.Headers.CacheControl = "no-store";
+        if (request.NotificationSettings?.Keys.Any(key => key != "email") == true) return BadRequest();
         return Ok(await portal.UpdateNotificationSettingsAsync(accountId, request, cancellationToken));
     }
 
@@ -488,6 +490,7 @@ public sealed class MemberAccessController(
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
+        await BrowserDevice.ReleaseAsync(HttpContext);
         await HttpContext.SignOutAsync("MemberPortal");
         return NoContent();
     }

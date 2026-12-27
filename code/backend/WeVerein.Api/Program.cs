@@ -145,6 +145,9 @@ builder.Services.AddScoped<IMemberInvitationBatchService, MemberInvitationBatchS
 builder.Services.AddHostedService<MemberInvitationBackgroundService>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<PushTransport>();
+builder.Services.AddHostedService<PushWorker>();
 builder.Services.AddScoped<IAdmissionService, AdmissionService>();
 builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<ICoursePaymentService, CoursePaymentService>();

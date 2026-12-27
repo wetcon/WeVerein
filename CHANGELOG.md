@@ -4,6 +4,21 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.2.30 – 27.12.2026
+
+### Neue Funktionen
+
+- HTTP Zugriff im lokalen Netz möglich
+- Editierfunktion des Protokolls während Sitzung
+- PDF Export eines Protokolls
+- Ehrungen in einem separaten Reiter in den Stammdaten
+- Filtermöglichkeit Ehrung in der Mitgliederansicht
+- Windows Installer
+
+### Fehlerbehebungen
+
+- windows installer
+
 ## 1.2.29 – 27.12.2026
 
 ### Neue Funktionen

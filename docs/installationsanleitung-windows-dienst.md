@@ -13,7 +13,7 @@ Die Windows-Dienst-Variante betreibt die gesamte Anwendung in einem Prozess. Das
 graph TB
     Browser["Browser im LAN"] -->|"HTTPS (Port)"| Kestrel["WeVerein-Dienst (Kestrel)<br/>WebUI, API, TLS, HTTP-Weiterleitung"]
     Local["Browser auf dem Rechner"] -->|"HTTP 127.0.0.1"| Kestrel
-    Kestrel -->|"EF Core"| Data[("SQLite<br/>{Datenordner}\data\deinverein.db")]
+    Kestrel -->|"EF Core"| Data[("SQLite<br/>{Datenordner}\data\{Datenbankdatei}<br/>Vorgabe deinverein.db")]
     Kestrel -->|"Online-Backup"| Backups[("Sicherungen<br/>{Sicherungsordner}")]
     Kestrel -->|"Data Protection"| Keys[("Schlüssel<br/>{Datenordner}\keys")]
     Kestrel -->|"liest"| Config[("Konfiguration<br/>{Datenordner}\config\weverein.json")]
@@ -28,7 +28,7 @@ Programm und Daten sind strikt getrennt. Der Installationsordner liegt standardm
 | Ort | Inhalt |
 |---|---|
 | `C:\Program Files\WeVerein` | Veröffentlichte Anwendung inklusive .NET-Runtime und `wwwroot` sowie `installer\` mit dem Deinstallationshelfer |
-| `{Datenordner}\data\deinverein.db` | SQLite-Datenbank inklusive WAL- und SHM-Dateien |
+| `{Datenordner}\data\{Datenbankdatei}` | SQLite-Datenbank inklusive WAL- und SHM-Dateien; Vorgabe `deinverein.db` |
 | `{Datenordner}\config\weverein.json` | Bereitstellungskonfiguration als UTF-8-Datei ohne BOM, ohne Kennwörter |
 | `{Datenordner}\keys` | Data-Protection-Schlüssel |
 | `{Sicherungsordner}` | Sicherungen der Datenbank; Vorgabe `{Datenordner}\backups` |
@@ -64,7 +64,7 @@ Der Paketinhalt besteht aus:
 1. `WeVerein-Setup-<Version>.exe` starten und die Abfrage der Benutzerkontensteuerung bestätigen.
 2. Die Lizenzbedingungen akzeptieren.
 3. Installationsordner wählen (Vorgabe `C:\Program Files\WeVerein`).
-4. Datenordner und Sicherungsordner wählen; der Datenordner muss außerhalb des Installationsordners liegen.
+4. Datenordner, Sicherungsordner und Datenbankdatei wählen; der Datenordner muss außerhalb des Installationsordners liegen. Die Datenbankdatei ist standardmäßig `deinverein.db` und muss die Endung `.db` ohne Pfadangabe besitzen.
 5. Sicherungseinstellungen prüfen: Aktivierung, Sicherungszyklus, Aufbewahrungsfrist, Freiraumschwelle, Benachrichtigungsadresse, Meldung bei erfolgreichem Lauf und Prüftakt.
 6. Netzwerk festlegen: HTTP-Port, HTTPS-Port, HTTPS aktivieren und bei aktivem HTTPS PFX-Zertifikatsdatei und Zertifikatskennwort.
 7. Erst-Einrichtung ausfüllen: Vereinsname, Administrator-E-Mail, Administratorkennwort und Wiederholung.
@@ -133,7 +133,7 @@ Die Bereitstellungskonfiguration liegt unter `{Datenordner}\config\weverein.json
 | `Deployment:DataProtectionKeysPath` | Speicherort der Data-Protection-Schlüssel; muss absolut sein. |
 | `FileStorage:MaxFileSizeBytes` | Maximale Größe eines Dateiuploads; Kestrel erlaubt die konfigurierte Größe inklusive Mehrteil-Aufschlag. |
 | `Backup:*` | Einstellungen der lokalen Datensicherung. |
-| `ConnectionStrings:Database` | Pfad der SQLite-Datenbank. |
+| `ConnectionStrings:Database` | Pfad der SQLite-Datenbank mit dem bei der Installation gewählten Dateinamen; Vorgabe `deinverein.db`. |
 
 Fehlende Werte werden beim Lesen durch die dokumentierten Vorgaben ersetzt; ein ungültiger Wert führt zu einem Startabbruch mit Meldung, die den Schlüssel benennt. Beim Schreiben der Konfigurationsdatei durch den Installer bleiben nicht geänderte Werte und fremde Abschnitte erhalten.
 
@@ -227,4 +227,4 @@ Docker-Installation und Windows-Dienst dürfen nicht gleichzeitig auf derselben 
 | `Datenordner bleibt erhalten` nach Deinstallation | Datenordner und Sicherungen werden absichtlich nicht entfernt; bei Bedarf nach eigener Prüfung manuell archivieren oder löschen. |
 
 ## Tests und Abnahme
-Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit und die Data-Protection-Persistenz. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Parameterprüfung, Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.
+Automatisierte Backend-Tests prüfen die externe Bereitstellungskonfiguration, die TLS-Zertifikatsprüfung, Schlüsselpfade, das Upload-Limit und die Data-Protection-Persistenz. `tests/installer/Test-WindowsServiceHelper.ps1` prüft die reinen Hilfsfunktionen des Setups (Konfigurationserzeugung, Zertifikatsaktualisierung, Parameterprüfung, Datenbankdateiname und Datenbankkopie). Die vollständige Abnahme auf einem frischen Windows-Rechner umfasst Installation, LAN-Zugriff über HTTPS von einem zweiten Gerät, Zertifikatswechsel, Upgrade inklusive Rücknahme bei einem fehlerhaften Paket sowie Deinstallation über „Apps & Features“ mit erhaltenem Datenordner.

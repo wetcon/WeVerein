@@ -15,7 +15,7 @@ Diese Anleitung beschreibt die Schritte, mit denen Sie WeVerein mit dem Setup au
 1. Doppelklicken Sie auf `WeVerein-Setup-<Version>.exe` und bestätigen Sie die Abfrage der Benutzerkontensteuerung.
 2. Lesen und akzeptieren Sie die Lizenzbedingungen.
 3. Wählen Sie den Installationsordner. Vorgabe ist `C:\Program Files\WeVerein`.
-4. Tragen Sie unter **Daten und Sicherung** den Datenordner und den Sicherungsordner ein. Vorgaben sind `C:\WeVerein-Daten` und `C:\WeVerein-Daten\backups`. Der Datenordner muss außerhalb des Installationsordners liegen und als absoluter Pfad angegeben werden.
+4. Tragen Sie unter **Daten und Sicherung** den Datenordner, den Sicherungsordner und die Datenbankdatei ein. Vorgaben sind `C:\WeVerein-Daten`, `C:\WeVerein-Daten\backups` und `deinverein.db`. Der Datenordner muss außerhalb des Installationsordners liegen und als absoluter Pfad angegeben werden. Die Datenbankdatei muss die Endung `.db` besitzen und darf keine Pfadangabe enthalten.
 5. Legen Sie unter **Automatische Sicherung** fest, ob Sicherungen automatisch erstellt werden und ob erfolgreiche Sicherungen zusätzlich per E-Mail gemeldet werden.
 6. Prüfen Sie unter **Sicherungseinstellungen** den Sicherungszyklus in Minuten, die Aufbewahrungsfrist in Tagen, die Freiraumschwelle in Bytes, die Benachrichtigungsadresse und den Prüftakt des Sicherungsdienstes in Sekunden.
 7. Aktivieren Sie unter **Netzwerk** die Option **HTTPS aktivieren**, wenn WeVerein von anderen Geräten im lokalen Netz erreichbar sein soll. Ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
@@ -39,7 +39,7 @@ Der Dienst `WeVerein` startet automatisch mit Windows. Die Datenbank ist nach de
 | Inhalt | Ort |
 |---|---|
 | Programm | Installationsordner, Vorgabe `C:\Program Files\WeVerein` |
-| Datenbank | `<Datenordner>\data\deinverein.db` |
+| Datenbank | `<Datenordner>\data\<Datenbankdatei>`, Vorgabe `<Datenordner>\data\deinverein.db` |
 | Konfiguration | `<Datenordner>\config\weverein.json` |
 | Verschlüsselungsschlüssel | `<Datenordner>\keys` |
 | Sicherungen | Sicherungsordner, Vorgabe `<Datenordner>\backups` |

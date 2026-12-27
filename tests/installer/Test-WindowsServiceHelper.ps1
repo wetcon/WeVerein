@@ -95,6 +95,44 @@ function Test-ServiceBinaryPath([string]$RootDirectory) {
     Assert-True ((Get-ServiceBinaryPath $installDirectory $configPath) -eq $expected) 'Dienstpfade mit Leerzeichen werden quotiert'
 }
 
+# Prueft den Datenbankdateinamen, seine Verwendung in der Konfiguration und die Ablehnung ungueltiger Namen.
+function Test-DatabaseFileName([string]$RootDirectory) {
+    $parameters = New-TestParameters $RootDirectory
+    $parameters | Add-Member -NotePropertyName DatabaseFileName -NotePropertyValue 'verein-2026.db' -Force
+    $values = Assert-InstallParameters $parameters -SkipPortCheck $true
+    Assert-True ($values.DatabaseFileName -eq 'verein-2026.db') 'Benutzerdefinierter Datenbankdateiname wird uebernommen'
+    $configuration = New-DeploymentConfiguration $values
+    $expectedPath = Join-Path $RootDirectory 'WeVerein-Daten\data\verein-2026.db'
+    Assert-True ($configuration.ConnectionStrings.Database -like "*$expectedPath*") 'Konfiguration verwendet den benutzerdefinierten Datenbankpfad'
+
+    $sourceDirectory = Join-Path $RootDirectory 'db-custom-source'
+    $destinationDirectory = Join-Path $RootDirectory 'db-custom-backup'
+    New-Item -ItemType Directory -Force -Path $sourceDirectory, $destinationDirectory | Out-Null
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        [System.IO.File]::WriteAllText((Join-Path $sourceDirectory ('verein-2026.db' + $suffix)), 'inhalt' + $suffix)
+    }
+    Copy-DatabaseFiles $sourceDirectory $destinationDirectory 'verein-2026.db'
+    foreach ($suffix in @('', '-wal', '-shm')) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $destinationDirectory ('verein-2026.db' + $suffix))) "Benutzerdefinierte Datenbankdatei mit Endung '$suffix' wird kopiert"
+    }
+
+    $defaults = Assert-InstallParameters (New-TestParameters $RootDirectory) -SkipPortCheck $true
+    Assert-True ($defaults.DatabaseFileName -eq 'deinverein.db') 'Ohne Angabe gilt der Standard-Datenbankdateiname'
+
+    foreach ($invalidName in @('', 'verein.sqlite', 'pfad/verein.db', 'pfad\verein.db', 'verein?.db')) {
+        # Leere Angabe faellt auf den Standard zurueck; ungueltige Namen werden abgelehnt.
+        $invalid = New-TestParameters $RootDirectory
+        $invalid | Add-Member -NotePropertyName DatabaseFileName -NotePropertyValue $invalidName -Force
+        if ($invalidName -eq '') {
+            Assert-True ((Assert-InstallParameters $invalid -SkipPortCheck $true).DatabaseFileName -eq 'deinverein.db') 'Leerer Datenbankdateiname faellt auf den Standard zurueck'
+            continue
+        }
+        $failed = $false
+        try { Assert-InstallParameters $invalid -SkipPortCheck $true | Out-Null } catch { $failed = $true }
+        Assert-True $failed "Ungueltiger Datenbankdateiname '$invalidName' wird abgelehnt"
+    }
+}
+
 # Prueft Kennwortrichtlinie und Parameterabweisungen des Setups.
 function Test-InstallationParameters([string]$RootDirectory) {
     Assert-True (Test-PasswordPolicy 'Test-Passwort-2026!') 'Gueltiges Kennwort wird akzeptiert'
@@ -143,6 +181,7 @@ try {
     Test-DeploymentConfiguration $temporaryRoot
     Test-CertificateUpdate $temporaryRoot
     Test-ServiceBinaryPath $temporaryRoot
+    Test-DatabaseFileName $temporaryRoot
     Test-InstallationParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'

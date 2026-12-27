@@ -49,6 +49,7 @@ public sealed class WeVereinDbContext(
     public DbSet<EventNotice> EventNotices => Set<EventNotice>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<PushDelivery> PushDeliveries => Set<PushDelivery>();
+    public DbSet<OrganizationWebPushSettings> OrganizationWebPushSettings => Set<OrganizationWebPushSettings>();
     public DbSet<EventInvitationRecipient> EventInvitationRecipients => Set<EventInvitationRecipient>();
     public DbSet<EventParticipation> EventParticipations => Set<EventParticipation>();
     public DbSet<Location> Locations => Set<Location>();
@@ -130,6 +131,16 @@ public sealed class WeVereinDbContext(
         builder.Entity<PushDevice>().HasIndex(x => x.EndpointHash).IsUnique();
         builder.Entity<PushDelivery>().HasIndex(x => new { x.EventNoticeId, x.PushDeviceId }).IsUnique();
         builder.Entity<PushDelivery>().HasIndex(x => new { x.Status, x.NextAttemptAt });
+        builder.Entity<OrganizationWebPushSettings>(entity =>
+        {
+            entity.HasKey(item => item.OrganizationId);
+            entity.Property(item => item.PublicKey).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.Subject).HasMaxLength(500).IsRequired();
+            entity.Property(item => item.EncryptedPrivateKey).HasMaxLength(4000);
+            entity.HasOne<Organization>().WithOne()
+                .HasForeignKey<OrganizationWebPushSettings>(item => item.OrganizationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
         const string jsonColumnType = "TEXT";
         const string emptyObjectDefault = "'{}'";
         const string emptyArrayDefault = "'[]'";

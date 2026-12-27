@@ -93,7 +93,7 @@ export default function AdministrationNavigation({
             {renderSection('audit', 'Änderungsprotokoll', 'audit')}
             {renderSection('login', 'Anmeldeprotokoll', 'login')}
           </>}
-          {canReadNotifications && renderSection('notifications', 'Benachrichtigungen', 'notifications')}
+          {(canReadAdministration || canReadNotifications) && renderSection('notifications', 'Benachrichtigungen', 'notifications')}
           {canReadAdministration && renderSection('recycle', 'Papierkorb', 'recycle')}
           {canReadAdministration && canReadMembers && renderSection('quality', 'Datenqualität', 'quality')}
         </div>

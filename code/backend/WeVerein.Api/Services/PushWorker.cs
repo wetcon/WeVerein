@@ -4,7 +4,9 @@ using WeVerein.Api.Data;
 namespace WeVerein.Api.Services;
 
 /// <summary>Verarbeitet fällige Aufträge aus der gemeinsamen SQLite-Datenbank der Installation.</summary>
-public sealed class PushWorker(IServiceScopeFactory scopes, PushTransport transport, TimeProvider clock, ILogger<PushWorker> log) : BackgroundService
+public sealed class PushWorker(
+    IServiceScopeFactory scopes, PushTransport transport, TimeProvider clock, ILogger<PushWorker> log,
+    IConfiguration configuration, IWebPushSettingsProtector protector) : BackgroundService
 {
     private DateTimeOffset cleanupAt;
 
@@ -55,7 +57,17 @@ public sealed class PushWorker(IServiceScopeFactory scopes, PushTransport transp
                 !EventService.IsVisible(n.Event, await new EventService(db).ActiveGroupIdsAsync(a.OrganizationId, a.MemberId, ct))) job.Status = "Cancelled";
             else
             {
-                var result = await transport.SendAsync(job.Device, n, id, ++job.Attempts, now, ct);
+                var settingsService = new WebPushSettingsService(db, configuration, protector);
+                var settings = transport.Simulated
+                    ? new EffectiveWebPushSettings("", null, "", false)
+                    : await settingsService.GetEffectiveAsync(n.OrganizationId, ct);
+                if (!transport.IsEnabled(settings))
+                {
+                    job.Status = "Failed";
+                    await db.SaveChangesAsync(ct);
+                    continue;
+                }
+                var result = await transport.SendAsync(job.Device, n, settings, id, ++job.Attempts, now, ct);
                 if (result == PushResult.Invalid) db.PushDevices.Remove(job.Device);
                 else if (result == PushResult.Retry && job.Attempts <= 3)
                 {

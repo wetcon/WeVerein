@@ -26,8 +26,11 @@ public sealed class NotificationTests : IDisposable
     private readonly WeVereinDbContext db = new(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite("Data Source=:memory:").Options);
     private readonly Guid org = Guid.NewGuid(), actor = Guid.NewGuid();
     private readonly Clock clock = new();
-    private readonly PushTransport push = Simulation("Testing");
+    private readonly HostApplicationBuilder hostBuilder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Testing", DisableDefaults = true });
+    private readonly IWebPushSettingsProtector protector = new DataProtectionWebPushSettingsProtector(new EphemeralDataProtectionProvider());
     private readonly ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+    private readonly PushTransport push;
+    private readonly IWebPushSettingsService webPushSettings;
 
     /// <summary>Steuert die Versandzeit ohne Wartezeiten.</summary>
     private sealed class Clock : TimeProvider
@@ -50,6 +53,9 @@ public sealed class NotificationTests : IDisposable
     {
         db.Database.OpenConnection();
         db.Database.EnsureCreated();
+        hostBuilder.Configuration["WebPush:Mode"] = "Simulation";
+        push = new PushTransport(hostBuilder.Configuration, hostBuilder.Environment, new EphemeralDataProtectionProvider());
+        webPushSettings = new WebPushSettingsService(db, hostBuilder.Configuration, protector);
         db.Organizations.Add(new Organization { OrganizationId = org, Name = "Testverein", TimeZone = "Europe/Berlin" });
         db.Users.Add(new Administrator { Id = actor, OrganizationId = org, UserName = "Trainer", NormalizedUserName = "TRAINER" });
         db.SaveChanges();
@@ -72,14 +78,15 @@ public sealed class NotificationTests : IDisposable
     }
 
     /// <summary>Erstellt die API für das angegebene Mitglied.</summary>
-    private NotificationsController Api(MemberAccount member) => new(db, new MemberPortalService(db), push)
+    private NotificationsController Api(MemberAccount member) => new(db, new MemberPortalService(db), push, webPushSettings)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, member.MemberAccountId.ToString())], "MemberPortal")) } }
     };
 
     /// <summary>Erzeugt einen neuen Hintergrunddienst wie beim Neustart.</summary>
-    private PushWorker Worker() => new(services.GetRequiredService<IServiceScopeFactory>(), push, clock, NullLogger<PushWorker>.Instance);
+    private PushWorker Worker() => new(services.GetRequiredService<IServiceScopeFactory>(), push, clock,
+        NullLogger<PushWorker>.Instance, hostBuilder.Configuration, protector);
 
     /// <summary>Erstellt einen Termin und speichert eine verbindliche Zusage.</summary>
     private async Task<EventResponse> Training(MemberAccount member)
@@ -156,9 +163,57 @@ public sealed class NotificationTests : IDisposable
             ["p256dh"] = WebEncoders.Base64UrlEncode(new byte[] { 4 }.Concat(point.X!).Concat(point.Y!).ToArray())
         } };
         var device = new PushDevice { Label = "Browser", EndpointHash = "test", ProtectedSubscription = transport.Protect(subscription) };
-        Assert.Equal(PushResult.Accepted, await transport.SendAsync(device, null, Guid.NewGuid(), 1, clock.Now, default));
+        var effective = await new WebPushSettingsService(db, builder.Configuration, protector).GetEffectiveAsync(org, default);
+        Assert.Equal(PushResult.Accepted, await transport.SendAsync(device, null, effective, Guid.NewGuid(), 1, clock.Now, default));
         Assert.Equal("vapid", handler.Scheme, ignoreCase: true);
         Assert.Equal("aes128gcm", handler.Encoding);
+    }
+
+    /// <summary>Prüft, dass in der Administration gespeicherte VAPID-Schlüssel verschlüsselt abgelegt und sofort vom Versand verwendet werden.</summary>
+    [Fact]
+    public async Task AdminVapidSettingsAreEncryptedAndUsedForDelivery()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Testing", DisableDefaults = true });
+        var handler = new LocalPushHandler();
+        using var transport = new PushTransport(builder.Configuration, builder.Environment, new EphemeralDataProtectionProvider(), handler);
+        var settings = new WebPushSettingsService(db, builder.Configuration, protector);
+        using var server = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var key = server.ExportParameters(true);
+        var publicKey = WebEncoders.Base64UrlEncode(new byte[] { 4 }.Concat(key.Q.X!).Concat(key.Q.Y!).ToArray());
+        var privateKey = WebEncoders.Base64UrlEncode(key.D!);
+        var otherPublic = WebEncoders.Base64UrlEncode([4, .. key.Q.X!.Reverse(), .. key.Q.Y!]);
+        await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "mailto:verein@example.invalid", PrivateKey = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)) }, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = otherPublic, Subject = "mailto:verein@example.invalid", PrivateKey = privateKey }, default));
+        var saved = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "mailto:verein@example.invalid", PrivateKey = privateKey }, default);
+        Assert.Equal(publicKey, saved.PublicKey);
+        Assert.True(saved.HasPrivateKey);
+        Assert.True(saved.IsConfigured);
+        Assert.False(saved.UsesFallback);
+        var stored = await db.OrganizationWebPushSettings.AsNoTracking().SingleAsync();
+        Assert.DoesNotContain(privateKey, stored.EncryptedPrivateKey!);
+        Assert.DoesNotContain(privateKey, (await db.AuditEntries.SingleAsync()).ChangeSummary);
+        var effective = await settings.GetEffectiveAsync(org, default);
+        using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var point = browser.ExportParameters(false).Q;
+        var subscription = new Lib.Net.Http.WebPush.PushSubscription { Endpoint = "https://web.push.apple.com/stored", Keys = new Dictionary<string, string>
+        {
+            ["auth"] = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16)),
+            ["p256dh"] = WebEncoders.Base64UrlEncode([4, .. point.X!, .. point.Y!])
+        } };
+        var device = new PushDevice { Label = "Browser", EndpointHash = "stored", ProtectedSubscription = transport.Protect(subscription) };
+        Assert.Equal(PushResult.Accepted, await transport.SendAsync(device, null, effective, Guid.NewGuid(), 1, clock.Now, default));
+        Assert.Equal("vapid", handler.Scheme, ignoreCase: true);
+        var updated = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "https://verein.example/kontakt" }, default);
+        Assert.True(updated.HasPrivateKey);
+        Assert.Equal("https://verein.example/kontakt", updated.Subject);
+        var cleared = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "https://verein.example/kontakt", ClearPrivateKey = true }, default);
+        Assert.False(cleared.HasPrivateKey);
+        Assert.False(cleared.IsConfigured);
     }
 
     /// <summary>Prüft Empfängerkreis, Wiederholungen, Leseschutz und gesperrte Teilnahme.</summary>

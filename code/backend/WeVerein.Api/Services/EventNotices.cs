@@ -58,7 +58,7 @@ public static class EventNotices
             if (!EventService.IsVisible(item, byMember[a.MemberId].ToHashSet())) continue;
             var preference = settings.GetValueOrDefault(a.MemberId);
             var inbox = Enabled(preference, kind + "Inbox");
-            var send = push?.Enabled == true && Enabled(preference, kind + "Push") && byAccount.Contains(a.MemberAccountId);
+            var send = push != null && Enabled(preference, kind + "Push") && byAccount.Contains(a.MemberAccountId);
             if (!inbox && !send) continue;
             var notice = new EventNotice
             {

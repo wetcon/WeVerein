@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227205023_EventNotifications";
+    public override string LastMigrationId => "20261227214650_AddWebPushSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4071,6 +4071,36 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OrganizationTasks");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.OrganizationWebPushSettings", b =>
+            {
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EncryptedPrivateKey")
+                    .HasMaxLength(4000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PublicKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("UpdatedBy")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId");
+
+                b.ToTable("OrganizationWebPushSettings");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.Participant", b =>
             {
                 b.Property<Guid>("ParticipantId")
@@ -5864,6 +5894,15 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("OrganizationId", "GroupId")
                     .HasPrincipalKey("OrganizationId", "GroupId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.OrganizationWebPushSettings", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithOne()
+                    .HasForeignKey("WeVerein.Api.Domain.OrganizationWebPushSettings", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.Participant", b =>

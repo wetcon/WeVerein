@@ -52,9 +52,15 @@ internal static class BrowserDevice
 /// <summary>Beschränkt Hinweise, Kanäle und Geräte auf den angemeldeten Mitgliederzugang.</summary>
 [ApiController, Route("api/notifications"), Authorize(Policy = "MemberPortal")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class NotificationsController(WeVereinDbContext db, IMemberPortalService portal, PushTransport push) : ControllerBase
+public sealed class NotificationsController(
+    WeVereinDbContext db, IMemberPortalService portal, PushTransport push, IWebPushSettingsService webPushSettings) : ControllerBase
 {
     private Guid AccountId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    /// <summary>Liefert die Organisation des angemeldeten Mitgliedskontos für die VAPID-Konfiguration.</summary>
+    private async Task<Guid> AccountOrganizationAsync(CancellationToken ct) =>
+        await EventNotices.Active(db).Where(a => a.MemberAccountId == AccountId)
+            .Select(a => a.OrganizationId).SingleAsync(ct);
 
     /// <summary>Filtert vor Zählung und Seiteneinteilung nach aktueller Terminsichtbarkeit.</summary>
     private async Task<List<EventNotice>> VisibleAsync(Guid? id, CancellationToken ct)
@@ -106,15 +112,18 @@ public sealed class NotificationsController(WeVereinDbContext db, IMemberPortalS
     public async Task<IActionResult> Preferences(CancellationToken ct)
     {
         var preference = await portal.GetPreferencesAsync(AccountId, ct);
-        return Ok(new { push.Enabled, push.Simulated, push.PublicKey, channels = EventNotices.Channels.ToDictionary(k => k,
-            k => preference.NotificationSettings.GetValueOrDefault(k, k.EndsWith("Inbox"))) });
+        var effective = await webPushSettings.GetEffectiveAsync(await AccountOrganizationAsync(ct), ct);
+        return Ok(new { enabled = push.IsEnabled(effective), simulated = push.Simulated, publicKey = effective.PublicKey,
+            channels = EventNotices.Channels.ToDictionary(k => k,
+                k => preference.NotificationSettings.GetValueOrDefault(k, k.EndsWith("Inbox"))) });
     }
 
     /// <summary>Unterbindet ausstehende Aufträge beim Abschalten eines Kanals.</summary>
     [HttpPut("preferences")]
     public async Task<IActionResult> Save(Dictionary<string, bool> channels, CancellationToken ct)
     {
-        if (channels.Keys.Any(k => !EventNotices.Channels.Contains(k) || (k.EndsWith("Push") && channels[k] && !push.Enabled))) return BadRequest();
+        var effective = await webPushSettings.GetEffectiveAsync(await AccountOrganizationAsync(ct), ct);
+        if (channels.Keys.Any(k => !EventNotices.Channels.Contains(k) || (k.EndsWith("Push") && channels[k] && !push.IsEnabled(effective)))) return BadRequest();
         var off = channels.Where(p => !p.Value && p.Key.EndsWith("Push")).Select(p => p.Key[..^4]).ToArray();
         if (off.Length > 0)
             foreach (var job in await db.PushDeliveries.Where(x => x.Notice.MemberAccountId == AccountId && x.Status == "Pending" && off.Contains(x.Notice.Kind)).ToListAsync(ct))
@@ -139,7 +148,9 @@ public sealed class NotificationsController(WeVereinDbContext db, IMemberPortalS
     [HttpPost("devices")]
     public async Task<IActionResult> Register(DeviceRequest input, CancellationToken ct)
     {
-        if (!push.Enabled || string.IsNullOrWhiteSpace(input.Label) || input.Label.Length > 80 || input.Endpoint.Length > 4096) return BadRequest();
+        var account = await EventNotices.Active(db).SingleAsync(x => x.MemberAccountId == AccountId, ct);
+        var effective = await webPushSettings.GetEffectiveAsync(account.OrganizationId, ct);
+        if (!push.IsEnabled(effective) || string.IsNullOrWhiteSpace(input.Label) || input.Label.Length > 80 || input.Endpoint.Length > 4096) return BadRequest();
         if (!push.Simulated)
         {
             if (!PushTransport.Supported(input.Endpoint) || input.P256dh.Length != 87 || input.Auth.Length != 22) return BadRequest();
@@ -149,7 +160,6 @@ public sealed class NotificationsController(WeVereinDbContext db, IMemberPortalS
             }
             catch (FormatException) { return BadRequest(); }
         }
-        var account = await EventNotices.Active(db).SingleAsync(x => x.MemberAccountId == AccountId, ct);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input.Endpoint)));
         var device = await db.PushDevices.SingleOrDefaultAsync(x => x.EndpointHash == hash, ct);
         if (device != null && (device.MemberAccountId != AccountId || device.Simulated != push.Simulated)) return Conflict();
@@ -188,7 +198,8 @@ public sealed class NotificationsController(WeVereinDbContext db, IMemberPortalS
     {
         var device = await Devices().SingleOrDefaultAsync(d => d.PushDeviceId == id, ct);
         if (device == null) return NotFound();
-        var result = await push.SendAsync(device, null, Guid.NewGuid(), 1, DateTimeOffset.UtcNow, ct);
+        var effective = await webPushSettings.GetEffectiveAsync(device.OrganizationId, ct);
+        var result = await push.SendAsync(device, null, effective, Guid.NewGuid(), 1, DateTimeOffset.UtcNow, ct);
         if (result == PushResult.Invalid) { db.PushDevices.Remove(device); await db.SaveChangesAsync(ct); }
         return result == PushResult.Accepted ? Ok(new { message = push.Simulated ? "Versand simuliert" : "Vom Push-Dienst angenommen." }) : StatusCode(502);
     }

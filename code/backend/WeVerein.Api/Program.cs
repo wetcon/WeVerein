@@ -147,6 +147,8 @@ builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PushTransport>();
+builder.Services.AddSingleton<IWebPushSettingsProtector, DataProtectionWebPushSettingsProtector>();
+builder.Services.AddScoped<IWebPushSettingsService, WebPushSettingsService>();
 builder.Services.AddHostedService<PushWorker>();
 builder.Services.AddScoped<IAdmissionService, AdmissionService>();
 builder.Services.AddScoped<ICourseService, CourseService>();

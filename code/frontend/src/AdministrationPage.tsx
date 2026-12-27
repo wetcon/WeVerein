@@ -171,6 +171,22 @@ type SmtpDraft = {
   clearPassword: boolean
 }
 
+type WebPushSettings = {
+  publicKey: string
+  subject: string
+  hasPrivateKey: boolean
+  isConfigured: boolean
+  usesFallback: boolean
+  simulation: boolean
+}
+
+type WebPushDraft = {
+  publicKey: string
+  subject: string
+  privateKey: string
+  clearPrivateKey: boolean
+}
+
 type SepaFieldErrors = {
   creditorIdentifier?: string
   creditorIban?: string
@@ -289,6 +305,18 @@ async function loadSmtpSettings(reportError: (message: string) => void): Promise
   }
 }
 
+/** Lädt die Web-Push-Einstellungen und meldet Ladefehler sichtbar am Web-Push-Bereich. */
+async function loadWebPushSettings(reportError: (message: string) => void): Promise<WebPushSettings | null> {
+  try {
+    const settings = await requestJson<WebPushSettings>('/api/organization/web-push-settings')
+    reportError('')
+    return settings
+  } catch (requestError) {
+    reportError(requestError instanceof Error ? requestError.message : 'Die Web-Push-Einstellungen konnten nicht geladen werden.')
+    return null
+  }
+}
+
 /** Liest einen Text- oder Zahlenwert aus den Systemeinstellungen für ein Eingabefeld. */
 function settingText(settings: Record<string, unknown>, key: string) {
   const value = settings[key]
@@ -374,6 +402,10 @@ function AdministrationPage({
   })
   const [locationSaving, setLocationSaving] = useState(false)
   const [smtpSaving, setSmtpSaving] = useState(false)
+  const [webPushSettings, setWebPushSettings] = useState<WebPushSettings | null>(null)
+  const [webPushLoadError, setWebPushLoadError] = useState('')
+  const [webPushDraft, setWebPushDraft] = useState<WebPushDraft>({ publicKey: '', subject: '', privateKey: '', clearPrivateKey: false })
+  const [webPushSaving, setWebPushSaving] = useState(false)
   const [inviteDraft, setInviteDraft] = useState({ email: '', firstName: '', lastName: '' })
   const [inviteRoleIds, setInviteRoleIds] = useState<string[]>([])
   const [inviteLink, setInviteLink] = useState('')
@@ -427,7 +459,7 @@ function AdministrationPage({
 
   const reloadData = useCallback(async () => {
     try {
-      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
+      const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations, nextWebPush] =
         await Promise.all([
           requestJson<Organization>('/api/organization'),
           requestJson<Administrator[]>('/api/administrators'),
@@ -438,12 +470,15 @@ function AdministrationPage({
           canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
           loadSmtpSettings(setSmtpLoadError),
           requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
+          loadWebPushSettings(setWebPushLoadError),
         ])
       setOrganization(nextOrganization)
       setOrganizationDraft(organizationDraftFrom(nextOrganization))
       setSepaErrors({})
       setSmtpSettings(nextSmtp)
       if (nextSmtp) setSmtpDraft({ host: nextSmtp.host, port: String(nextSmtp.port), from: nextSmtp.from, publicBaseUrl: nextSmtp.publicBaseUrl, username: nextSmtp.username ?? '', password: '', clearPassword: false })
+      setWebPushSettings(nextWebPush)
+      if (nextWebPush) setWebPushDraft({ publicKey: nextWebPush.publicKey, subject: nextWebPush.subject, privateKey: '', clearPrivateKey: false })
       setAdministrators(nextAdministrators)
       setInvitations(nextInvitations)
       setRoles(nextRoles)
@@ -474,7 +509,7 @@ function AdministrationPage({
         return
       }
       try {
-        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations] =
+        const [nextOrganization, nextAdministrators, nextInvitations, nextRoles, nextGroups, nextFields, nextContributionGroups, nextSmtp, nextLocations, nextWebPush] =
           await Promise.all([
             requestJson<Organization>('/api/organization'),
             requestJson<Administrator[]>('/api/administrators'),
@@ -485,6 +520,7 @@ function AdministrationPage({
             canReadMembers ? requestJson<ContributionGroupSummary[]>('/api/contributions/groups') : Promise.resolve([]),
             loadSmtpSettings(setSmtpLoadError),
             requestJson<LocationItem[]>('/api/locations').catch(() => [] as LocationItem[]),
+            loadWebPushSettings(setWebPushLoadError),
           ])
         if (!active) return
         setOrganization(nextOrganization)
@@ -492,6 +528,8 @@ function AdministrationPage({
         setSepaErrors({})
         setSmtpSettings(nextSmtp)
         if (nextSmtp) setSmtpDraft({ host: nextSmtp.host, port: String(nextSmtp.port), from: nextSmtp.from, publicBaseUrl: nextSmtp.publicBaseUrl, username: nextSmtp.username ?? '', password: '', clearPassword: false })
+        setWebPushSettings(nextWebPush)
+        if (nextWebPush) setWebPushDraft({ publicKey: nextWebPush.publicKey, subject: nextWebPush.subject, privateKey: '', clearPrivateKey: false })
         setAdministrators(nextAdministrators)
         setInvitations(nextInvitations)
         setRoles(nextRoles)
@@ -677,6 +715,33 @@ function AdministrationPage({
       showError(requestError, 'Die SMTP-Einstellungen konnten nicht gespeichert werden.')
     } finally {
       setSmtpSaving(false)
+    }
+  }
+
+  /** Speichert die VAPID-Einstellungen; der private Schlüssel wird nur bei neuer Eingabe übertragen. */
+  async function saveWebPushSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setWebPushSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const updated = await requestJson<WebPushSettings>('/api/organization/web-push-settings', {
+        ...jsonBody({
+          publicKey: webPushDraft.publicKey,
+          subject: webPushDraft.subject,
+          privateKey: webPushDraft.privateKey || null,
+          clearPrivateKey: webPushDraft.clearPrivateKey,
+        }),
+        method: 'PUT',
+      })
+      setWebPushSettings(updated)
+      setWebPushLoadError('')
+      setWebPushDraft({ publicKey: updated.publicKey, subject: updated.subject, privateKey: '', clearPrivateKey: false })
+      setNotice('Die Web-Push-Einstellungen wurden gespeichert.')
+    } catch (requestError) {
+      showError(requestError, 'Die Web-Push-Einstellungen konnten nicht gespeichert werden.')
+    } finally {
+      setWebPushSaving(false)
     }
   }
 
@@ -1091,7 +1156,7 @@ function AdministrationPage({
     customFields: 'Individuelle Felder',
     audit: 'Änderungsprotokoll',
     login: 'Anmeldeprotokoll',
-    notifications: 'Benachrichtigungsprotokoll',
+    notifications: 'Benachrichtigungen',
     recycle: 'Papierkorb',
     quality: 'Datenqualität',
   }
@@ -1130,7 +1195,51 @@ function AdministrationPage({
           {loading && <p role="status">Administrationsdaten werden geladen.</p>}
           {!loading && !canWrite && <p className="dt-muted" role="status">Sie können diese Daten lesen, aber nicht bearbeiten.</p>}
 
-          {!loading && (section === 'audit' || section === 'login' || section === 'notifications' || section === 'recycle' || section === 'quality') && (
+          {!loading && section === 'notifications' && canReadAdministration && (
+            <>
+            <section className="dt-card" aria-labelledby="web-push-heading">
+              <h2 id="web-push-heading">Web Push (VAPID)</h2>
+              <p className="dt-muted">Diese Schlüssel werden für Push-Benachrichtigungen an Mitglieder verwendet. Der öffentliche Schlüssel wird an die Browser übermittelt und kann hier gelesen und geändert werden. Der private Schlüssel wird verschlüsselt gespeichert und nie angezeigt.</p>
+              {webPushLoadError && <p className="dt-error" role="alert">{webPushLoadError}</p>}
+              {webPushSettings?.usesFallback && <p className="dt-muted" role="status">Derzeit gilt die Serverkonfiguration, sofern gesetzt. Eigene Werte überschreiben sie nach dem Speichern.</p>}
+              {webPushSettings?.simulation && <p className="dt-muted" role="status">Für diese Installation ist der Simulationsmodus aktiv. Echte Push-Nachrichten werden nicht zugestellt; die gespeicherten Schlüssel gelten beim späteren Wechsel in den Echtbetrieb.</p>}
+              {webPushSettings && !webPushSettings.isConfigured && <p className="dt-muted" role="status">Web Push ist noch nicht vollständig eingerichtet. Für den Echtbetrieb sind öffentlicher Schlüssel, privater Schlüssel und Kontaktadresse erforderlich.</p>}
+              <form className="dt-form admin-form" onSubmit={saveWebPushSettings}>
+                <label className="dt-field admin-field-wide"><span className="dt-field__label">Öffentlicher Schlüssel (Public Key)</span>
+                  <input className="dt-input" required maxLength={200} spellCheck={false} value={webPushDraft.publicKey} onChange={(event) => setWebPushDraft({ ...webPushDraft, publicKey: event.target.value })} disabled={!canWrite} />
+                </label>
+                <label className="dt-field admin-field-wide"><span className="dt-field__label">Privater Schlüssel (Private Key)</span>
+                  <input className="dt-input" type="password" autoComplete="new-password" maxLength={200} placeholder={webPushSettings?.hasPrivateKey ? 'Schlüssel ist gesetzt – leer lassen zum Beibehalten' : 'Kein Schlüssel gesetzt'} value={webPushDraft.privateKey} onChange={(event) => setWebPushDraft({ ...webPushDraft, privateKey: event.target.value, clearPrivateKey: false })} disabled={!canWrite} />
+                </label>
+                {canWrite && webPushSettings?.hasPrivateKey && <label className="dt-check"><input type="checkbox" checked={webPushDraft.clearPrivateKey} onChange={(event) => setWebPushDraft({ ...webPushDraft, clearPrivateKey: event.target.checked, privateKey: '' })} />Gespeicherten privaten Schlüssel entfernen</label>}
+                <span className="dt-field__note">{webPushSettings?.hasPrivateKey ? 'Privater Schlüssel gesetzt. ' : 'Kein privater Schlüssel gesetzt. '}Leer lassen behält den bisherigen Schlüssel bei.</span>
+                <label className="dt-field admin-field-wide"><span className="dt-field__label">Kontaktadresse (Subject)</span>
+                  <input className="dt-input" required maxLength={500} placeholder="mailto:technik@verein.example" value={webPushDraft.subject} onChange={(event) => setWebPushDraft({ ...webPushDraft, subject: event.target.value })} disabled={!canWrite} />
+                </label>
+                {canWrite && <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={webPushSaving}>{webPushSaving ? 'Web Push wird gespeichert' : 'Web-Push-Einstellungen speichern'}</button></div>}
+              </form>
+            </section>
+            <section className="dt-card" aria-labelledby="smtp-heading">
+              <h2 id="smtp-heading">E-Mail-Versand (SMTP)</h2>
+              <p className="dt-muted">Diese Angaben werden für Mitgliedereinladungen, Vorabinformationen und den Kommunikationsversand verwendet. Das Passwort wird verschlüsselt gespeichert und nie angezeigt.</p>
+              {smtpLoadError && <p className="dt-error" role="alert">{smtpLoadError} Bitte prüfen Sie die Einstellungen und speichern Sie das SMTP-Passwort erneut.</p>}
+              {smtpSettings?.usesFallback && <p className="dt-muted" role="status">Derzeit ist keine organisationsgebundene Konfiguration gespeichert; es gilt die Umgebungskonfiguration, sofern gesetzt. Eigene Werte überschreiben sie nach dem Speichern.</p>}
+              <form className="dt-form admin-form" onSubmit={saveSmtpSettings}>
+                <label className="dt-field"><span className="dt-field__label">SMTP-Host</span><input className="dt-input" required maxLength={255} value={smtpDraft.host} onChange={(event) => setSmtpDraft({ ...smtpDraft, host: event.target.value })} disabled={!canWrite} /></label>
+                <label className="dt-field"><span className="dt-field__label">Port</span><input className="dt-input" type="number" required min={1} max={65535} value={smtpDraft.port} onChange={(event) => setSmtpDraft({ ...smtpDraft, port: event.target.value })} disabled={!canWrite} /></label>
+                <label className="dt-field"><span className="dt-field__label">Absenderadresse</span><input className="dt-input" type="email" required maxLength={320} value={smtpDraft.from} onChange={(event) => setSmtpDraft({ ...smtpDraft, from: event.target.value })} disabled={!canWrite} /></label>
+                <label className="dt-field"><span className="dt-field__label">Öffentliche Basis-URL</span><input className="dt-input" type="url" required maxLength={500} placeholder="https://verein.example.org" value={smtpDraft.publicBaseUrl} onChange={(event) => setSmtpDraft({ ...smtpDraft, publicBaseUrl: event.target.value })} disabled={!canWrite} /></label>
+                <label className="dt-field"><span className="dt-field__label">Benutzername</span><input className="dt-input" maxLength={255} value={smtpDraft.username} onChange={(event) => setSmtpDraft({ ...smtpDraft, username: event.target.value })} disabled={!canWrite} /></label>
+                <label className="dt-field"><span className="dt-field__label">SMTP-Passwort</span><input className="dt-input" type="password" autoComplete="new-password" maxLength={500} placeholder={smtpLoadError ? 'Passwort erneut eingeben' : smtpSettings?.hasPassword ? 'Passwort ist gesetzt – leer lassen zum Beibehalten' : 'Kein Passwort gesetzt'} value={smtpDraft.password} onChange={(event) => setSmtpDraft({ ...smtpDraft, password: event.target.value, clearPassword: false })} disabled={!canWrite} /></label>
+                {canWrite && smtpSettings?.hasPassword && <label className="dt-check"><input type="checkbox" checked={smtpDraft.clearPassword} onChange={(event) => setSmtpDraft({ ...smtpDraft, clearPassword: event.target.checked, password: '' })} />Gespeichertes Passwort entfernen</label>}
+                <span className="dt-field__note">{smtpSettings?.hasPassword ? 'Passwort gesetzt. ' : 'Kein Passwort gesetzt. '}Leer lassen behält das bisherige Passwort bei.</span>
+                {canWrite && <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={smtpSaving}>{smtpSaving ? 'SMTP wird gespeichert' : 'SMTP-Einstellungen speichern'}</button></div>}
+              </form>
+            </section>
+            </>
+          )}
+
+          {!loading && (section === 'audit' || section === 'login' || section === 'recycle' || section === 'quality' || (section === 'notifications' && permissions.includes('notifications.read'))) && (
             <OperationsPage key={section} section={section} canWrite={canWrite} canReadMembers={canReadMembers}
               canWriteMembers={permissions.includes('members.write')} administrators={administrators} groups={groups}
               onOpenMember={onOpenMember} onOpenGroup={(id) => { setSelectedGroupId(id); setSection('groups') }}
@@ -1293,23 +1402,6 @@ function AdministrationPage({
                 </tr>)}
                 {locations.length === 0 && <tr><td colSpan={canWrite ? 6 : 5}>Keine Orte angelegt.</td></tr>}</tbody>
               </table></div>
-            </section>
-            <section className="dt-card" aria-labelledby="smtp-heading">
-              <h2 id="smtp-heading">E-Mail-Versand (SMTP)</h2>
-              <p className="dt-muted">Diese Angaben werden für Mitgliedereinladungen, Vorabinformationen und den Kommunikationsversand verwendet. Das Passwort wird verschlüsselt gespeichert und nie angezeigt.</p>
-              {smtpLoadError && <p className="dt-error" role="alert">{smtpLoadError} Bitte prüfen Sie die Einstellungen und speichern Sie das SMTP-Passwort erneut.</p>}
-              {smtpSettings?.usesFallback && <p className="dt-muted" role="status">Derzeit ist keine organisationsgebundene Konfiguration gespeichert; es gilt die Umgebungskonfiguration, sofern gesetzt. Eigene Werte überschreiben sie nach dem Speichern.</p>}
-              <form className="dt-form admin-form" onSubmit={saveSmtpSettings}>
-                <label className="dt-field"><span className="dt-field__label">SMTP-Host</span><input className="dt-input" required maxLength={255} value={smtpDraft.host} onChange={(event) => setSmtpDraft({ ...smtpDraft, host: event.target.value })} disabled={!canWrite} /></label>
-                <label className="dt-field"><span className="dt-field__label">Port</span><input className="dt-input" type="number" required min={1} max={65535} value={smtpDraft.port} onChange={(event) => setSmtpDraft({ ...smtpDraft, port: event.target.value })} disabled={!canWrite} /></label>
-                <label className="dt-field"><span className="dt-field__label">Absenderadresse</span><input className="dt-input" type="email" required maxLength={320} value={smtpDraft.from} onChange={(event) => setSmtpDraft({ ...smtpDraft, from: event.target.value })} disabled={!canWrite} /></label>
-                <label className="dt-field"><span className="dt-field__label">Öffentliche Basis-URL</span><input className="dt-input" type="url" required maxLength={500} placeholder="https://verein.example.org" value={smtpDraft.publicBaseUrl} onChange={(event) => setSmtpDraft({ ...smtpDraft, publicBaseUrl: event.target.value })} disabled={!canWrite} /></label>
-                <label className="dt-field"><span className="dt-field__label">Benutzername</span><input className="dt-input" maxLength={255} value={smtpDraft.username} onChange={(event) => setSmtpDraft({ ...smtpDraft, username: event.target.value })} disabled={!canWrite} /></label>
-                <label className="dt-field"><span className="dt-field__label">SMTP-Passwort</span><input className="dt-input" type="password" autoComplete="new-password" maxLength={500} placeholder={smtpLoadError ? 'Passwort erneut eingeben' : smtpSettings?.hasPassword ? 'Passwort ist gesetzt – leer lassen zum Beibehalten' : 'Kein Passwort gesetzt'} value={smtpDraft.password} onChange={(event) => setSmtpDraft({ ...smtpDraft, password: event.target.value, clearPassword: false })} disabled={!canWrite} /></label>
-                {canWrite && smtpSettings?.hasPassword && <label className="dt-check"><input type="checkbox" checked={smtpDraft.clearPassword} onChange={(event) => setSmtpDraft({ ...smtpDraft, clearPassword: event.target.checked, password: '' })} />Gespeichertes Passwort entfernen</label>}
-                <span className="dt-field__note">{smtpSettings?.hasPassword ? 'Passwort gesetzt. ' : 'Kein Passwort gesetzt. '}Leer lassen behält das bisherige Passwort bei.</span>
-                {canWrite && <div className="admin-form-actions"><button className="dt-btn dt-btn--primary" type="submit" disabled={smtpSaving}>{smtpSaving ? 'SMTP wird gespeichert' : 'SMTP-Einstellungen speichern'}</button></div>}
-              </form>
             </section>
             </>
           )}

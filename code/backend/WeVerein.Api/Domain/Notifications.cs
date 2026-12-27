@@ -50,3 +50,14 @@ public sealed class PushDelivery
     public EventNotice Notice { get; set; } = null!;
     public PushDevice Device { get; set; } = null!;
 }
+
+/// <summary>Speichert die organisationsgebundenen VAPID-Werte; der private Schlüssel wird nur verschlüsselt abgelegt.</summary>
+public sealed class OrganizationWebPushSettings
+{
+    public Guid OrganizationId { get; set; }
+    public required string PublicKey { get; set; }
+    public string? EncryptedPrivateKey { get; set; }
+    public required string Subject { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public Guid UpdatedBy { get; set; }
+}

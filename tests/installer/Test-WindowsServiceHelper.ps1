@@ -27,6 +27,8 @@ function New-TestParameters([string]$RootDirectory) {
         OrganizationName = 'Testverein'
         AdministratorEmail = 'admin@example.org'
         AdministratorPassword = 'Test-Passwort-2026!'
+        WebPushGenerateKeyPair = $true
+        WebPushSubject = 'mailto:admin@example.org'
         BackupEnabled = $true
         BackupSchedule = 1440
         BackupRetentionPeriod = 30
@@ -176,6 +178,34 @@ function Test-InstallationParameters([string]$RootDirectory) {
     Assert-True $failed 'Schwaches Administratorkennwort wird abgelehnt'
 }
 
+# Prueft die VAPID-Kontaktadresse und die Bootstrap-Umgebung fuer Web Push.
+function Test-WebPushParameters([string]$RootDirectory) {
+    Assert-True (Test-WebPushSubject 'mailto:admin@example.org') 'mailto:-Kontaktadresse wird akzeptiert'
+    Assert-True (Test-WebPushSubject 'https://verein.example/kontakt') 'https:-Kontaktadresse wird akzeptiert'
+    Assert-True (-not (Test-WebPushSubject 'keine-adresse')) 'Unbekanntes Schema wird abgelehnt'
+    Assert-True (-not (Test-WebPushSubject ('mailto:' + ('a' * 501)))) 'Zu lange Kontaktadresse wird abgelehnt'
+
+    $parameters = New-TestParameters $RootDirectory
+    $values = Assert-InstallParameters $parameters -SkipPortCheck $true
+    Assert-True ($values.WebPushGenerateKeyPair -and $values.WebPushSubject -eq 'mailto:admin@example.org') 'VAPID-Option wird in die Installationswerte uebernommen'
+    $environment = @(Get-WeVereinBootstrapEnvironment $values)
+    Assert-True ($environment -contains 'Bootstrap__WebPushGenerateKeyPair=true') 'Bootstrap aktiviert die VAPID-Erzeugung'
+    Assert-True ($environment -contains 'Bootstrap__WebPushSubject=mailto:admin@example.org') 'Bootstrap uebergibt die Kontaktadresse'
+
+    $disabled = New-TestParameters $RootDirectory
+    $disabled.WebPushGenerateKeyPair = $false
+    $disabled.WebPushSubject = ''
+    $disabledValues = Assert-InstallParameters $disabled -SkipPortCheck $true
+    $disabledEnvironment = @(Get-WeVereinBootstrapEnvironment $disabledValues)
+    Assert-True (-not ($disabledEnvironment -contains 'Bootstrap__WebPushGenerateKeyPair=true')) 'Ohne Option wird keine VAPID-Erzeugung aktiviert'
+
+    $invalid = New-TestParameters $RootDirectory
+    $invalid.WebPushSubject = 'keine-adresse'
+    $failed = $false
+    try { Assert-InstallParameters $invalid -SkipPortCheck $true | Out-Null } catch { $failed = $true }
+    Assert-True $failed 'Ungueltige Web-Push-Kontaktadresse wird abgelehnt'
+}
+
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
 function Test-DatabaseCopy([string]$RootDirectory) {
     $sourceDirectory = Join-Path $RootDirectory 'db-source'
@@ -199,6 +229,7 @@ try {
     Test-ServiceBinaryPath $temporaryRoot
     Test-DatabaseFileName $temporaryRoot
     Test-InstallationParameters $temporaryRoot
+    Test-WebPushParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'
 }

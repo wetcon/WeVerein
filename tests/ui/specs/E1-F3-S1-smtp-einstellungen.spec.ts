@@ -36,8 +36,8 @@ test.describe('S1 E-Mail-Versand (SMTP)', () => {
 
   /** Prüft, dass VAPID-Schlüssel im Bereich Benachrichtigungen lesbar bzw. änderbar sind und der private Schlüssel geheim bleibt. */
   test('Web-Push-Einstellungen im Bereich Benachrichtigungen speichern', async ({ page }) => {
-    const publicKey = 'BASv9XqGH09_GWZ3w0QT3tm8CBSWgceuinyiCLG7KrI7drZsFbX69IcZc5_qJiOTN2DP4ZYY2wuuxJwoLagXLy4G'
-    const privateKey = 'xBjk6l8fxD-dAxU_GxrOo-8rqBTlyDIK-8zTL_VLvZ8'
+    const publicKey = 'BAeh41bzzEZ5mOunSQhPfFSrASobStqSSgyV8qiO1iDblmxKwJzosYDcvUTaY5hRRSnvI-hj9WplPQ_HBzuL21Q'
+    const privateKey = 'LNOwJSsp9y8TpPe8mpJmzShNT5K_t4yZnE-48KmzmIs'
     const members = new MembersListPage(page)
     await members.signIn()
     await page.getByRole('button', { name: 'Administration', exact: true }).click()

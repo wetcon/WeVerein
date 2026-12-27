@@ -11,6 +11,20 @@ namespace WeVerein.Api.Services;
 /// <summary>Meldet eine nicht entschlüsselbare gespeicherte Web-Push-Konfiguration.</summary>
 public sealed class WebPushConfigurationException(string message) : Exception(message);
 
+/// <summary>Erzeugt neue VAPID-Schlüsselpaare für die Ersteinrichtung ohne externe Werkzeuge.</summary>
+public static class WebPushKeyPairGenerator
+{
+    /// <summary>Erzeugt ein zufälliges P-256-Schlüsselpaar als Base64url-Public-Key mit 65 Byte und Private-Key mit 32 Byte.</summary>
+    public static (string PublicKey, string PrivateKey) Generate()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var parameters = key.ExportParameters(includePrivateParameters: true);
+        if (parameters.Q.X is not { Length: 32 } x || parameters.Q.Y is not { Length: 32 } y || parameters.D is not { Length: 32 } d)
+            throw new CryptographicException("Das P-256-Schlüsselpaar konnte nicht erzeugt werden.");
+        return (WebEncoders.Base64UrlEncode([4, .. x, .. y]), WebEncoders.Base64UrlEncode(d));
+    }
+}
+
 /// <summary>Schützt den privaten VAPID-Schlüssel außerhalb der Datenbank.</summary>
 public interface IWebPushSettingsProtector
 {

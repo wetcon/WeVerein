@@ -5,10 +5,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace WeVerein.Api.Migrations;
 
-/// <inheritdoc />
+/// <summary>Legt die organisationsgebundene Web-Push-Konfiguration mit verschlüsseltem privatem Schlüssel an.</summary>
 public partial class _20261227214650_AddWebPushSettings : Migration
 {
-    /// <inheritdoc />
+    /// <summary>Erstellt die Tabelle für VAPID-Einstellungen, ohne bestehende Vereinsdaten zu verändern.</summary>
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -34,7 +34,7 @@ public partial class _20261227214650_AddWebPushSettings : Migration
             });
     }
 
-    /// <inheritdoc />
+    /// <summary>Entfernt die gespeicherten VAPID-Einstellungen beim Zurückrollen der Migration.</summary>
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(

@@ -1201,9 +1201,9 @@ function AdministrationPage({
               <h2 id="web-push-heading">Web Push (VAPID)</h2>
               <p className="dt-muted">Diese Schlüssel werden für Push-Benachrichtigungen an Mitglieder verwendet. Der öffentliche Schlüssel wird an die Browser übermittelt und kann hier gelesen und geändert werden. Der private Schlüssel wird verschlüsselt gespeichert und nie angezeigt.</p>
               {webPushLoadError && <p className="dt-error" role="alert">{webPushLoadError}</p>}
-              {webPushSettings?.usesFallback && <p className="dt-muted" role="status">Derzeit gilt die Serverkonfiguration, sofern gesetzt. Eigene Werte überschreiben sie nach dem Speichern.</p>}
-              {webPushSettings?.simulation && <p className="dt-muted" role="status">Für diese Installation ist der Simulationsmodus aktiv. Echte Push-Nachrichten werden nicht zugestellt; die gespeicherten Schlüssel gelten beim späteren Wechsel in den Echtbetrieb.</p>}
-              {webPushSettings && !webPushSettings.isConfigured && <p className="dt-muted" role="status">Web Push ist noch nicht vollständig eingerichtet. Für den Echtbetrieb sind öffentlicher Schlüssel, privater Schlüssel und Kontaktadresse erforderlich.</p>}
+              {webPushSettings?.usesFallback && <p className="dt-muted">Derzeit gilt die Serverkonfiguration, sofern gesetzt. Eigene Werte überschreiben sie nach dem Speichern.</p>}
+              {webPushSettings?.simulation && <p className="dt-muted">Für diese Installation ist der Simulationsmodus aktiv. Echte Push-Nachrichten werden nicht zugestellt; die gespeicherten Schlüssel gelten beim späteren Wechsel in den Echtbetrieb.</p>}
+              {webPushSettings && !webPushSettings.isConfigured && <p className="dt-muted">Web Push ist noch nicht vollständig eingerichtet. Für den Echtbetrieb sind öffentlicher Schlüssel, privater Schlüssel und Kontaktadresse erforderlich.</p>}
               <form className="dt-form admin-form" onSubmit={saveWebPushSettings}>
                 <label className="dt-field admin-field-wide"><span className="dt-field__label">Öffentlicher Schlüssel (Public Key)</span>
                   <input className="dt-input" required maxLength={200} spellCheck={false} value={webPushDraft.publicKey} onChange={(event) => setWebPushDraft({ ...webPushDraft, publicKey: event.target.value })} disabled={!canWrite} />

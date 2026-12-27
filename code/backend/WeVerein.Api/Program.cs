@@ -307,6 +307,8 @@ if (enableTestEndpoints && !applyMigrations)
 var bootstrapOrganizationName = builder.Configuration["Bootstrap:OrganizationName"];
 var bootstrapAdministratorEmail = builder.Configuration["Bootstrap:AdministratorEmail"];
 var bootstrapAdministratorPassword = builder.Configuration["Bootstrap:AdministratorPassword"];
+var bootstrapWebPushGenerateKeyPair = builder.Configuration.GetValue("Bootstrap:WebPushGenerateKeyPair", false);
+var bootstrapWebPushSubject = (builder.Configuration["Bootstrap:WebPushSubject"] ?? "").Trim();
 var bootstrapValues = new[]
 {
     bootstrapOrganizationName,
@@ -325,6 +327,16 @@ if (hasBootstrapValue && !applyMigrations)
 {
     throw new InvalidOperationException(
         "Database:ApplyMigrationsOnStartup must be enabled when bootstrapping the first administrator.");
+}
+
+if (bootstrapWebPushGenerateKeyPair)
+{
+    if (!WebPushSettingsService.IsValidSubject(bootstrapWebPushSubject))
+        throw new InvalidOperationException(
+            "Bootstrap:WebPushSubject muss eine absolute https:- oder mailto:-Adresse mit höchstens 500 Zeichen sein.");
+    if (!applyMigrations)
+        throw new InvalidOperationException(
+            "Database:ApplyMigrationsOnStartup must be enabled when generating initial Web Push settings.");
 }
 
 if (applyMigrations)
@@ -427,6 +439,23 @@ if (applyMigrations)
                 RoleId = administratorRole.RoleId
             });
             await dbContext.SaveChangesAsync();
+            if (bootstrapWebPushGenerateKeyPair &&
+                !await dbContext.OrganizationWebPushSettings.AnyAsync(
+                    item => item.OrganizationId == organization.OrganizationId, CancellationToken.None))
+            {
+                var (publicKey, privateKey) = WebPushKeyPairGenerator.Generate();
+                var protector = scope.ServiceProvider.GetRequiredService<IWebPushSettingsProtector>();
+                dbContext.OrganizationWebPushSettings.Add(new OrganizationWebPushSettings
+                {
+                    OrganizationId = organization.OrganizationId,
+                    PublicKey = publicKey,
+                    EncryptedPrivateKey = protector.Protect(privateKey),
+                    Subject = bootstrapWebPushSubject,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                    UpdatedBy = administrator.Id
+                });
+                await dbContext.SaveChangesAsync();
+            }
             await transaction.CommitAsync();
             app.Logger.LogInformation(
                 useDefaultBootstrap

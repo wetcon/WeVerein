@@ -10,6 +10,8 @@ services:
       Bootstrap__OrganizationName: ${BOOTSTRAP_ORGANIZATION_NAME:-}
       Bootstrap__AdministratorEmail: ${BOOTSTRAP_ADMINISTRATOR_EMAIL:-}
       Bootstrap__AdministratorPassword: ${BOOTSTRAP_ADMINISTRATOR_PASSWORD:-}
+      Bootstrap__WebPushGenerateKeyPair:
+      Bootstrap__WebPushSubject:
       Backup__Enabled: ${BACKUP_ENABLED:-true}
       Backup__DatabaseReference: ${BACKUP_DATABASE_REFERENCE:-weverein}
       Backup__TargetPath: /backup

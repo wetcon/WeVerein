@@ -206,6 +206,9 @@ public sealed class NotificationTests : IDisposable
         var device = new PushDevice { Label = "Browser", EndpointHash = "stored", ProtectedSubscription = transport.Protect(subscription) };
         Assert.Equal(PushResult.Accepted, await transport.SendAsync(device, null, effective, Guid.NewGuid(), 1, clock.Now, default));
         Assert.Equal("vapid", handler.Scheme, ignoreCase: true);
+        var member = Account();
+        var preferences = Assert.IsType<OkObjectResult>(await Api(member).Preferences(default));
+        Assert.Contains(publicKey, System.Text.Json.JsonSerializer.Serialize(preferences.Value));
         var updated = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
             { PublicKey = publicKey, Subject = "https://verein.example/kontakt" }, default);
         Assert.True(updated.HasPrivateKey);

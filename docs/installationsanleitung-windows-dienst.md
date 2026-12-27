@@ -68,12 +68,13 @@ Der Paketinhalt besteht aus:
 5. Sicherungseinstellungen prüfen: Aktivierung, Sicherungszyklus, Aufbewahrungsfrist, Freiraumschwelle, Benachrichtigungsadresse, Meldung bei erfolgreichem Lauf und Prüftakt.
 6. Netzwerk festlegen: HTTP-Port, HTTPS-Port, HTTPS aktivieren und bei aktivem HTTPS PFX-Zertifikatsdatei und Zertifikatskennwort.
 7. Erst-Einrichtung ausfüllen: Vereinsname, Administrator-E-Mail, Administratorkennwort und Wiederholung.
-8. Die Installation starten; das Setup kopiert die Programmdateien und führt anschließend die Einrichtung aus.
+8. Unter **Web Push** festlegen, ob ein VAPID-Schlüsselpaar erzeugt und hinterlegt wird; bei gewählter Option eine Kontaktadresse (`mailto:` oder `https:`) angeben, Vorgabe ist `mailto:` mit der Administrator-E-Mail-Adresse.
+9. Die Installation starten; das Setup kopiert die Programmdateien und führt anschließend die Einrichtung aus.
 
-Das Setup prüft beim Weiter und vor der Installation die Eingaben, freie Ports, Schreibrechte, die Kennwortrichtlinie sowie das Zertifikat. Bei der Einrichtung importiert es das Zertifikat in den Zertifikatsspeicher `Lokaler Computer\Eigene Zertifikate`, erzeugt die Konfiguration, richtet den Dienst ein, setzt NTFS-Rechte, legt die Firewallregeln an, startet den Dienst, prüft `/api/health/ready`, prüft die Anmeldung mit dem angelegten Administrationskonto und wartet auf die erste Sicherung.
+Das Setup prüft beim Weiter und vor der Installation die Eingaben, freie Ports, Schreibrechte, die Kennwortrichtlinie sowie das Zertifikat. Bei der Einrichtung importiert es das Zertifikat in den Zertifikatsspeicher `Lokaler Computer\Eigene Zertifikate`, erzeugt die Konfiguration, richtet den Dienst ein, setzt NTFS-Rechte, legt die Firewallregeln an, startet den Dienst, prüft `/api/health/ready`, prüft die Anmeldung mit dem angelegten Administrationskonto, bei gewählter Option die gespeicherte Web-Push-Konfiguration und wartet auf die erste Sicherung.
 
 - Das Administratorkennwort und das Zertifikatskennwort werden nicht in `weverein.json` geschrieben.
-- Das Bootstrap-Kennwort wird nur vorübergehend in der Dienstumgebung für den Erststart benötigt und nach erfolgreicher Einrichtung wieder entfernt; anschließend wird der Dienst neu gestartet.
+- Das Bootstrap-Kennwort wird nur vorübergehend in der Dienstumgebung für den Erststart benötigt und nach erfolgreicher Einrichtung wieder entfernt; anschließend wird der Dienst neu gestartet. Das gilt entsprechend für die Bootstrap-Angaben zur VAPID-Erzeugung; der private VAPID-Schlüssel wird in der Anwendung selbst erzeugt und nie an das Setup übergeben.
 - Bei einem Fehler während der Installation entfernt das Setup Dienst, importiertes Zertifikat, Firewallregeln und die kopierten Programmdateien; der Datenordner und bereits erstellte Sicherungen bleiben erhalten.
 - Nach erfolgreicher Installation zeigt das Setup die Adresse der Anwendung, die Speicherorte und den Pfad der Konfigurationsdatei an.
 - Die Anwendung erscheint unter „Apps & Features“ mit Version und Deinstallationsfunktion.

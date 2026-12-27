@@ -78,7 +78,7 @@ Voraussetzungen sind Windows mit PowerShell, laufendes Docker Desktop mit Compos
 powershell -ExecutionPolicy Bypass -File .\Install-WeVerein.ps1
 ```
 
-Der Installer fragt HTTP-Port, HTTPS-Port oder abgeschaltetes HTTPS, Zertifikatsdatei und Kennwort, Daten- und Sicherungsordner, Vereinsname, Administratorkonto und Sicherungseinstellungen ab. Er prüft die Eingaben, erstellt `.env` und die Compose-Dateien, startet die Container, prüft `/api/health/ready`, legt das erste Administratorkonto an und prüft eine erste Sicherung.
+Der Installer fragt HTTP-Port, HTTPS-Port oder abgeschaltetes HTTPS, Zertifikatsdatei und Kennwort, Daten- und Sicherungsordner, Vereinsname, Administratorkonto, Sicherungseinstellungen sowie auf Wunsch die Erzeugung eines VAPID-Schlüsselpaars für Web Push samt Kontaktadresse ab. Die Schlüsselerzeugung benötigt weder Node.js noch npm, npx oder Internetzugang; die Anwendung erzeugt das Schlüsselpaar beim Erststart und speichert den privaten Schlüssel verschlüsselt in der Datenbank. Er prüft die Eingaben, erstellt `.env` und die Compose-Dateien, startet die Container, prüft `/api/health/ready`, legt das erste Administratorkonto an und prüft eine erste Sicherung.
 
 - Standardordner ist `C:\WeVerein`; ein anderer Ordner wird mit `-InstallDirectory D:\WeVerein` angegeben.
 - Mit HTTPS leitet der HTTP-Port auf den HTTPS-Port um; ohne HTTPS ist WeVerein nur auf dem Installationsrechner erreichbar.
@@ -87,7 +87,7 @@ Der Installer fragt HTTP-Port, HTTPS-Port oder abgeschaltetes HTTPS, Zertifikats
 - Eine Deinstallation erfolgt mit `-Uninstall`; Daten- und Sicherungsordner bleiben erhalten.
 
 ## Bereitstellung ohne Installer
-Die Vorlage `.env.example` als `.env` kopieren und anpassen. Für den ersten Start mit leerer Datenbank müssen die drei `BOOTSTRAP_*`-Umgebungsvariablen in der PowerShell-Sitzung gesetzt sein; sonst verweigert die Anwendung im Produktionsmodus den Start.
+Die Vorlage `.env.example` als `.env` kopieren und anpassen. Für den ersten Start mit leerer Datenbank müssen die drei `BOOTSTRAP_*`-Umgebungsvariablen in der PowerShell-Sitzung gesetzt sein; sonst verweigert die Anwendung im Produktionsmodus den Start. Optional aktivieren `Bootstrap__WebPushGenerateKeyPair=true` und `Bootstrap__WebPushSubject=mailto:...` die einmalige VAPID-Schlüsselerzeugung beim Erststart.
 
 ```powershell
 docker compose -p weverein --env-file .env -f docker-compose.deploy.yml up -d --wait

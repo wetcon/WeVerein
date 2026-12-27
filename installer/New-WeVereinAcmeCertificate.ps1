@@ -121,7 +121,15 @@ function Set-ChildEnvironment([string]$Name, [string]$Value) {
 # Stellt alle fuer den Kindprozess gesetzten Umgebungsvariablen wieder her.
 function Restore-ChildEnvironment {
     foreach ($name in @($script:SavedEnvironment.Keys)) {
-        [Environment]::SetEnvironmentVariable($name, $script:SavedEnvironment[$name], 'Process')
+        $previous = $script:SavedEnvironment[$name]
+        if ($null -eq $previous) {
+            # PowerShell 7 wandelt $null bei .NET-Aufrufen in einen leeren String um;
+            # daher wird die Variable ohne vorherigen Wert ausdruecklich entfernt.
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        }
+        else {
+            [Environment]::SetEnvironmentVariable($name, $previous, 'Process')
+        }
     }
     $script:SavedEnvironment.Clear()
 }

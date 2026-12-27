@@ -488,6 +488,12 @@ function Start-WeVereinService {
     }
 }
 
+# Liefert die Kommandozeile des Dienstes mit quotierten Pfaden.
+function Get-ServiceBinaryPath([string]$InstallDirectory, [string]$ConfigPath) {
+    $exePath = Get-ExecutablePath $InstallDirectory
+    return '"' + $exePath + '" --Deployment:ConfigFile "' + $ConfigPath + '"'
+}
+
 # Erstellt den Windows-Dienst mit virtuellem Dienstkonto, automatischem Start und Wiederholungsregel.
 function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
     $exePath = Get-ExecutablePath $InstallDirectory
@@ -495,12 +501,20 @@ function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
         throw "Die Anwendung wurde nicht gefunden: $exePath"
     }
     $serviceAccount = "NT SERVICE\$($script:WeVereinServiceName)"
-    $binPath = '"' + $exePath + '" --Deployment:ConfigFile "' + $ConfigPath + '"'
-    & sc.exe create $script:WeVereinServiceName binPath= $binPath start= auto DisplayName= $script:WeVereinServiceName | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht erstellt werden.' }
+    $binPath = Get-ServiceBinaryPath $InstallDirectory $ConfigPath
+    # New-Service uebergibt den BinaryPath unveraendert an CreateService. Bei sc.exe
+    # zerlegt PowerShell 5.1 die eingebetteten Anfuehrungszeichen, wodurch Pfade mit
+    # Leerzeichen (z. B. Program Files) nicht mehr als ein Argument ankommen.
+    try {
+        New-Service -Name $script:WeVereinServiceName -BinaryPathName $binPath `
+            -StartupType Automatic -DisplayName $script:WeVereinServiceName -Description 'WeVerein Vereinsverwaltung' `
+            -ErrorAction Stop | Out-Null
+    }
+    catch {
+        throw "Der Windows-Dienst konnte nicht erstellt werden: $($_.Exception.Message)"
+    }
     & sc.exe config $script:WeVereinServiceName obj= $serviceAccount | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Das Dienstkonto konnte nicht gesetzt werden.' }
-    & sc.exe description $script:WeVereinServiceName 'WeVerein Vereinsverwaltung' | Out-Null
     & sc.exe failure $script:WeVereinServiceName reset= 86400 actions= restart/60000/restart/120000/restart/240000 | Out-Null
 }
 

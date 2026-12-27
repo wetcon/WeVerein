@@ -87,6 +87,14 @@ function Test-CertificateUpdate([string]$RootDirectory) {
     Assert-True ($baseUrl -eq 'https://127.0.0.1:18443') 'Lokale Basisadresse verwendet HTTPS'
 }
 
+# Prueft die gequotete Kommandozeile fuer Pfade mit Leerzeichen.
+function Test-ServiceBinaryPath([string]$RootDirectory) {
+    $installDirectory = Join-Path $RootDirectory 'Program Files/WeVerein'
+    $configPath = Join-Path $RootDirectory 'Daten/config/weverein.json'
+    $expected = '"' + (Get-ExecutablePath $installDirectory) + '" --Deployment:ConfigFile "' + $configPath + '"'
+    Assert-True ((Get-ServiceBinaryPath $installDirectory $configPath) -eq $expected) 'Dienstpfade mit Leerzeichen werden quotiert'
+}
+
 # Prueft Kennwortrichtlinie und Parameterabweisungen des Setups.
 function Test-InstallationParameters([string]$RootDirectory) {
     Assert-True (Test-PasswordPolicy 'Test-Passwort-2026!') 'Gueltiges Kennwort wird akzeptiert'
@@ -134,6 +142,7 @@ New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
 try {
     Test-DeploymentConfiguration $temporaryRoot
     Test-CertificateUpdate $temporaryRoot
+    Test-ServiceBinaryPath $temporaryRoot
     Test-InstallationParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'

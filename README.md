@@ -70,7 +70,7 @@ Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen 
 
 [Entwicklerdokumentation](docs/entwicklung.md): Aufbau, API, Datenbank und isolierte Tests.
 
-Voraussetzungen für den lokalen Start sind das .NET 11 SDK und Node.js.
+Voraussetzungen für den lokalen Start sind das .NET 11 SDK und Node.js ab 26.
 
 1. Öffnen Sie in PowerShell das Repository-Verzeichnis.
 2. Starten Sie das Backend:
@@ -114,7 +114,7 @@ Auf einem Windows-Buildrechner enthält `.\publish` unter anderem:
 - `wwwroot/` – gebaute WebUI (`index.html`, `assets/`, Icons)
 - `appsettings.json` – Konfiguration (Datenbank, `Urls`, Datensicherung, Bootstrap)
 
-Auf dem Zielrechner wird `WeVerein.Api.exe` gestartet; die Oberfläche ist danach auf derselben Adresse und demselben Port wie die API erreichbar, zum Beispiel `http://localhost:5246`. Ein separater Webserver oder Reverse Proxy ist dafür nicht erforderlich. Voraussetzung für das Veröffentlichen ist Node.js/npm auf dem Buildrechner; auf dem Zielrechner wird nur die veröffentlichte Anwendung benötigt (bei framework-abhängigem Publish zusätzlich die passende .NET-Runtime). Für den Zugriff aus anderen Netzen sollte die Anwendung hinter HTTPS betrieben werden, da der Production-Modus `Secure`-Cookies setzt. Die WebUI wird nicht in `wwwroot` ausgeliefert, wenn `SkipFrontendBuild=true` gesetzt ist und zuvor kein `dist` gebaut wurde; der Docker-Build erledigt den Frontend-Build in einer eigenen Stage.
+Auf dem Zielrechner wird `WeVerein.Api.exe` gestartet; die Oberfläche ist danach auf derselben Adresse und demselben Port wie die API erreichbar, zum Beispiel `http://localhost:5246`. Ein separater Webserver oder Reverse Proxy ist dafür nicht erforderlich. Voraussetzung für das Veröffentlichen ist Node.js ab 26/npm auf dem Buildrechner; auf dem Zielrechner wird nur die veröffentlichte Anwendung benötigt (bei framework-abhängigem Publish zusätzlich die passende .NET-Runtime). Für den Zugriff aus anderen Netzen sollte die Anwendung hinter HTTPS betrieben werden, da der Production-Modus `Secure`-Cookies setzt. Die WebUI wird nicht in `wwwroot` ausgeliefert, wenn `SkipFrontendBuild=true` gesetzt ist und zuvor kein `dist` gebaut wurde; der Docker-Build erledigt den Frontend-Build in einer eigenen Stage.
 
 Für Mitgliedereinladungen, Passwort-Resets, Vorabinformationen für SEPA-Beitragsläufe sowie Serien- und Automatisierungsnachrichten werden die SMTP-Angaben (`Host`, `Port`, `From`, `PublicBaseUrl`, optional `Username` und Passwort) je Organisation in der Administration unter „Vereinsdaten“ im Bereich „E-Mail-Versand (SMTP)“ gepflegt. Das Passwort wird mit Data Protection verschlüsselt gespeichert, nie zurückgegeben und nie protokolliert. Die `appsettings.json` enthält keinen `Smtp`-Abschnitt mehr; für Bereitstellungen bleibt der Fallback über `Smtp__*`-Umgebungsvariablen erhalten. Der Versand verwendet STARTTLS. Ohne vollständige Konfiguration meldet der Versand einen Fehler; vorhandene Funktionen bleiben nutzbar. Für SEPA-Beitragsläufe werden Gläubiger-ID (`sepaCreditorIdentifier`), Gläubiger-IBAN (`sepaCreditorIban`), optional Gläubigername und Gläubiger-BIC sowie die Standard-Vorabfrist (`sepaPreNotificationLeadDays`, Vorgabe 14) in den Systemeinstellungen der Organisation hinterlegt. Die Vorabinformation ist optional; die Lastschriftdatei kann auch ohne sie erzeugt werden.
 

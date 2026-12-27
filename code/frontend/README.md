@@ -4,7 +4,7 @@ Für die Finanzbuchhaltung und damit als Ablösung für DFBnet Finanz empfehlen 
 
 ## Lokaler Start
 
-Voraussetzungen sind Node.js und das .NET 11 SDK. Das Backend verwendet SQLite und legt die Datenbank beim ersten Start unter `data\deinverein.db` im Repository-Verzeichnis an. Der bisherige Dateiname bleibt erhalten, damit vorhandene Datenbanken ohne Umzug weiterverwendet werden. Bei Bedarf kann der Pfad über `ConnectionStrings__Database` als SQLite-Verbindungszeichenfolge geändert werden.
+Voraussetzungen sind Node.js ab 26 und das .NET 11 SDK. Das Backend verwendet SQLite und legt die Datenbank beim ersten Start unter `data\deinverein.db` im Repository-Verzeichnis an. Der bisherige Dateiname bleibt erhalten, damit vorhandene Datenbanken ohne Umzug weiterverwendet werden. Bei Bedarf kann der Pfad über `ConnectionStrings__Database` als SQLite-Verbindungszeichenfolge geändert werden.
 
 Bei einer leeren Datenbank ohne `Bootstrap__OrganizationName`, `Bootstrap__AdministratorEmail` und `Bootstrap__AdministratorPassword` werden die Standardwerte `MeinVerein`, `admin@meinverein` und das Passwort `admin` angelegt. Eigene Werte können gemeinsam gesetzt werden; das [Bootstrap-Skript](../../scripts/Set-AdministratorBootstrap.ps1) fragt diese Werte ab und setzt sie für die aktuelle PowerShell-Sitzung:
 

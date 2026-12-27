@@ -45,7 +45,7 @@ Der Windows-Dienst heißt `WeVerein` und startet automatisch. Er läuft unter de
 ## Installationspaket bauen und veröffentlichen
 Das Setup wird mit Inno Setup aus `installer-windows-service/WeVereinSetup.iss` erstellt. Das Skript `scripts/New-WindowsServiceSetup.ps1` veröffentlicht die Anwendung nach `win-x64` als self-contained Paket, legt die Setup-Dateien in einem temporären Buildordner ab und ruft `ISCC.exe` auf. Es erzeugt `WeVerein-Setup-<Version>.exe` samt SHA-256-Prüfsumme unter `release/`.
 
-Voraussetzungen auf dem Buildrechner sind das .NET SDK, Node.js/npm und Inno Setup 6 mit `ISCC.exe` (auf PATH oder per `-IsccPath`). Lokaler Build:
+Voraussetzungen auf dem Buildrechner sind das .NET SDK, Node.js ab 26/npm und Inno Setup 6 mit `ISCC.exe` (auf PATH oder per `-IsccPath`). Lokaler Build:
 
 ```powershell
 .\scripts\New-WindowsServiceSetup.ps1 -Build

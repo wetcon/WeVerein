@@ -206,6 +206,26 @@ public sealed class TaskService(WeVereinDbContext db) : ITaskService
         return (await BuildResponsesAsync(organizationId, [task], cancellationToken))[0];
     }
 
+    /// <summary>Löscht eine erledigte oder abgebrochene sichtbare Aufgabe samt Kommentaren nach Bestätigung.</summary>
+    public async Task<bool> DeleteTaskAsync(
+        Guid organizationId, Guid actorId, Guid taskId, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed) throw new ArgumentException("Das Löschen der Aufgabe muss ausdrücklich bestätigt werden.");
+        var task = await db.OrganizationTasks
+            .SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.TaskId == taskId, cancellationToken);
+        if (task is null || !await CanAccessAsync(organizationId, actorId, task, cancellationToken)) return false;
+        if (task.Status is not ("Done" or "Cancelled"))
+            throw new InvalidOperationException("Nur erledigte oder abgebrochene Aufgaben können gelöscht werden.");
+        var comments = await db.TaskComments
+            .Where(item => item.OrganizationId == organizationId && item.TaskId == taskId)
+            .ToListAsync(cancellationToken);
+        db.TaskComments.RemoveRange(comments);
+        db.OrganizationTasks.Remove(task);
+        AddAudit(organizationId, actorId, taskId, "TaskDeleted", "Aufgabe gelöscht.");
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>Liefert die Kommentare einer sichtbaren Aufgabe chronologisch.</summary>
     public async Task<IReadOnlyList<TaskCommentResponse>?> GetCommentsAsync(
         Guid organizationId, Guid administratorId, Guid taskId, CancellationToken cancellationToken)

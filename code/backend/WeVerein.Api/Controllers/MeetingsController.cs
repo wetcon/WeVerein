@@ -106,6 +106,36 @@ public sealed class MeetingsController(IMeetingService meetingService) : Control
         }
     }
 
+    /// <summary>Deletes an unpublished draft meeting after explicit confirmation.</summary>
+    [HttpDelete("{meetingId:guid}")]
+    [Authorize(Policy = "MeetingsWrite")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteMeeting(
+        Guid meetingId, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await meetingService.DeleteMeetingAsync(organizationId, actorId, meetingId, confirmed, cancellationToken)
+                ? NoContent()
+                : NotFound();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = exception.Message });
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            return Conflict();
+        }
+    }
+
     /// <summary>Replaces a draft agenda with a complete ordered list.</summary>
     [HttpPut("{meetingId:guid}/agenda")]
     [Authorize(Policy = "MeetingsWrite")]

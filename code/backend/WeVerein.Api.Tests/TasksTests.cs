@@ -213,6 +213,7 @@ public sealed class TasksTests
         var forbiddenUpdate = await actorController.UpdateTask(groupTask.TaskId,
             new UpdateTaskRequest { Status = "Done" }, CancellationToken.None);
         Assert.IsType<NotFoundResult>(forbiddenUpdate.Result);
+        Assert.IsType<NotFoundResult>(await actorController.DeleteTask(groupTask.TaskId, true, CancellationToken.None));
         var forbiddenMove = await actorController.UpdateTask(unrestricted.TaskId,
             new UpdateTaskRequest { GroupId = groupId }, CancellationToken.None);
         Assert.IsType<ForbidResult>(forbiddenMove.Result);
@@ -285,6 +286,40 @@ public sealed class TasksTests
             Assert.Equal(actorId, comment.AuthorId);
             Assert.NotEqual(default, comment.CreatedAt);
         });
+    }
+
+    /// <summary>Löscht nur erledigte oder abgebrochene Aufgaben nach Bestätigung samt Kommentaren und protokolliert das Löschen.</summary>
+    [Fact]
+    public async Task DeletingTaskRequiresConfirmationFinishedStatusAndRemovesComments()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Lovelace", "ada@example.invalid");
+        await db.SaveChangesAsync();
+        var service = new TaskService(db);
+        var controller = CreateController(db, organizationId, actorId);
+        var open = await service.CreateTaskAsync(organizationId, actorId, new TaskRequest { Title = "Offen" }, CancellationToken.None);
+        var done = await service.CreateTaskAsync(organizationId, actorId, new TaskRequest { Title = "Erledigt", Status = "Done" }, CancellationToken.None);
+        var cancelled = await service.CreateTaskAsync(organizationId, actorId, new TaskRequest { Title = "Abgebrochen", Status = "Cancelled" }, CancellationToken.None);
+        Assert.IsType<ObjectResult>((await controller.AddComment(done.TaskId,
+            new TaskCommentRequest { Body = "Abschlussnotiz" }, CancellationToken.None)).Result);
+        Assert.IsType<ObjectResult>((await controller.AddComment(cancelled.TaskId,
+            new TaskCommentRequest { Body = "Begründung" }, CancellationToken.None)).Result);
+
+        Assert.IsType<BadRequestObjectResult>(await controller.DeleteTask(open.TaskId, false, CancellationToken.None));
+        var conflict = Assert.IsType<ConflictObjectResult>(await controller.DeleteTask(open.TaskId, true, CancellationToken.None));
+        Assert.Contains("erledigte", Assert.IsType<ProblemDetails>(conflict.Value).Title);
+        Assert.NotNull(await db.OrganizationTasks.FindAsync(open.TaskId));
+
+        Assert.IsType<NoContentResult>(await controller.DeleteTask(done.TaskId, true, CancellationToken.None));
+        Assert.IsType<NoContentResult>(await controller.DeleteTask(cancelled.TaskId, true, CancellationToken.None));
+        Assert.Null(await db.OrganizationTasks.FindAsync(done.TaskId));
+        Assert.Null(await db.OrganizationTasks.FindAsync(cancelled.TaskId));
+        Assert.Empty(await db.TaskComments.ToListAsync());
+        Assert.Contains(await db.AuditEntries.Where(entry => entry.Action == "TaskDeleted").ToListAsync(),
+            entry => entry.EntityId == done.TaskId && entry.AdministratorId == actorId);
+        Assert.IsType<NotFoundResult>(await controller.DeleteTask(Guid.NewGuid(), true, CancellationToken.None));
     }
 
     /// <summary>Erstellt eine isolierte In-Memory-Datenbank für einen Testfall.</summary>

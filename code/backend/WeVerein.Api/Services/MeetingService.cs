@@ -87,6 +87,58 @@ public sealed class MeetingService(WeVereinDbContext dbContext) : IMeetingServic
         return (await BuildResponsesAsync(organizationId, [meeting], cancellationToken))[0];
     }
 
+    /// <summary>Löscht eine noch nicht veröffentlichte Sitzung samt Unterlagen und verknüpftem Termin nach Bestätigung.</summary>
+    public async Task<bool> DeleteMeetingAsync(
+        Guid organizationId, Guid actorId, Guid meetingId, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed) throw new ArgumentException("Das Löschen der Sitzung muss ausdrücklich bestätigt werden.");
+        var meeting = await dbContext.Meetings.Include(item => item.Event)
+            .SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.MeetingId == meetingId, cancellationToken);
+        if (meeting is null) return false;
+        if (meeting.Status != "Draft")
+            throw new InvalidOperationException("Nur noch nicht veröffentlichte Sitzungen können gelöscht werden.");
+        var resolutions = await dbContext.Resolutions
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId)
+            .ToListAsync(cancellationToken);
+        dbContext.Resolutions.RemoveRange(resolutions);
+        var attachments = await dbContext.MeetingAttachments
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId)
+            .ToListAsync(cancellationToken);
+        dbContext.MeetingAttachments.RemoveRange(attachments);
+        var agendaItems = await dbContext.MeetingAgendaItems
+            .Where(item => item.OrganizationId == organizationId && item.MeetingId == meetingId)
+            .ToListAsync(cancellationToken);
+        dbContext.MeetingAgendaItems.RemoveRange(agendaItems);
+        var eventId = meeting.EventId;
+        var notices = await dbContext.EventNotices
+            .Where(item => item.OrganizationId == organizationId && item.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        var noticeIds = notices.Select(item => item.EventNoticeId).ToArray();
+        var deliveries = await dbContext.PushDeliveries
+            .Where(item => noticeIds.Contains(item.EventNoticeId))
+            .ToListAsync(cancellationToken);
+        dbContext.PushDeliveries.RemoveRange(deliveries);
+        dbContext.EventNotices.RemoveRange(notices);
+        var invitations = await dbContext.EventInvitations
+            .Where(item => item.OrganizationId == organizationId && item.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        var invitationIds = invitations.Select(item => item.EventInvitationId).ToArray();
+        var recipients = await dbContext.EventInvitationRecipients
+            .Where(item => invitationIds.Contains(item.EventInvitationId))
+            .ToListAsync(cancellationToken);
+        dbContext.EventInvitationRecipients.RemoveRange(recipients);
+        dbContext.EventInvitations.RemoveRange(invitations);
+        var participations = await dbContext.EventParticipations
+            .Where(item => item.OrganizationId == organizationId && item.EventId == eventId)
+            .ToListAsync(cancellationToken);
+        dbContext.EventParticipations.RemoveRange(participations);
+        dbContext.Meetings.Remove(meeting);
+        dbContext.Events.Remove(meeting.Event);
+        AddAudit(organizationId, actorId, meetingId, "MeetingDeleted", "Sitzung und verknüpfter Termin gelöscht.");
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>Ersetzt die geordnete Tagesordnung unter Erhalt der Kennungen und dokumentierter Punkte.</summary>
     public async Task<MeetingResponse?> UpdateAgendaAsync(
         Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<MeetingAgendaEntryRequest> entries, CancellationToken cancellationToken)

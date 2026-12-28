@@ -2,9 +2,11 @@
 // Gruppe „Sitzung mit Tagesordnung vorbereiten“: AK 2
 // Gruppe „Unveröffentlichte Tagesordnung bleibt Mitgliedern verborgen“: AK 3
 // Gruppe „Anlagen nur für die freigegebene Zielgruppe“: AK 4
+// Gruppe „Entwurfssitzung löschen“: AK 10–18
 // Nicht über die UI prüfbar: AK 1 (serverseitige Pflichtfeldprüfung) → Backend-Test
 import { expect, test } from '../fixtures/test'
 import { MeetingsAdminPage } from '../pages/MeetingsPage'
+import { MembersListPage } from '../pages/MembersListPage'
 import { openMemberPortal } from '../pages/MemberPortalPage'
 
 /** Meldet die Administration an und öffnet die Mitgliederliste als Startpunkt. */
@@ -22,7 +24,7 @@ async function createMeeting(page: import('@playwright/test').Page, data: Record
     title: 'Sitzung', startsAt: '2027-08-01T10:00:00Z', endsAt: '2027-08-01T12:00:00Z', ...data,
   } })
   expect(response.ok()).toBeTruthy()
-  return await response.json() as { meetingId: string }
+  return await response.json() as { meetingId: string; eventId: string }
 }
 
 test.describe('S1 Sitzungen und Tagesordnungen vorbereiten', () => {
@@ -124,5 +126,54 @@ test.describe('S1 Sitzungen und Tagesordnungen vorbereiten', () => {
     await expect(graceMeetings).toContainText('Vorstandssitzung')
     await expect(graceMeetings.getByRole('link', { name: 'protokoll.txt' })).toBeVisible()
     await grace.context.close()
+  })
+
+  /**
+   * Deckt ab:
+   * - AK 10: Administrierende mit `meetings.write` können eine Entwurfssitzung löschen.
+   * - AK 11: Die Löschaktion erscheint nur für Entwürfe und mit Schreibrecht.
+   * - AK 12: Der Bestätigungsdialog nennt Titel und Termin; Abbrechen lässt die Sitzung unverändert.
+   * - AK 13: Löschen ohne `confirmed = true` wird abgewiesen.
+   * - AK 14: Veröffentlichte und archivierte Sitzungen können nicht gelöscht werden.
+   * - AK 15: Sitzung, Unterlagen und verknüpfter Termin werden entfernt.
+   * - AK 18: Ohne `meetings.write` wird die Aktion ausgeblendet und serverseitig abgewiesen.
+   */
+  test('Entwurfssitzung nach Bestätigung löschen und Rechte prüfen', async ({ page }) => {
+    await signInAdmin(page)
+    const draft = await createMeeting(page, { title: 'Entwurf löschen' })
+    const remainingDraft = await createMeeting(page, { title: 'Entwurf Rechte' })
+    const published = await createMeeting(page, { title: 'Veröffentlichte Sitzung' })
+    expect((await page.request.patch(`/api/meetings/${published.meetingId}`, {
+      data: { status: 'Published' },
+    })).ok()).toBeTruthy()
+    await new MeetingsAdminPage(page).openMeetings()
+
+    const draftRow = page.getByRole('row', { name: /Entwurf löschen/ })
+    const publishedRow = page.getByRole('row', { name: /Veröffentlichte Sitzung/ })
+    await expect(draftRow.getByRole('button', { name: 'Löschen' })).toBeVisible()
+    await expect(publishedRow.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    await draftRow.getByRole('button', { name: 'Löschen' }).click()
+    const dialog = page.getByRole('dialog', { name: /^Sitzung löschen/ })
+    await expect(dialog).toContainText('Entwurf löschen')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+    expect((await page.request.delete(`/api/meetings/${draft.meetingId}`)).status()).toBe(400)
+    expect((await page.request.delete(`/api/meetings/${published.meetingId}?confirmed=true`)).status()).toBe(409)
+    await expect(draftRow).toBeVisible()
+
+    await draftRow.getByRole('button', { name: 'Löschen' }).click()
+    await dialog.getByRole('button', { name: 'Endgültig löschen' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Sitzung wurde gelöscht.' })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Entwurf löschen/ })).toHaveCount(0)
+    expect((await page.request.get(`/api/meetings/${draft.meetingId}`)).status()).toBe(404)
+    expect((await page.request.get(`/api/events/${draft.eventId}`)).status()).toBe(404)
+
+    await page.request.post('/api/auth/logout')
+    await new MembersListPage(page).signIn('reader@example.invalid')
+    await new MeetingsAdminPage(page).openMeetings()
+    await expect(page.getByRole('row', { name: /Entwurf Rechte/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    expect((await page.request.delete(`/api/meetings/${remainingDraft.meetingId}?confirmed=true`)).status()).toBe(403)
   })
 })

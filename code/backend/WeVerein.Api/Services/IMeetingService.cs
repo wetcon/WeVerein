@@ -11,6 +11,7 @@ public interface IMeetingService
     Task<MeetingResponse?> UpdateAgendaAsync(Guid organizationId, Guid actorId, Guid meetingId, IReadOnlyList<MeetingAgendaEntryRequest> entries, CancellationToken cancellationToken);
     Task<MeetingResponse?> UpdateMinutesAsync(Guid organizationId, Guid actorId, Guid meetingId, UpdateMeetingMinutesRequest request, CancellationToken cancellationToken);
     Task<MeetingResponse?> UpdateMeetingAsync(Guid organizationId, Guid actorId, Guid meetingId, UpdateMeetingRequest request, CancellationToken cancellationToken);
+    Task<bool> DeleteMeetingAsync(Guid organizationId, Guid actorId, Guid meetingId, bool confirmed, CancellationToken cancellationToken);
     Task<IReadOnlyList<ResolutionResponse>?> GetResolutionsAsync(Guid organizationId, Guid meetingId, CancellationToken cancellationToken);
     Task<ResolutionResponse?> CreateResolutionAsync(Guid organizationId, Guid actorId, Guid meetingId, ResolutionRequest request, CancellationToken cancellationToken);
     Task<ResolutionResponse?> UpdateResolutionAsync(Guid organizationId, Guid actorId, Guid meetingId, Guid resolutionId, ResolutionRequest request, CancellationToken cancellationToken);

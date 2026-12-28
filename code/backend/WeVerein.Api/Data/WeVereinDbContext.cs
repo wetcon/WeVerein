@@ -15,6 +15,7 @@ public sealed class WeVereinDbContext(
     public DbSet<OrganizationLogo> OrganizationLogos => Set<OrganizationLogo>();
     public DbSet<OrganizationSmtpSettings> OrganizationSmtpSettings => Set<OrganizationSmtpSettings>();
     public DbSet<EmailTemplate> EmailTemplates => Set<EmailTemplate>();
+    public DbSet<NotificationEmailTemplate> NotificationEmailTemplates => Set<NotificationEmailTemplate>();
     public DbSet<EmailCampaign> EmailCampaigns => Set<EmailCampaign>();
     public DbSet<AutomatedEmailRule> AutomatedEmailRules => Set<AutomatedEmailRule>();
     public DbSet<AutomatedEmailDispatch> AutomatedEmailDispatches => Set<AutomatedEmailDispatch>();
@@ -199,6 +200,18 @@ public sealed class WeVereinDbContext(
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(item => new { item.OrganizationId, item.Name }).IsUnique();
+        });
+
+        builder.Entity<NotificationEmailTemplate>(entity =>
+        {
+            entity.HasKey(item => item.NotificationEmailTemplateId);
+            entity.Property(item => item.NotificationType).HasMaxLength(80).IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<EmailTemplate>().WithMany()
+                .HasForeignKey(item => item.EmailTemplateId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.OrganizationId, item.NotificationType }).IsUnique();
+            entity.HasIndex(item => new { item.OrganizationId, item.EmailTemplateId });
         });
 
         builder.Entity<EmailCampaign>(entity =>

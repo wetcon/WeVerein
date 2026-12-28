@@ -62,7 +62,8 @@ public static class AdmissionFieldCatalog
 /// <summary>Speichert Aufnahmeformulare und -anträge sowie deren öffentliche und administrative Nutzung.</summary>
 public sealed class AdmissionService(
     WeVereinDbContext db,
-    IEmailSender emailSender) : IAdmissionService
+    IEmailSender emailSender,
+    INotificationEmailService? notifications = null) : IAdmissionService
 {
     /// <summary>Listet die Aufnahmeformulare der Organisation alphabetisch.</summary>
     public async Task<IReadOnlyList<AdmissionFormResponse>> ListFormsAsync(Guid organizationId, CancellationToken cancellationToken)
@@ -288,9 +289,18 @@ public sealed class AdmissionService(
         db.AdmissionRequests.Add(admissionRequest);
         if (!string.IsNullOrWhiteSpace(email))
         {
-            var subject = "Bestätigung Ihres Mitgliedsantrags";
-            var body = $"Guten Tag,\r\n\r\nwir haben Ihren Mitgliedsantrag bei {form.OrganizationName} erhalten und prüfen ihn.\r\n" +
+            var defaultSubject = "Bestätigung Ihres Mitgliedsantrags";
+            var defaultBody = $"Guten Tag,\r\n\r\nwir haben Ihren Mitgliedsantrag bei {form.OrganizationName} erhalten und prüfen ihn.\r\n" +
                 $"Vorgangsnummer: {admissionRequest.AdmissionRequestId}\r\n\r\nMit freundlichen Grüßen\r\n{form.OrganizationName}";
+            var values = NotificationPlaceholderValues.Create(form.OrganizationName, email);
+            NotificationPlaceholderValues.SetPerson(values,
+                normalized.GetValueOrDefault("firstName"), normalized.GetValueOrDefault("lastName"),
+                normalized.GetValueOrDefault("companyName"), email);
+            values["Vorgangsnummer"] = admissionRequest.AdmissionRequestId.ToString();
+            var (subject, body) = notifications is null
+                ? (defaultSubject, defaultBody)
+                : await notifications.ResolveAsync(form.Form.OrganizationId, "AdmissionSubmissionConfirmation",
+                    values, defaultSubject, defaultBody, cancellationToken);
             confirmationStatus = "Sent";
             string? error = null;
             try
@@ -525,8 +535,8 @@ public sealed class AdmissionService(
         var firstName = string.IsNullOrWhiteSpace(member.FirstName) ? "–" : member.FirstName;
         var departments = departmentNames.Count == 0 ? "Keine" : string.Join(", ", departmentNames);
         var mandateLine = string.IsNullOrWhiteSpace(mandateReference) ? "" : $"Mandatsreferenz: {mandateReference}\r\n";
-        var subject = $"Ihre Aufnahme als Mitglied bei {organizationName}";
-        var body = $"Guten Tag,\r\n\r\nIhre Aufnahme als Mitglied bei {organizationName} wurde bestätigt.\r\n\r\n" +
+        var defaultSubject = $"Ihre Aufnahme als Mitglied bei {organizationName}";
+        var defaultBody = $"Guten Tag,\r\n\r\nIhre Aufnahme als Mitglied bei {organizationName} wurde bestätigt.\r\n\r\n" +
             $"Name: {memberName}\r\n" +
             $"Vorname: {firstName}\r\n" +
             $"Mitgliedsnummer: {member.MemberNumber?.ToString(CultureInfo.InvariantCulture) ?? "–"}\r\n" +
@@ -534,6 +544,14 @@ public sealed class AdmissionService(
             $"Abteilungen: {departments}\r\n" +
             mandateLine +
             $"\r\nMit freundlichen Grüßen\r\n{organizationName}";
+        var values = NotificationPlaceholderValues.Create(organizationName, email);
+        NotificationPlaceholderValues.SetMember(values, member);
+        values["Beitrag"] = mainContribution.Name; values["Abteilungen"] = departments;
+        values["Mandatsreferenz"] = mandateReference ?? "";
+        var (subject, body) = notifications is null
+            ? (defaultSubject, defaultBody)
+            : await notifications.ResolveAsync(organizationId, "AdmissionApproval", values,
+                defaultSubject, defaultBody, cancellationToken);
         var sentAt = DateTimeOffset.UtcNow;
         var status = "Sent";
         string? error = null;

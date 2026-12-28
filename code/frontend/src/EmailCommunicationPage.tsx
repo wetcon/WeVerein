@@ -27,6 +27,20 @@ type Rule = { automatedEmailRuleId: string; triggerType: string; templateId: str
 type MemberOption = { memberId: string; memberType: string; firstName: string | null; lastName: string | null; companyName: string | null; primaryEmail: string | null }
 type ContactOption = { contactId: string; contactType: string; firstName: string | null; lastName: string | null; companyName: string | null; email: string | null }
 type GroupOption = { groupId: string; name: string }
+type NotificationTemplate = {
+  notificationType: string; displayName: string; module: string
+  allowedPlaceholders: string[]; requiredPlaceholders: string[]
+  emailTemplateId: string | null; emailTemplateName: string | null
+}
+type NotificationPreview = {
+  notificationType: string; displayName: string; subject: string; body: string; usesTemplate: boolean
+}
+const commonPlaceholders = ['Vorname', 'Nachname', 'Name', 'Firma', 'Mitgliedsnummer', 'E-Mail', 'Organisation']
+const automatedPlaceholders = ['Anlass', 'Anlassdatum', 'Jubiläumsjahre']
+const notificationModuleLabels: Record<string, string> = {
+  administration: 'Administration', 'member-portal': 'Mitgliederbereich', integrations: 'Online-Aufnahme',
+  courses: 'Kurse', events: 'Termine', ContributionRunPreNotification: 'Beitragslauf',
+}
 
 type Props = {
   email: string
@@ -98,6 +112,22 @@ function personMatchesSearch(item: { firstName: string | null; lastName: string 
     .some((value) => (value ?? '').toLowerCase().includes(term))
 }
 
+/** Liefert alle in Betreff und Text vorkommenden Platzhalternamen. */
+function placeholdersIn(template: Template) {
+  const names: string[] = []
+  for (const text of [template.subject, template.body]) {
+    for (const match of text.matchAll(/\{\{([^{}]*)\}\}/g)) names.push(match[1])
+  }
+  return names
+}
+
+/** Prüft, ob eine Vorlage nur zulässige Platzhalter enthält und Pflichtplatzhalter im Text hat. */
+function templateFits(template: Template, allowed: string[], requiredBody: string[] = []) {
+  const names = placeholdersIn(template)
+  return names.every((name) => allowed.includes(name)) &&
+    requiredBody.every((name) => template.body.includes(`{{${name}}}`))
+}
+
 /** Zeigt die deutschen Status- und Anlassbezeichnungen. */
 function statusLabel(status: string) {
   return ({ Draft: 'Entwurf', Scheduled: 'Geplant', Sending: 'Wird versendet', Sent: 'Versendet', PartiallyFailed: 'Teilweise fehlgeschlagen', Failed: 'Fehlgeschlagen' } as Record<string, string>)[status] ?? status
@@ -112,6 +142,8 @@ export default function EmailCommunicationPage({
 }: Props) {
   const [section, setSection] = useState<CommunicationSection>(initialSection)
   const [templates, setTemplates] = useState<Template[]>([])
+  const [notificationTemplates, setNotificationTemplates] = useState<NotificationTemplate[]>([])
+  const [notificationPreview, setNotificationPreview] = useState<NotificationPreview | null>(null)
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [rules, setRules] = useState<Rule[]>([])
   const [members, setMembers] = useState<MemberOption[]>([])
@@ -138,14 +170,15 @@ export default function EmailCommunicationPage({
     setLoading(true)
     Promise.all([
       api<Template[]>('/api/email-templates'),
+      api<NotificationTemplate[]>('/api/notification-email-templates'),
       api<Campaign[]>('/api/email-campaigns'),
       api<Rule[]>('/api/automated-email-rules'),
       canReadMembers ? loadAllPages<MemberOption>('/api/members').catch(() => []) : Promise.resolve([]),
       canReadContacts ? loadAllPages<ContactOption>('/api/contacts').catch(() => []) : Promise.resolve([]),
       canReadMembers ? api<GroupOption[]>('/api/member-groups').catch(() => []) : Promise.resolve([]),
-    ]).then(([nextTemplates, nextCampaigns, nextRules, nextMembers, nextContacts, nextGroups]) => {
+    ]).then(([nextTemplates, nextNotifications, nextCampaigns, nextRules, nextMembers, nextContacts, nextGroups]) => {
       if (!active) return
-      setTemplates(nextTemplates); setCampaigns(nextCampaigns); setRules(nextRules)
+      setTemplates(nextTemplates); setNotificationTemplates(nextNotifications); setCampaigns(nextCampaigns); setRules(nextRules)
       setMembers(nextMembers); setContacts(nextContacts); setGroups(nextGroups)
     }).catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Daten konnten nicht geladen werden.') })
       .finally(() => { if (active) setLoading(false) })
@@ -155,10 +188,11 @@ export default function EmailCommunicationPage({
   /** Lädt Vorlagen, Kampagnen und Regeln nach einer Änderung neu. */
   async function refresh() {
     try {
-      const [nextTemplates, nextCampaigns, nextRules] = await Promise.all([
-        api<Template[]>('/api/email-templates'), api<Campaign[]>('/api/email-campaigns'), api<Rule[]>('/api/automated-email-rules'),
+      const [nextTemplates, nextNotifications, nextCampaigns, nextRules] = await Promise.all([
+        api<Template[]>('/api/email-templates'), api<NotificationTemplate[]>('/api/notification-email-templates'),
+        api<Campaign[]>('/api/email-campaigns'), api<Rule[]>('/api/automated-email-rules'),
       ])
-      setTemplates(nextTemplates); setCampaigns(nextCampaigns); setRules(nextRules)
+      setTemplates(nextTemplates); setNotificationTemplates(nextNotifications); setCampaigns(nextCampaigns); setRules(nextRules)
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Daten konnten nicht geladen werden.') }
   }
 
@@ -218,6 +252,35 @@ export default function EmailCommunicationPage({
     setError('')
     try { await api(`/api/email-templates/${template.emailTemplateId}`, { method: 'DELETE' }); setNotice('Die Vorlage wurde gelöscht.'); await refresh() }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Vorlage konnte nicht gelöscht werden.') }
+  }
+
+  /** Ordnet eine Benachrichtigungsart einer aktiven Vorlage zu oder entfernt die Zuordnung. */
+  async function assignNotificationTemplate(notification: NotificationTemplate, templateId: string) {
+    setError(''); setNotice('')
+    try {
+      const updated = await api<NotificationTemplate>(
+        `/api/notification-email-templates/${encodeURIComponent(notification.notificationType)}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emailTemplateId: templateId || null }),
+        })
+      setNotificationTemplates((items) => items.map((item) =>
+        item.notificationType === updated.notificationType ? updated : item))
+      setNotice(templateId ? 'Die Vorlage wurde zugeordnet.' : 'Die Zuordnung wurde entfernt.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Zuordnung konnte nicht gespeichert werden.')
+    }
+  }
+
+  /** Zeigt die Vorschau der zugeordneten Vorlage oder des Standardtexts ohne Versand. */
+  async function previewNotification(notification: NotificationTemplate) {
+    setError('')
+    try {
+      const preview = await api<Omit<NotificationPreview, 'notificationType' | 'displayName'>>(
+        `/api/notification-email-templates/${encodeURIComponent(notification.notificationType)}/preview`, { method: 'POST' })
+      setNotificationPreview({ notificationType: notification.notificationType, displayName: notification.displayName, ...preview })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Vorschau konnte nicht erstellt werden.')
+    }
   }
 
   /** Löscht eine Kampagne der Organisation. */
@@ -309,7 +372,7 @@ export default function EmailCommunicationPage({
   /** Öffnet eine neue oder bestehende Automatisierungsregel. */
   function editRule(rule?: Rule) {
     setError(''); setNotice('')
-    setRuleDraft(rule ? { ...rule, isNew: false } : { triggerType: 'Birthday', templateId: templates.find((item) => item.isActive)?.emailTemplateId ?? '', isActive: false, sendOffsetDays: 0, isNew: true })
+    setRuleDraft(rule ? { ...rule, isNew: false } : { triggerType: 'Birthday', templateId: automationTemplates[0]?.emailTemplateId ?? '', isActive: false, sendOffsetDays: 0, isNew: true })
   }
 
   /** Speichert eine Automatisierungsregel. */
@@ -329,6 +392,9 @@ export default function EmailCommunicationPage({
 
   if (!canRead) return <div className="dt-app"><main className="dt-main"><header className="dt-topbar"><h1>Kein Zugriff<span className="dt-dot">.</span></h1></header><div className="dt-content"><section className="dt-card"><p role="alert">Keine Leseberechtigung für Adressen und Kommunikation.</p></section></div></main></div>
   const activeTemplates = templates.filter((template) => template.isActive)
+  const campaignTemplates = activeTemplates.filter((template) => templateFits(template, commonPlaceholders))
+  const automationTemplates = activeTemplates.filter((template) =>
+    templateFits(template, [...commonPlaceholders, ...automatedPlaceholders]))
 
   return <div className="dt-app">
     <AppSidebar
@@ -362,16 +428,41 @@ export default function EmailCommunicationPage({
         {error && !templateDraft && !campaignDraft && !ruleDraft && !sendCampaign && <p className="dt-error" role="alert">{error}</p>}
         {loading && <p role="status">Daten werden geladen.</p>}
 
-        {!loading && section === 'templates' && <section className="dt-tablecard" aria-label="E-Mail-Vorlagen">
-          <div className="dt-tablecard__head"><span>{templates.length} Vorlagen</span></div>
-          <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Betreff</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>
-            {templates.length === 0 && <tr><td colSpan={4}>Keine Vorlagen vorhanden.</td></tr>}
-            {templates.map((template) => <tr key={template.emailTemplateId}>
-              <td>{template.name}</td><td>{template.subject}</td><td>{template.isActive ? 'Aktiv' : 'Deaktiviert'}</td>
-              <td>{canWrite && <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => editTemplate(template)}>Bearbeiten</button>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => void toggleTemplate(template)}>{template.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>{' '}<button className="dt-btn dt-btn--danger" type="button" onClick={() => void deleteTemplate(template)}>Löschen</button></>}</td>
-            </tr>)}
-          </tbody></table></div>
-        </section>}
+        {!loading && section === 'templates' && <>
+          <section className="dt-tablecard" aria-label="E-Mail-Vorlagen">
+            <div className="dt-tablecard__head"><span>{templates.length} Vorlagen</span></div>
+            <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Betreff</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>
+              {templates.length === 0 && <tr><td colSpan={4}>Keine Vorlagen vorhanden.</td></tr>}
+              {templates.map((template) => <tr key={template.emailTemplateId}>
+                <td>{template.name}</td><td>{template.subject}</td><td>{template.isActive ? 'Aktiv' : 'Deaktiviert'}</td>
+                <td>{canWrite && <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => editTemplate(template)}>Bearbeiten</button>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => void toggleTemplate(template)}>{template.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>{' '}<button className="dt-btn dt-btn--danger" type="button" onClick={() => void deleteTemplate(template)}>Löschen</button></>}</td>
+              </tr>)}
+            </tbody></table></div>
+          </section>
+          <section className="dt-tablecard" aria-label="Vorlagen für Benachrichtigungen">
+            <div className="dt-tablecard__head"><span>{notificationTemplates.length} Benachrichtigungsarten</span></div>
+            <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Benachrichtigung</th><th>Bereich</th><th>Vorlage</th><th>Aktionen</th></tr></thead><tbody>
+              {notificationTemplates.length === 0 && <tr><td colSpan={4}>Keine Benachrichtigungsarten vorhanden.</td></tr>}
+              {notificationTemplates.map((notification) => {
+                const compatibleTemplates = activeTemplates.filter((template) =>
+                  templateFits(template, notification.allowedPlaceholders, notification.requiredPlaceholders))
+                return <tr key={notification.notificationType}>
+                  <td>{notification.displayName}</td>
+                  <td>{notificationModuleLabels[notification.module] ?? notification.module}</td>
+                  <td>{canWrite
+                    ? <select className="dt-input" aria-label={`Vorlage für ${notification.displayName}`}
+                        value={notification.emailTemplateId ?? ''}
+                        onChange={(event) => void assignNotificationTemplate(notification, event.target.value)}>
+                        <option value="">Standardtext</option>
+                        {compatibleTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}
+                      </select>
+                    : notification.emailTemplateName ?? 'Standardtext'}</td>
+                  <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => void previewNotification(notification)}>Vorschau</button></td>
+                </tr>
+              })}
+            </tbody></table></div>
+          </section>
+        </>}
 
         {!loading && section === 'campaigns' && <section className="dt-tablecard" aria-label="Serien-E-Mails">
           <div className="dt-tablecard__head"><span>{campaigns.length} Kampagnen</span></div>
@@ -414,6 +505,18 @@ export default function EmailCommunicationPage({
         <label className="dt-field"><span className="dt-field__label">Betreff</span><input className="dt-input" required maxLength={500} value={templateDraft.subject} onChange={(event) => setTemplateDraft({ ...templateDraft, subject: event.target.value })} /></label>
         <label className="dt-field dt-field--12"><span className="dt-field__label">Nachrichtentext</span><textarea className="dt-input" required maxLength={20000} rows={8} value={templateDraft.body} onChange={(event) => setTemplateDraft({ ...templateDraft, body: event.target.value })} /></label>
         <label className="dt-check"><input type="checkbox" checked={templateDraft.isActive} onChange={(event) => setTemplateDraft({ ...templateDraft, isActive: event.target.checked })} />Vorlage aktiv</label>
+        <section className="admin-field-wide dt-card" aria-label="Zulässige Platzhalter">
+          <h3>Zulässige Platzhalter</h3>
+          <p><strong>Allgemein:</strong> {commonPlaceholders.map((name) => <code key={name}>{`{{${name}}}`}</code>).reduce((previous, current) => <>{previous} {current}</>)}</p>
+          <p><strong>Automatisiert:</strong> {automatedPlaceholders.map((name) => <code key={name}>{`{{${name}}}`}</code>).reduce((previous, current) => <>{previous} {current}</>)}</p>
+          <h4>Benachrichtigungsspezifisch</h4>
+          <ul>{notificationTemplates.map((item) => {
+            const additional = item.allowedPlaceholders.filter((name) => !commonPlaceholders.includes(name))
+            return <li key={item.notificationType}><strong>{item.displayName}:</strong>{' '}
+              {additional.map((name) => <code key={name}>{`{{${name}}}`}{item.requiredPlaceholders.includes(name) ? ' (im Text erforderlich)' : ''}</code>).reduce((previous, current) => <>{previous} {current}</>)}
+            </li>
+          })}</ul>
+        </section>
         {templatePreview && <div className="admin-field-wide dt-card"><h3>Vorschau</h3><p><strong>{templatePreview.subject}</strong></p><pre>{templatePreview.body}</pre></div>}
         {error && <p className="dt-error" role="alert">{error}</p>}
       </div></div><div className="dt-modal__foot">
@@ -427,7 +530,7 @@ export default function EmailCommunicationPage({
       <header className="dt-modal__head"><h2 id="campaign-dialog-title">{campaignDraft.isNew ? 'Kampagne anlegen' : 'Kampagne bearbeiten'}<span className="dt-dot">.</span></h2><button className="dt-modal__close" type="button" onClick={() => setCampaignDraft(null)}>Schließen</button></header>
       <form onSubmit={(event) => void saveCampaign(event)}><div className="dt-modal__body"><div className="dt-form">
         <label className="dt-field"><span className="dt-field__label">Kampagnenname</span><input className="dt-input" required maxLength={200} value={campaignDraft.name ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, name: event.target.value })} /></label>
-        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" value={campaignDraft.emailTemplateId ?? ''} onChange={(event) => applyTemplateToCampaign(event.target.value)}><option value="">Keine Vorlage</option>{activeTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
+        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" value={campaignDraft.emailTemplateId ?? ''} onChange={(event) => applyTemplateToCampaign(event.target.value)}><option value="">Keine Vorlage</option>{campaignTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
         <label className="dt-field"><span className="dt-field__label">Betreff</span><input className="dt-input" required maxLength={500} value={campaignDraft.subject ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, subject: event.target.value })} /></label>
         <label className="dt-field dt-field--12"><span className="dt-field__label">Nachrichtentext</span><textarea className="dt-input" required maxLength={20000} rows={6} value={campaignDraft.body ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, body: event.target.value })} /></label>
         <label className="dt-field"><span className="dt-field__label">Empfänger</span><select className="dt-input" value={campaignDraft.mode} onChange={(event) => setCampaignDraft({ ...campaignDraft, mode: event.target.value, selectedIds: [] })}>
@@ -475,11 +578,20 @@ export default function EmailCommunicationPage({
       </div>
     </section></div>}
 
+    {notificationPreview && <div className="dt-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setNotificationPreview(null) }}><section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="notification-preview-title">
+      <header className="dt-modal__head"><h2 id="notification-preview-title">Vorschau: {notificationPreview.displayName}<span className="dt-dot">.</span></h2><button className="dt-modal__close" type="button" onClick={() => setNotificationPreview(null)}>Schließen</button></header>
+      <div className="dt-modal__body">
+        <p>{notificationPreview.usesTemplate ? 'Zugeordnete Vorlage mit Beispieldaten.' : 'Eingebauter Standardtext mit Beispieldaten.'}</p>
+        <h3>Betreff</h3><p>{notificationPreview.subject}</p>
+        <h3>Nachricht</h3><pre>{notificationPreview.body}</pre>
+      </div>
+    </section></div>}
+
     {ruleDraft && <div className="dt-backdrop"><section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="rule-dialog-title">
       <header className="dt-modal__head"><h2 id="rule-dialog-title">{ruleDraft.isNew ? 'Regel anlegen' : 'Regel bearbeiten'}<span className="dt-dot">.</span></h2><button className="dt-modal__close" type="button" onClick={() => setRuleDraft(null)}>Schließen</button></header>
       <form onSubmit={(event) => void saveRule(event)}><div className="dt-modal__body"><div className="dt-form">
         <label className="dt-field"><span className="dt-field__label">Anlass</span><select className="dt-input" value={ruleDraft.triggerType ?? 'Birthday'} onChange={(event) => setRuleDraft({ ...ruleDraft, triggerType: event.target.value })}><option value="Birthday">Geburtstag</option><option value="MembershipAnniversary">Jubiläum</option></select></label>
-        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" required value={ruleDraft.templateId ?? ''} onChange={(event) => setRuleDraft({ ...ruleDraft, templateId: event.target.value })}><option value="">Bitte auswählen</option>{activeTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
+        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" required value={ruleDraft.templateId ?? ''} onChange={(event) => setRuleDraft({ ...ruleDraft, templateId: event.target.value })}><option value="">Bitte auswählen</option>{automationTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
         <label className="dt-field"><span className="dt-field__label">Vorlauf in Tagen</span><input className="dt-input" type="number" min={0} max={365} required value={ruleDraft.sendOffsetDays ?? 0} onChange={(event) => setRuleDraft({ ...ruleDraft, sendOffsetDays: Number(event.target.value) })} /></label>
         <label className="dt-check"><input type="checkbox" checked={ruleDraft.isActive ?? false} onChange={(event) => setRuleDraft({ ...ruleDraft, isActive: event.target.checked })} />Regel aktiv</label>
         {error && <p className="dt-error" role="alert">{error}</p>}

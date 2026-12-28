@@ -32,7 +32,8 @@ public sealed class PasswordResetService(
     IEmailSender emailSender,
     ISmtpSettingsService smtpSettings,
     IWebHostEnvironment environment,
-    ILogger<PasswordResetService> logger) : IPasswordResetService
+    ILogger<PasswordResetService> logger,
+    INotificationEmailService? notifications = null) : IPasswordResetService
 {
     private const string AdministratorAccountType = "Administrator";
     private const string MemberAccountType = "MemberAccount";
@@ -182,27 +183,42 @@ public sealed class PasswordResetService(
         bool isAdministrator,
         CancellationToken cancellationToken)
     {
-        var subject = isAdministrator
+        var notificationType = isAdministrator ? "AdministrationPasswordReset" : "MemberPasswordReset";
+        var defaultSubject = isAdministrator
             ? "Passwort für Ihr Administrationskonto zurücksetzen"
             : "Passwort für Ihren Mitgliederzugang zurücksetzen";
+        var values = await BuildResetValuesAsync(organizationId, accountType, accountId, email, cancellationToken);
+        var maskedValues = new Dictionary<string, string>(values, StringComparer.Ordinal)
+        {
+            ["Link"] = "[Link geschwärzt]"
+        };
+        var maskedBody = BuildMessage(isAdministrator, "[Link geschwärzt]");
+        var (logSubject, logBody) = notifications is null
+            ? (defaultSubject, maskedBody)
+            : await notifications.ResolveAsync(organizationId, notificationType, maskedValues,
+                defaultSubject, maskedBody, cancellationToken);
         var log = new EmailLog
         {
             EmailLogId = Guid.NewGuid(),
             OrganizationId = organizationId,
             Recipient = email,
-            Subject = subject,
+            Subject = logSubject,
             SentAt = DateTimeOffset.UtcNow,
             Status = "Sent",
             Module = isAdministrator ? "administration" : "member-portal",
             RelatedEntityType = accountType,
             RelatedEntityId = accountId,
-            Body = BuildMessage(isAdministrator, "[Link geschwärzt]")
+            Body = logBody
         };
         try
         {
             var link = await BuildLinkAsync(organizationId, token, isAdministrator, cancellationToken);
-            await emailSender.SendAsync(organizationId, email, subject,
-                BuildMessage(isAdministrator, link.ToString()), cancellationToken);
+            values["Link"] = link.ToString();
+            var (subject, body) = notifications is null
+                ? (defaultSubject, BuildMessage(isAdministrator, link.ToString()))
+                : await notifications.ResolveAsync(organizationId, notificationType, values,
+                    defaultSubject, BuildMessage(isAdministrator, link.ToString()), cancellationToken);
+            await emailSender.SendAsync(organizationId, email, subject, body, cancellationToken);
             db.EmailLogs.Add(log);
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -218,6 +234,37 @@ public sealed class PasswordResetService(
             db.PasswordResetTokens.RemoveRange(tokens);
             await db.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    /// <summary>Ermittelt Empfänger- und Organisationsdaten für die Platzhalter der Passwort-Reset-Mail.</summary>
+    private async Task<Dictionary<string, string>> BuildResetValuesAsync(Guid organizationId, string accountType,
+        Guid accountId, string email, CancellationToken cancellationToken)
+    {
+        var organizationName = await db.Organizations.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .Select(item => item.Name).SingleOrDefaultAsync(cancellationToken) ?? "Verein";
+        var values = NotificationPlaceholderValues.Create(organizationName, email);
+        if (accountType == AdministratorAccountType)
+        {
+            var administrator = await db.Users.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == organizationId && item.Id == accountId, cancellationToken);
+            if (administrator is not null)
+                NotificationPlaceholderValues.SetPerson(values, administrator.FirstName, administrator.LastName,
+                    null, administrator.Email ?? email, displayName: string.Join(" ",
+                        new[] { administrator.FirstName, administrator.LastName }.Where(part => !string.IsNullOrWhiteSpace(part))));
+        }
+        else
+        {
+            var account = await db.MemberAccounts.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == organizationId && item.MemberAccountId == accountId, cancellationToken);
+            if (account is not null)
+            {
+                values["E-Mail"] = account.Email;
+                var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(item =>
+                    item.OrganizationId == organizationId && item.MemberId == account.MemberId, cancellationToken);
+                if (member is not null) NotificationPlaceholderValues.SetMember(values, member);
+            }
+        }
+        return values;
     }
 
     /// <summary>Erzeugt den öffentlichen Reset-Link aus der SMTP-Basis-URL der Organisation.</summary>

@@ -13,7 +13,8 @@ namespace WeVerein.Api.Services;
 /// <summary>Bereitet Beitragsläufe vor, prüft Einzugsdaten und erzeugt SEPA-XML-Lastschriftdateien.</summary>
 public sealed class ContributionRunService(
     WeVereinDbContext db,
-    IContributionPreNotificationSender preNotificationSender) : IContributionRunService
+    IContributionPreNotificationSender preNotificationSender,
+    INotificationEmailService? notifications = null) : IContributionRunService
 {
     private const string DraftStatus = "Draft";
     private const string ExportedStatus = "Exported";
@@ -265,6 +266,9 @@ public sealed class ContributionRunService(
                 item.OrganizationId == organizationId && externalIds.Contains(item.ExternalPayerId))
             .ToListAsync(cancellationToken);
         var externalMap = externalPayers.ToDictionary(item => item.ExternalPayerId);
+        var organizationName = await db.Organizations.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId).Select(item => item.Name)
+            .SingleOrDefaultAsync(cancellationToken) ?? "Verein";
         var recipients = new Dictionary<string, NotificationRecipient>();
         foreach (var claim in notifiableClaims)
         {
@@ -296,23 +300,33 @@ public sealed class ContributionRunService(
             var planned = run.PlannedCollectionDate is { } date
                 ? date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
                 : "noch nicht festgelegt";
-            var body = new StringBuilder()
+            var defaultBody = new StringBuilder()
                 .AppendLine($"Sehr geehrte Damen und Herren, für den Beitragslauf {run.ContributionYear} sind folgende Beiträge vorgesehen:")
                 .AppendLine(string.Join(Environment.NewLine, claimLines))
                 .AppendLine($"Gesamtsumme: {FormatAmount(amount)} {recipient.Claims[0].Currency}")
                 .AppendLine($"Geplantes Einzugsdatum: {planned}")
                 .AppendLine("Die Lastschrift wird von Ihrem hinterlegten Konto eingezogen.")
                 .ToString();
+            var defaultSubject = $"Vorabinformation zum Beitragslauf {run.ContributionYear}";
+            var values = NotificationPlaceholderValues.Create(organizationName, recipient.Email);
+            if (recipient.PayerMemberId is { } payerMemberId && memberMap.TryGetValue(payerMemberId, out var payerMember))
+                NotificationPlaceholderValues.SetMember(values, payerMember);
+            else
+                NotificationPlaceholderValues.SetPerson(values, null, null, null, recipient.Email, displayName: recipient.Name);
+            values["E-Mail"] = recipient.Email;
+            values["Beitragsjahr"] = run.ContributionYear.ToString(CultureInfo.InvariantCulture);
+            values["Positionen"] = string.Join(Environment.NewLine, claimLines);
+            values["Gesamtsumme"] = $"{FormatAmount(amount)} {recipient.Claims[0].Currency}";
+            values["Einzugsdatum"] = planned;
+            var (subject, body) = notifications is null
+                ? (defaultSubject, defaultBody)
+                : await notifications.ResolveAsync(run.OrganizationId, "ContributionPreNotification", values,
+                    defaultSubject, defaultBody, cancellationToken);
             string status;
             string? error = null;
             try
             {
-                await preNotificationSender.SendAsync(
-                    run.OrganizationId,
-                    recipient.Email,
-                    $"Vorabinformation zum Beitragslauf {run.ContributionYear}",
-                    body,
-                    cancellationToken);
+                await preNotificationSender.SendAsync(run.OrganizationId, recipient.Email, subject, body, cancellationToken);
                 status = "Sent";
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

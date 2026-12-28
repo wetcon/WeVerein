@@ -11,7 +11,10 @@ using Microsoft.EntityFrameworkCore;
 namespace WeVerein.Api.Services;
 
 /// <summary>Verarbeitet organisationsgebundene Einladungen und persönliche Mitgliedersitzungen.</summary>
-public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationSender sender) : IMemberAccessService
+public sealed class MemberAccessService(
+    WeVereinDbContext db,
+    IMemberInvitationSender sender,
+    INotificationEmailService? notifications = null) : IMemberAccessService
 {
     private static readonly PasswordHasher<MemberAccount> Hasher = new();
     private static readonly MemberAccount Dummy = new() { Email = "dummy", NormalizedEmail = "DUMMY" };
@@ -78,14 +81,15 @@ public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationS
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
+        var logContent = await BuildInvitationLogContentAsync(organizationId, accountId, email, cancellationToken);
         try
         {
             await sender.SendAsync(organizationId, email, token, cancellationToken);
-            await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, cancellationToken);
+            await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, logContent, cancellationToken);
         }
         catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException or TimeoutException or InvalidOperationException)
         {
-            await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, CancellationToken.None);
+            await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, logContent, CancellationToken.None);
             await ClearUndeliveredInvitationAsync(organizationId, actorId, memberId, Hash(token));
             throw;
         }
@@ -130,28 +134,56 @@ public sealed class MemberAccessService(WeVereinDbContext db, IMemberInvitationS
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
+        var logContent = await BuildInvitationLogContentAsync(organizationId, accountId, email, cancellationToken);
         try
         {
             await sender.SendAsync(organizationId, email, token, cancellationToken);
-            await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, cancellationToken);
+            await AddInvitationLogAsync(organizationId, accountId, email, "Sent", null, logContent, cancellationToken);
         }
         catch (Exception exception) when (exception is SmtpException or SmtpConfigurationException or IOException or SocketException or TimeoutException or InvalidOperationException)
         {
-            await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, CancellationToken.None);
+            await AddInvitationLogAsync(organizationId, accountId, email, "Failed", exception.Message, logContent, CancellationToken.None);
             throw;
         }
         return true;
     }
 
+    /// <summary>Ermittelt den maskierten Protokollinhalt einer Mitgliedseinladung mit Vorlage oder Standardtext.</summary>
+    private async Task<(string Subject, string Body)> BuildInvitationLogContentAsync(Guid organizationId, Guid accountId,
+        string email, CancellationToken cancellationToken)
+    {
+        var organizationName = await db.Organizations.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .Select(item => item.Name).SingleOrDefaultAsync(cancellationToken) ?? "Verein";
+        var values = NotificationPlaceholderValues.Create(organizationName, email);
+        var account = await db.MemberAccounts.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.MemberAccountId == accountId, cancellationToken);
+        if (account is not null)
+        {
+            var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == organizationId && item.MemberId == account.MemberId, cancellationToken);
+            if (member is not null) NotificationPlaceholderValues.SetMember(values, member);
+        }
+        values["E-Mail"] = email;
+        if (string.IsNullOrWhiteSpace(values["Name"])) values["Name"] = email;
+        values["Link"] = "[Link geschwärzt]";
+        const string defaultSubject = "Einladung zum Mitgliederzugang";
+        const string defaultBody = "Sie wurden zu einem persönlichen Mitgliederzugang eingeladen.\n\nÖffnen Sie den folgenden einmalig gültigen Link:\n[Link geschwärzt]\n\nWenn Sie keine Einladung erwarten, ignorieren Sie diese Nachricht.";
+        return notifications is null
+            ? (defaultSubject, defaultBody)
+            : await notifications.ResolveAsync(organizationId, "MemberInvitation", values,
+                defaultSubject, defaultBody, cancellationToken);
+    }
+
     /// <summary>Protokolliert einen Einladungsversuch mit maskiertem Link im Modul member-portal.</summary>
-    private async Task AddInvitationLogAsync(Guid organizationId, Guid accountId, string email, string status, string? error, CancellationToken cancellationToken)
+    private async Task AddInvitationLogAsync(Guid organizationId, Guid accountId, string email, string status, string? error,
+        (string Subject, string Body) content, CancellationToken cancellationToken)
     {
         db.EmailLogs.Add(new EmailLog
         {
             EmailLogId = Guid.NewGuid(), OrganizationId = organizationId, Module = "member-portal",
-            Recipient = email, Subject = "Einladung zum Mitgliederzugang", SentAt = DateTimeOffset.UtcNow,
+            Recipient = email, Subject = content.Subject, SentAt = DateTimeOffset.UtcNow,
             Status = status, RelatedEntityType = "MemberAccount", RelatedEntityId = accountId,
-            Body = "Sie wurden zu einem persönlichen Mitgliederzugang eingeladen.\n\nÖffnen Sie den folgenden einmalig gültigen Link:\n[Link geschwärzt]\n\nWenn Sie keine Einladung erwarten, ignorieren Sie diese Nachricht.",
+            Body = content.Body,
             ErrorMessage = error is null ? null : error.Length > 1000 ? error[..1000] : error
         });
         await db.SaveChangesAsync(cancellationToken);

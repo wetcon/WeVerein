@@ -11,7 +11,8 @@ namespace WeVerein.Api.Services;
 public sealed class EventInvitationService(
     WeVereinDbContext db,
     ISmtpSettingsService smtpSettings,
-    IEmailSender emailSender) : IEventInvitationService
+    IEmailSender emailSender,
+    INotificationEmailService? notifications = null) : IEventInvitationService
 {
     /// <summary>Zeigt adressierbare und übersprungene Empfänger, ohne zu versenden.</summary>
     public async Task<EventInvitationPreviewResponse?> PreviewAsync(
@@ -95,14 +96,39 @@ public sealed class EventInvitationService(
         var ics = CalendarFile.Build(eventItem.EventId, eventItem.Title, eventItem.Description,
             eventItem.StartsAt, eventItem.EndsAt, location, "REQUEST");
         var attachmentName = CalendarFile.SanitizeFileName(eventItem.Title) + ".ics";
-        var subject = $"Einladung: {eventItem.Title}";
-        var body = BuildBody(eventItem, link, timeZone);
+        var organizationName = await db.Organizations.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .Select(item => item.Name).SingleOrDefaultAsync(cancellationToken) ?? "Verein";
+        var recipientEmails = preview.Recipients.Select(item => item.Email).ToArray();
+        var recipientMembers = await db.Members.AsNoTracking().Where(item =>
+                item.OrganizationId == organizationId && item.PrimaryEmail != null &&
+                recipientEmails.Contains(item.PrimaryEmail))
+            .ToListAsync(cancellationToken);
+        var membersByEmail = recipientMembers
+            .GroupBy(item => item.PrimaryEmail!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var startsAt = FormatLocal(eventItem.StartsAt, timeZone);
+        var endsAt = FormatLocal(eventItem.EndsAt, timeZone);
+        var defaultSubject = $"Einladung: {eventItem.Title}";
+        var defaultBody = BuildBody(eventItem, link, timeZone);
         var logs = new List<EmailLog>();
         var success = 0;
         var failed = 0;
         var now = DateTimeOffset.UtcNow;
         foreach (var recipient in preview.Recipients)
         {
+            var values = NotificationPlaceholderValues.Create(organizationName, recipient.Email);
+            if (!membersByEmail.TryGetValue(recipient.Email, out var member))
+                NotificationPlaceholderValues.SetPerson(values, null, null, null, recipient.Email, displayName: recipient.Name);
+            else NotificationPlaceholderValues.SetMember(values, member);
+            values["Termin"] = eventItem.Title;
+            values["Beginn"] = startsAt;
+            values["Ende"] = endsAt;
+            values["Ort"] = location ?? "";
+            values["Link"] = link.ToString();
+            var (subject, body) = notifications is null
+                ? (defaultSubject, defaultBody)
+                : await notifications.ResolveAsync(organizationId, "EventInvitation", values,
+                    defaultSubject, defaultBody, cancellationToken);
             var status = "Sent";
             string? error = null;
             try

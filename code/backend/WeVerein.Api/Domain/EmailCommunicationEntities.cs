@@ -27,6 +27,17 @@ public sealed class EmailTemplate
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>Ordnet einer Systembenachrichtigung optional eine wiederverwendbare E-Mail-Vorlage zu.</summary>
+public sealed class NotificationEmailTemplate
+{
+    public Guid NotificationEmailTemplateId { get; set; }
+    public Guid OrganizationId { get; set; }
+    public required string NotificationType { get; set; }
+    public Guid EmailTemplateId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>Beschreibt eine Serien-E-Mail mit gespeichertem Empfängerfilter und Versandstatus.</summary>
 public sealed class EmailCampaign
 {

@@ -168,6 +168,59 @@ public sealed class EmailTemplatesController(IEmailTemplateService templates) : 
         Guid.TryParse(User.FindFirstValue("organization_id"), out organizationId) && organizationId != Guid.Empty;
 }
 
+/// <summary>Verwaltet Vorlagenzuordnungen für Systembenachrichtigungen samt Vorschau.</summary>
+[ApiController]
+[Authorize(Policy = "CommunicationsRead")]
+[Route("api/notification-email-templates")]
+public sealed class NotificationEmailTemplatesController(INotificationEmailService notifications) : ControllerBase
+{
+    /// <summary>Liefert den Katalog der Benachrichtigungsarten samt aktueller Vorlagenzuordnung.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<NotificationEmailTemplateResponse>>> List(CancellationToken cancellationToken)
+    {
+        if (!TryGetOrganization(out var organizationId)) return Forbid();
+        return Ok(await notifications.ListAsync(organizationId, cancellationToken));
+    }
+
+    /// <summary>Ordnet einer Benachrichtigungsart eine Vorlage zu oder entfernt die Zuordnung.</summary>
+    [HttpPut("{notificationType}")]
+    [Authorize(Policy = "CommunicationsWrite")]
+    public async Task<ActionResult<NotificationEmailTemplateResponse>> Assign(string notificationType,
+        NotificationEmailTemplateRequest request, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return Ok(await notifications.AssignAsync(organizationId, actorId, notificationType, request, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(request), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    /// <summary>Zeigt die Vorschau der zugeordneten Vorlage oder des Standardtexts ohne Versand.</summary>
+    [HttpPost("{notificationType}/preview")]
+    public async Task<ActionResult<NotificationEmailPreviewResponse>> Preview(string notificationType,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetOrganization(out var organizationId)) return Forbid();
+        try
+        {
+            return Ok(await notifications.PreviewAsync(organizationId, notificationType, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(notificationType), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    private bool TryGetOrganization(out Guid organizationId) =>
+        Guid.TryParse(User.FindFirstValue("organization_id"), out organizationId) && organizationId != Guid.Empty;
+}
+
 /// <summary>Verwaltet Serien-E-Mails, Vorschau, Versand und Wiederholung fehlgeschlagener Empfänger.</summary>
 [ApiController]
 [Authorize(Policy = "CommunicationsRead")]

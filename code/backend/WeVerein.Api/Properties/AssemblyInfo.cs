@@ -9,6 +9,6 @@ using System.Reflection;
 /// <summary>Enthält die Versionsnummer der Anwendung; die Patchversion wird automatisch fortgeschrieben.</summary>
 internal static class AppVersionInfo
 {
-    public const string Version = "1.2.33";
+    public const string Version = "1.2.34";
 }
 

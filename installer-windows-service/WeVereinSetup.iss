@@ -709,7 +709,14 @@ begin
     ParametersFile := ExpandConstant('{tmp}\weverein-uninstall-params.json');
     ResultFile := ExpandConstant('{tmp}\weverein-uninstall-result.txt');
     HelperPath := ExpandConstant('{app}\installer\WeVerein.Service.ps1');
-    if not FileExists(HelperPath) then Exit;
+    if not FileExists(HelperPath) then
+    begin
+      // Der Helfer fehlt, etwa nach einem frueheren fehlgeschlagenen Deinstallationslauf.
+      // Den Dienst trotzdem direkt ueber den Dienstcontroller entfernen.
+      Exec(ExpandConstant('{sys}\sc.exe'), 'stop WeVerein', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exec(ExpandConstant('{sys}\sc.exe'), 'delete WeVerein', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exit;
+    end;
     Json := '{' + #13#10 +
       '  "InstallDirectory": ' + JsonString(ExpandConstant('{app}')) + ',' + #13#10 +
       '  "DataDirectory": ' + JsonString(ReadRegistryString('DataDirectory', '')) + ',' + #13#10 +

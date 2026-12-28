@@ -272,6 +272,34 @@ public static class WeVereinTestTls {
     }
 }
 
+# Prueft, dass die Deinstallation den Dienst entfernt und Fehler nicht verschluckt.
+function Test-ServiceRemoval([string]$RootDirectory) {
+    $script:testServiceExists = $true
+    $script:testDeleteCalls = 0
+    $script:testStopCalls = 0
+    function Test-ServiceExists { return $script:testServiceExists }
+    function Stop-WeVereinService { $script:testStopCalls++ }
+    function Get-CimInstance { return $null }
+    function sc.exe {
+        $script:testDeleteCalls++
+        # 1072 bedeutet: Dienst ist bereits zur Loeschung markiert.
+        $global:LASTEXITCODE = 1072
+        $script:testServiceExists = $false
+    }
+    Remove-WeVereinService
+    Assert-True ($script:testStopCalls -eq 1) 'Dienst wird vor dem Entfernen gestoppt'
+    Assert-True ($script:testDeleteCalls -eq 1) 'Dienst wird ueber sc.exe delete entfernt'
+    Assert-True (-not $script:testServiceExists) 'Dienst gilt nach der Loeschung als entfernt'
+
+    function Assert-Administrator { }
+    function Get-InstallRegistryValues { return $null }
+    function Remove-WeVereinService { throw 'Testfehler beim Entfernen' }
+    $propagated = $false
+    try { Uninstall-WeVereinService @{} }
+    catch { $propagated = $_.Exception.Message -like '*Testfehler beim Entfernen*' }
+    Assert-True $propagated 'Fehler beim Entfernen des Dienstes wird nicht verschluckt'
+}
+
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
 function Test-DatabaseCopy([string]$RootDirectory) {
     $sourceDirectory = Join-Path $RootDirectory 'db-source'
@@ -298,6 +326,7 @@ try {
     Test-InstallationParameters $temporaryRoot
     Test-WebPushParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
+    Test-ServiceRemoval $temporaryRoot
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'
 }
 finally {

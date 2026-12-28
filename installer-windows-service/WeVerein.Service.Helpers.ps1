@@ -531,9 +531,15 @@ function Stop-WeVereinService {
     $service = Get-Service -Name $script:WeVereinServiceName
     if ($service.Status -eq 'Stopped') { return }
     Write-Log 'Dienst wird gestoppt.'
-    Stop-Service -Name $script:WeVereinServiceName -Force -ErrorAction Stop
+    & sc.exe stop $script:WeVereinServiceName | Out-Null
+    # 1061/1062: Dienst befindet sich bereits im Stoppvorgang oder ist nicht aktiv.
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1061 -and $LASTEXITCODE -ne 1062) {
+        throw "Der Dienst konnte nicht gestoppt werden (Exit-Code $LASTEXITCODE)."
+    }
     $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue).Status -ne 'Stopped') {
+    while ($true) {
+        $current = Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue
+        if ($null -eq $current -or $current.Status -eq 'Stopped') { return }
         if ((Get-Date) -ge $deadline) { throw 'Der Dienst konnte nicht innerhalb von 60 Sekunden gestoppt werden.' }
         Start-Sleep -Milliseconds 500
     }
@@ -587,8 +593,21 @@ function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
 function Remove-WeVereinService {
     if (-not (Test-ServiceExists)) { return }
     try { Stop-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    if (Test-ServiceExists) {
+        # Bleibt der Dienst trotz Stop-Versuch aktiv, den Dienstprozess beenden, damit
+        # die Loeschung nicht dauerhaft als "zur Loeschung markiert" haengen bleibt.
+        $serviceInfo = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($script:WeVereinServiceName)'" -ErrorAction SilentlyContinue
+        if ($null -ne $serviceInfo -and $serviceInfo.ProcessId -gt 0) {
+            try { Stop-Process -Id $serviceInfo.ProcessId -Force -ErrorAction Stop }
+            catch { Write-Log "Warnung: $($_.Exception.Message)" }
+        }
+    }
     & sc.exe delete $script:WeVereinServiceName | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht entfernt werden.' }
+    $deleteExitCode = $LASTEXITCODE
+    # 1072: Dienst ist bereits zur Loeschung markiert; der Eintrag verschwindet, sobald der Prozess endet.
+    if ($deleteExitCode -ne 0 -and $deleteExitCode -ne 1072) {
+        throw "Der Windows-Dienst konnte nicht entfernt werden (Exit-Code $deleteExitCode)."
+    }
     $deadline = (Get-Date).AddSeconds(30)
     while (Test-ServiceExists) {
         if ((Get-Date) -ge $deadline) { throw 'Der Windows-Dienst wurde nicht rechtzeitig entfernt.' }
@@ -1160,7 +1179,8 @@ function Uninstall-WeVereinService($Parameters) {
         $dataDirectory = [string]$registry.DataDirectory
         $imported = @($registry.ImportedCertificates)
     }
-    try { Remove-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    try { Remove-WeVereinService }
+    catch { throw "Der Windows-Dienst konnte nicht entfernt werden: $($_.Exception.Message)" }
     try { Unregister-WeVereinEventLogSource } catch { }
     try { Remove-WeVereinFirewallRules } catch { }
     foreach ($thumbprint in $imported) {

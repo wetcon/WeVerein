@@ -1,6 +1,7 @@
 // Story: E6 Aufgaben und Chat/F1 Aufgabenverwaltung/S2 Aufgabenstatus und Kommentare pflegen.md
 // Gruppe „Status ändern und Kommentare dokumentieren“: AK 1, 2, 3
 // Gruppe „Abgeschlossene Aufgabe bleibt auffindbar“: AK 4
+// Gruppe „Aufgabe löschen“: AK 5–13
 import { expect, test } from '../fixtures/test'
 import type { Page } from '@playwright/test'
 
@@ -70,5 +71,71 @@ test.describe('S2 Aufgabenstatus und Kommentare pflegen', () => {
     await page.getByLabel('Aktion').fill('TaskCompleted')
     await page.getByRole('button', { name: 'Filter anwenden' }).click()
     await expect(page.getByRole('row', { name: /TaskCompleted/ })).toBeVisible()
+  })
+
+  /**
+   * Deckt ab:
+   * - AK 5: Administrierende mit `tasks.write` können Aufgaben in `Done` oder `Cancelled` löschen.
+   * - AK 6: Aufgaben in `Open` oder `InProgress` bieten keine Löschaktion und werden serverseitig abgewiesen.
+   * - AK 7: Der Bestätigungsdialog nennt Titel und weist auf Kommentare hin; Abbrechen lässt die Aufgabe unverändert.
+   * - AK 8: Löschen ohne `confirmed = true` wird abgewiesen.
+   * - AK 9: Aufgabe und Kommentare werden entfernt.
+   * - AK 13: Ohne `tasks.write` wird die Aktion ausgeblendet und serverseitig abgewiesen.
+   */
+  test('Erledigte und abgebrochene Aufgaben nach Bestätigung löschen', async ({ page }) => {
+    await openTasks(page)
+    const create = async (title: string, status: string) => {
+      const response = await page.request.post('/api/tasks', { data: { title, status } })
+      expect(response.ok()).toBeTruthy()
+      return await response.json() as { taskId: string }
+    }
+    const open = await create('Offene Aufgabe', 'Open')
+    const done = await create('Erledigte Aufgabe', 'Done')
+    const cancelled = await create('Abgebrochene Aufgabe', 'Cancelled')
+    expect((await page.request.post(`/api/tasks/${done.taskId}/comments`, { data: { body: 'Abschlussnotiz' } })).ok()).toBeTruthy()
+    expect((await page.request.get('/api/tasks')).ok()).toBeTruthy()
+    await page.reload()
+    await page.getByRole('heading', { name: 'Aufgaben.' }).waitFor()
+
+    await expect(page.getByRole('row', { name: /Offene Aufgabe/ }).getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    const doneRow = page.getByRole('row', { name: /Erledigte Aufgabe/ })
+    const cancelledRow = page.getByRole('row', { name: /Abgebrochene Aufgabe/ })
+    await expect(doneRow.getByRole('button', { name: 'Löschen' })).toBeVisible()
+    await expect(cancelledRow.getByRole('button', { name: 'Löschen' })).toBeVisible()
+    expect((await page.request.delete(`/api/tasks/${open.taskId}?confirmed=true`)).status()).toBe(409)
+
+    await doneRow.getByRole('button', { name: 'Löschen' }).click()
+    const dialog = page.getByRole('dialog', { name: /^Aufgabe löschen/ })
+    await expect(dialog).toContainText('Erledigte Aufgabe')
+    await expect(dialog).toContainText('Kommentare')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+    expect((await page.request.delete(`/api/tasks/${done.taskId}`)).status()).toBe(400)
+    await expect(doneRow).toBeVisible()
+
+    await doneRow.getByRole('button', { name: 'Löschen' }).click()
+    await dialog.getByRole('button', { name: 'Endgültig löschen' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('status').filter({ hasText: 'Die Aufgabe wurde gelöscht.' })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Erledigte Aufgabe/ })).toHaveCount(0)
+    expect((await page.request.get(`/api/tasks/${done.taskId}`)).status()).toBe(404)
+
+    await cancelledRow.getByRole('button', { name: 'Löschen' }).click()
+    await page.getByRole('dialog', { name: /^Aufgabe löschen/ }).getByRole('button', { name: 'Endgültig löschen' }).click()
+    await expect(page.getByRole('row', { name: /Abgebrochene Aufgabe/ })).toHaveCount(0)
+
+    await page.request.post('/api/auth/logout')
+    await page.goto('/?bereich=mitglieder')
+    await page.getByLabel('E-Mail-Adresse').fill('reader@example.invalid')
+    await page.getByLabel('Passwort').fill('TestPassword123!')
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    const nav = page.getByRole('navigation', { name: 'Hauptnavigation' })
+    const module = nav.getByRole('button', { name: 'Termine, Sitzungen und Aufgaben', exact: true })
+    if (await module.getAttribute('aria-expanded') !== 'true') await module.click()
+    await nav.getByRole('button', { name: 'Aufgaben', exact: true }).click()
+    await page.getByRole('heading', { name: 'Aufgaben.' }).waitFor()
+    await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    expect((await page.request.delete(`/api/tasks/${open.taskId}?confirmed=true`)).status()).toBe(403)
   })
 })

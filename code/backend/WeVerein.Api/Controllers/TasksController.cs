@@ -120,6 +120,32 @@ public sealed class TasksController(ITaskService tasks) : ControllerBase
         }
     }
 
+    /// <summary>Löscht eine erledigte oder abgebrochene Aufgabe nach ausdrücklicher Bestätigung.</summary>
+    [HttpDelete("{taskId:guid}")]
+    [Authorize(Policy = "TasksWrite")]
+    public async Task<IActionResult> DeleteTask(Guid taskId, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await tasks.DeleteTaskAsync(organizationId, actorId, taskId, confirmed, cancellationToken)
+                ? NoContent()
+                : NotFound();
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = StatusCodes.Status409Conflict, Title = exception.Message });
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            return Conflict();
+        }
+    }
+
     /// <summary>Liefert die Kommentare einer Aufgabe chronologisch.</summary>
     [HttpGet("{taskId:guid}/comments")]
     public async Task<ActionResult<IReadOnlyList<TaskCommentResponse>>> GetComments(

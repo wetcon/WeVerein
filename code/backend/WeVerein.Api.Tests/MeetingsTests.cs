@@ -420,6 +420,143 @@ public sealed class MeetingsTests
             updated.AgendaItems!.Select(item => item.AgendaItemId));
     }
 
+    /// <summary>Löscht eine Entwurfssitzung nach Bestätigung samt Unterlagen und verknüpftem Termin und protokolliert das Löschen.</summary>
+    [Fact]
+    public async Task DeletingDraftMeetingRequiresConfirmationRemovesRelatedDataAndAudit()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var memberId = Guid.NewGuid(); var accountId = Guid.NewGuid(); var deviceId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Members.Add(new Member { MemberId = memberId, OrganizationId = organizationId, MemberType = "Person", Status = "Active" });
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "m@example.invalid", NormalizedEmail = "M@EXAMPLE.INVALID"
+        });
+        db.PushDevices.Add(new PushDevice
+        {
+            PushDeviceId = deviceId, OrganizationId = organizationId, MemberAccountId = accountId,
+            Label = "Gerät", EndpointHash = "hash", ProtectedSubscription = "protected"
+        });
+        await db.SaveChangesAsync();
+        var controller = CreateController(db, organizationId, actorId);
+        var created = await CreateMeeting(controller);
+        await Agenda(controller, created.MeetingId, "Begrüßung");
+        Assert.IsType<CreatedAtActionResult>((await controller.CreateResolution(created.MeetingId,
+            new ResolutionRequest { Text = "Beschluss", Result = "Angenommen" }, CancellationToken.None)).Result);
+        var service = new MeetingService(db);
+        Assert.NotNull(await service.AddAttachmentAsync(organizationId, actorId, created.MeetingId,
+            "anlage.txt", "text/plain", "Inhalt"u8.ToArray(), CancellationToken.None));
+        var invitation = new EventInvitation
+        {
+            EventInvitationId = Guid.NewGuid(), OrganizationId = organizationId, EventId = created.EventId,
+            RequestedBy = actorId, InvitedAt = DateTimeOffset.UtcNow, RecipientCount = 1, Status = "Sent"
+        };
+        var notice = new EventNotice
+        {
+            EventNoticeId = Guid.NewGuid(), OrganizationId = organizationId, MemberAccountId = accountId,
+            EventId = created.EventId, EventKey = Guid.NewGuid(), Kind = "Changed", Changes = "Ort",
+            CreatedAt = DateTimeOffset.UtcNow, ShowInInbox = true, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        };
+        db.EventParticipations.Add(new EventParticipation
+        {
+            EventParticipationId = Guid.NewGuid(), OrganizationId = organizationId, EventId = created.EventId,
+            MemberId = memberId, Status = "Confirmed", RespondedAt = DateTimeOffset.UtcNow
+        });
+        db.EventInvitations.Add(invitation);
+        db.EventInvitationRecipients.Add(new EventInvitationRecipient
+        {
+            EventInvitationId = invitation.EventInvitationId, OrganizationId = organizationId, MemberId = memberId
+        });
+        db.EventNotices.Add(notice);
+        db.PushDeliveries.Add(new PushDelivery
+        {
+            PushDeliveryId = Guid.NewGuid(), EventNoticeId = notice.EventNoticeId, PushDeviceId = deviceId,
+            Status = "Pending", NextAttemptAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.DeleteMeetingAsync(organizationId, actorId, created.MeetingId, false, CancellationToken.None));
+        Assert.True(await service.DeleteMeetingAsync(organizationId, actorId, created.MeetingId, true, CancellationToken.None));
+
+        Assert.Null(await db.Meetings.FindAsync(created.MeetingId));
+        Assert.Null(await db.Events.FindAsync(created.EventId));
+        Assert.Empty(await db.MeetingAgendaItems.ToListAsync());
+        Assert.Empty(await db.Resolutions.ToListAsync());
+        Assert.Empty(await db.MeetingAttachments.ToListAsync());
+        Assert.Empty(await db.EventParticipations.ToListAsync());
+        Assert.Empty(await db.EventInvitations.ToListAsync());
+        Assert.Empty(await db.EventInvitationRecipients.ToListAsync());
+        Assert.Empty(await db.EventNotices.ToListAsync());
+        Assert.Empty(await db.PushDeliveries.ToListAsync());
+        var audit = Assert.Single(await db.AuditEntries.Where(item => item.Action == "MeetingDeleted").ToListAsync());
+        Assert.Equal((organizationId, actorId, created.MeetingId), (audit.OrganizationId, audit.AdministratorId, audit.EntityId));
+        Assert.False(await service.DeleteMeetingAsync(organizationId, actorId, created.MeetingId, true, CancellationToken.None));
+        Assert.False(await service.DeleteMeetingAsync(Guid.NewGuid(), actorId, Guid.NewGuid(), true, CancellationToken.None));
+    }
+
+    /// <summary>Weist veröffentlichte und archivierte Sitzungen beim Löschen ab und bildet die Controller-Antworten ab.</summary>
+    [Fact]
+    public async Task DeleteMeetingRejectsPublishedOrArchivedAndMapsResponses()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var controller = CreateController(db, organizationId, actorId);
+        var published = await CreateMeeting(controller);
+        Assert.IsType<BadRequestObjectResult>(await controller.DeleteMeeting(published.MeetingId, false, CancellationToken.None));
+        Assert.IsType<OkObjectResult>((await controller.UpdateMeeting(published.MeetingId,
+            new UpdateMeetingRequest { Status = "Published" }, CancellationToken.None)).Result);
+        var conflict = Assert.IsType<ConflictObjectResult>(await controller.DeleteMeeting(published.MeetingId, true, CancellationToken.None));
+        Assert.Contains("veröffentlicht", Assert.IsType<ProblemDetails>(conflict.Value).Title);
+        Assert.IsType<OkObjectResult>((await controller.UpdateMeeting(published.MeetingId,
+            new UpdateMeetingRequest { Status = "Archived" }, CancellationToken.None)).Result);
+        Assert.IsType<ConflictObjectResult>(await controller.DeleteMeeting(published.MeetingId, true, CancellationToken.None));
+        Assert.NotNull(await db.Meetings.FindAsync(published.MeetingId));
+        Assert.NotNull(await db.Events.FindAsync(published.EventId));
+        Assert.IsType<NotFoundResult>(await controller.DeleteMeeting(Guid.NewGuid(), true, CancellationToken.None));
+
+        var draft = await CreateMeeting(controller);
+        var foreignController = CreateController(db, Guid.NewGuid(), Guid.NewGuid());
+        Assert.IsType<NotFoundResult>(await foreignController.DeleteMeeting(draft.MeetingId, true, CancellationToken.None));
+        Assert.IsType<NoContentResult>(await controller.DeleteMeeting(draft.MeetingId, true, CancellationToken.None));
+    }
+
+    /// <summary>Löscht eine Entwurfssitzung auch in SQLite mit aktivierten Fremdschlüsseln samt Unterlagen und Termin.</summary>
+    [Fact]
+    public async Task DeletingDraftMeetingWorksWithSqliteForeignKeys()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options;
+        await using var db = new WeVereinDbContext(options);
+        await db.Database.GetService<IMigrator>().MigrateAsync();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Testverein", TimeZone = "Europe/Berlin" });
+        db.Users.Add(new Administrator
+        {
+            Id = actorId, OrganizationId = organizationId, UserName = "admin", NormalizedUserName = "ADMIN",
+            Email = "admin@example.invalid", NormalizedEmail = "ADMIN@EXAMPLE.INVALID", EmailConfirmed = true, Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var controller = CreateController(db, organizationId, actorId);
+        var created = await CreateMeeting(controller);
+        await Agenda(controller, created.MeetingId, "Begrüßung");
+        Assert.IsType<CreatedAtActionResult>((await controller.CreateResolution(created.MeetingId,
+            new ResolutionRequest { Text = "Beschluss", Result = "Angenommen" }, CancellationToken.None)).Result);
+        Assert.NotNull(await new MeetingService(db).AddAttachmentAsync(organizationId, actorId, created.MeetingId,
+            "anlage.txt", "text/plain", "Inhalt"u8.ToArray(), CancellationToken.None));
+
+        Assert.IsType<NoContentResult>(await controller.DeleteMeeting(created.MeetingId, true, CancellationToken.None));
+
+        Assert.Empty(await db.Meetings.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Events.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.MeetingAgendaItems.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Resolutions.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.MeetingAttachments.AsNoTracking().ToListAsync());
+    }
+
     /// <summary>Erzeugt ein PDF mit Kopf, Tagesordnung, Protokoll, Beschlüssen und Seitenzahlen aus dem gespeicherten Stand.</summary>
     [Fact]
     public async Task MeetingPdfContainsSavedProtocolAndResolutionsAcrossPages()

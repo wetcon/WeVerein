@@ -934,6 +934,8 @@ public sealed class AuthenticationTests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/tasks", request)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await client.PatchAsJsonAsync($"/api/tasks/{Guid.NewGuid()}", new UpdateTaskRequest { Status = "Done" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.DeleteAsync($"/api/tasks/{Guid.NewGuid()}?confirmed=true")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -950,6 +952,10 @@ public sealed class AuthenticationTests
         Assert.Equal(HttpStatusCode.Created,
             (await client.PostAsJsonAsync($"/api/tasks/{task.TaskId}/comments",
                 new TaskCommentRequest { Body = "Erster Kommentar" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/tasks/{task.TaskId}", new UpdateTaskRequest { Status = "Done" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync($"/api/tasks/{task.TaskId}?confirmed=true")).StatusCode);
     }
 
     /// <summary>Prüft die getrennten Lese- und Schreibberechtigungen für die Dateiverwaltung.</summary>

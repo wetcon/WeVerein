@@ -25,6 +25,10 @@ public interface ITaskService
     Task<TaskResponse?> UpdateTaskAsync(
         Guid organizationId, Guid actorId, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Löscht eine erledigte oder abgebrochene sichtbare Aufgabe samt Kommentaren nach Bestätigung.</summary>
+    Task<bool> DeleteTaskAsync(
+        Guid organizationId, Guid actorId, Guid taskId, bool confirmed, CancellationToken cancellationToken);
+
     /// <summary>Liefert die Kommentare einer sichtbaren Aufgabe chronologisch.</summary>
     Task<IReadOnlyList<TaskCommentResponse>?> GetCommentsAsync(
         Guid organizationId, Guid administratorId, Guid taskId, CancellationToken cancellationToken);

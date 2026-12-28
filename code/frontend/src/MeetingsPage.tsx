@@ -55,6 +55,9 @@ export default function MeetingsPage({
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState<MeetingDraft | null>(null)
   const [saving, setSaving] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Meeting | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   useEffect(() => {
     if (!canRead) return
@@ -76,14 +79,15 @@ export default function MeetingsPage({
   }, [canRead])
 
   useEffect(() => {
-    if (!draft) return
+    if (!draft && !deleteTarget) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || saving) return
+      if (event.key !== 'Escape' || saving || deleting) return
+      if (deleteTarget) { setDeleteTarget(null); setDeleteError(''); return }
       setDraft(null)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [draft, saving])
+  }, [draft, deleteTarget, saving, deleting])
 
   /** Speichert eine neue Sitzung samt Termin. */
   async function saveMeeting(event: FormEvent<HTMLFormElement>) {
@@ -106,6 +110,31 @@ export default function MeetingsPage({
       setError(cause instanceof Error ? cause.message : 'Die Sitzung konnte nicht angelegt werden.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  /** Öffnet die Löschbestätigung für eine noch nicht veröffentlichte Sitzung. */
+  function openDelete(item: Meeting) {
+    setDeleteTarget(item); setDeleteError(''); setError(''); setNotice('')
+  }
+
+  /** Schließt die Löschbestätigung, solange nicht gelöscht wird. */
+  function closeDelete() {
+    if (deleting) return
+    setDeleteTarget(null); setDeleteError('')
+  }
+
+  /** Löscht die bestätigte Entwurfssitzung samt Unterlagen und verknüpftem Termin und lädt die Liste neu. */
+  async function removeMeeting() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true); setDeleteError('')
+    try {
+      await api<void>(`/api/meetings/${encodeURIComponent(deleteTarget.meetingId)}?confirmed=true`, { method: 'DELETE' })
+      setDeleteTarget(null); setNotice('Die Sitzung wurde gelöscht.'); setRefresh((value) => value + 1)
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : 'Die Sitzung konnte nicht gelöscht werden.')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -171,12 +200,34 @@ export default function MeetingsPage({
               <td>{item.resolutions.length} Beschlüsse</td>
               <td>{item.attachments.length} Anlagen</td>
               <td>{visibilityLabel(item.visibility)}</td>
-              <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setNotice(''); onSelectMeeting(item.meetingId) }}>{canWrite ? 'Bearbeiten' : 'Protokoll ansehen'}</button></td>
+              <td className="member-table-actions">
+                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setNotice(''); onSelectMeeting(item.meetingId) }}>{canWrite ? 'Bearbeiten' : 'Protokoll ansehen'}</button>
+                {canWrite && item.status === 'Draft' && <button className="dt-btn dt-btn--danger" type="button" onClick={() => openDelete(item)}>Löschen</button>}
+              </td>
             </tr>)}</tbody>
           </table></div>}
         </section>
       </div>
     </main>
+    {deleteTarget && <div className="dt-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !deleting) closeDelete() }}>
+      <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="meeting-delete-title">
+        <form onSubmit={(event) => { event.preventDefault(); void removeMeeting() }}>
+          <div className="dt-modal__head">
+            <div><p className="dt-kicker">Sitzung</p><h2 id="meeting-delete-title">Sitzung löschen<span className="dt-dot">.</span></h2></div>
+            <button className="dt-modal__close" type="button" aria-label="Dialog schließen" disabled={deleting} onClick={closeDelete}>×</button>
+          </div>
+          <div className="dt-modal__body">
+            <p>Die Sitzung „{deleteTarget.title}“ am {formatDateTime(deleteTarget.startsAt, timeZone)} wird endgültig gelöscht und kann nicht wiederhergestellt werden.</p>
+            <p>Tagesordnungspunkte, Protokoll, Beschlüsse, Anlagen und der verknüpfte Termin werden ebenfalls entfernt.</p>
+            {deleteError && <p className="dt-error" role="alert">{deleteError}</p>}
+          </div>
+          <div className="dt-modal__foot">
+            <button className="dt-btn dt-btn--secondary" type="button" disabled={deleting} autoFocus onClick={closeDelete}>Abbrechen</button>
+            <button className="dt-btn dt-btn--danger" type="submit" disabled={deleting}>{deleting ? 'Wird gelöscht' : 'Endgültig löschen'}</button>
+          </div>
+        </form>
+      </section>
+    </div>}
     {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) setDraft(null) }}>
       <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="meeting-create-title">
         <div className="dt-modal__head"><div><p className="dt-kicker">Sitzung</p><h2 id="meeting-create-title">Sitzung anlegen<span className="dt-dot">.</span></h2></div>

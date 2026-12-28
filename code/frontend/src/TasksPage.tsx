@@ -128,6 +128,9 @@ export default function TasksPage({
   const [dialogNotice, setDialogNotice] = useState('')
   const [commentBody, setCommentBody] = useState('')
   const [savingComment, setSavingComment] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<TaskItem | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [handledInitialTaskId, setHandledInitialTaskId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -181,15 +184,16 @@ export default function TasksPage({
   }, [canRead])
 
   useEffect(() => {
-    if (!draft && !selected) return
+    if (!draft && !selected && !deleteTarget) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || saving || savingComment) return
+      if (event.key !== 'Escape' || saving || savingComment || deleting) return
+      if (deleteTarget) { setDeleteTarget(null); setDeleteError(''); return }
       setDraft(null)
       setSelected(null)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [draft, selected, saving, savingComment])
+  }, [draft, selected, deleteTarget, saving, savingComment, deleting])
 
   /** Öffnet die Aufgabenanlage mit leeren Feldern. */
   function openCreate() {
@@ -218,6 +222,31 @@ export default function TasksPage({
       assigneeIds: [...item.assigneeIds],
       groupId: item.groupId ?? '',
     })
+  }
+
+  /** Öffnet die Löschbestätigung für eine erledigte oder abgebrochene Aufgabe. */
+  function openDelete(item: TaskItem) {
+    setDeleteTarget(item); setDeleteError(''); setError(''); setNotice('')
+  }
+
+  /** Schließt die Löschbestätigung, solange nicht gelöscht wird. */
+  function closeDelete() {
+    if (deleting) return
+    setDeleteTarget(null); setDeleteError('')
+  }
+
+  /** Löscht die bestätigte Aufgabe samt Kommentaren und lädt die Aufgabenliste neu. */
+  async function removeTask() {
+    if (!deleteTarget || deleting) return
+    setDeleting(true); setDeleteError('')
+    try {
+      await api<void>(`/api/tasks/${encodeURIComponent(deleteTarget.taskId)}?confirmed=true`, { method: 'DELETE' })
+      setDeleteTarget(null); setNotice('Die Aufgabe wurde gelöscht.'); setRefresh((value) => value + 1)
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : 'Die Aufgabe konnte nicht gelöscht werden.')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   /** Schließt den Aufgaben- oder Bearbeitungsdialog und leert Meldungen. */
@@ -332,8 +361,8 @@ export default function TasksPage({
         {canWrite && <button className="dt-btn dt-btn--primary" type="button" onClick={openCreate}>Aufgabe anlegen</button>}
       </header>
       <div className="dt-content">
-        {notice && !draft && !selected && <p className="dt-success" role="status">{notice}</p>}
-        {error && !draft && !selected && <p className="dt-error" role="alert">{error}</p>}
+        {notice && !draft && !selected && !deleteTarget && <p className="dt-success" role="status">{notice}</p>}
+        {error && !draft && !selected && !deleteTarget && <p className="dt-error" role="alert">{error}</p>}
         <div className="task-filters" role="group" aria-label="Aufgabenfilter">
           <label className="dt-field"><span className="dt-field__label">Status</span>
             <select className="dt-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
@@ -370,12 +399,34 @@ export default function TasksPage({
                   <td>{formatDate(item.dueAt)}</td>
                   <td>{item.assigneeNames.length > 0 ? item.assigneeNames.join(', ') : 'Nicht zugewiesen'}</td>
                   <td>{item.groupName ?? 'Keine Gruppenbeschränkung'}</td>
-                  <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openTask(item)}>Öffnen</button></td>
+                  <td className="member-table-actions">
+                    <button className="dt-btn dt-btn--secondary" type="button" onClick={() => openTask(item)}>Öffnen</button>
+                    {canWrite && (item.status === 'Done' || item.status === 'Cancelled') && <button className="dt-btn dt-btn--danger" type="button" onClick={() => openDelete(item)}>Löschen</button>}
+                  </td>
                 </tr>)}</tbody>
               </table></div>}
         </section>
       </div>
     </main>
+    {deleteTarget && <div className="dt-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !deleting) closeDelete() }}>
+      <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="task-delete-title">
+        <form onSubmit={(event) => { event.preventDefault(); void removeTask() }}>
+          <div className="dt-modal__head">
+            <div><p className="dt-kicker">Aufgabe</p><h2 id="task-delete-title">Aufgabe löschen<span className="dt-dot">.</span></h2></div>
+            <button className="dt-modal__close" type="button" aria-label="Dialog schließen" disabled={deleting} onClick={closeDelete}>×</button>
+          </div>
+          <div className="dt-modal__body">
+            <p>Die Aufgabe „{deleteTarget.title}“ wird endgültig gelöscht und kann nicht wiederhergestellt werden.</p>
+            <p>Kommentare zur Aufgabe werden ebenfalls entfernt.</p>
+            {deleteError && <p className="dt-error" role="alert">{deleteError}</p>}
+          </div>
+          <div className="dt-modal__foot">
+            <button className="dt-btn dt-btn--secondary" type="button" disabled={deleting} autoFocus onClick={closeDelete}>Abbrechen</button>
+            <button className="dt-btn dt-btn--danger" type="submit" disabled={deleting}>{deleting ? 'Wird gelöscht' : 'Endgültig löschen'}</button>
+          </div>
+        </form>
+      </section>
+    </div>}
     {draft && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) closeDialog() }}>
       <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title">
         <div className="dt-modal__head">

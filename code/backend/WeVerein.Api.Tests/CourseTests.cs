@@ -154,6 +154,7 @@ public sealed class CourseTests
         var roleReaderId = Guid.NewGuid();
         var writerOnlyId = Guid.NewGuid();
         var inactiveReaderId = Guid.NewGuid();
+        var deletedReaderId = Guid.NewGuid();
         var otherOrganizationReaderId = Guid.NewGuid();
         SeedOrganization(db, organizationId, "Testverein");
         SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
@@ -161,6 +162,7 @@ public sealed class CourseTests
         SeedAdministrator(db, organizationId, roleReaderId, "Rita", "Rolle", "rita@example.invalid");
         SeedAdministrator(db, organizationId, writerOnlyId, "Werner", "Schreibrecht", "werner@example.invalid");
         SeedAdministrator(db, organizationId, inactiveReaderId, "Ina", "Inaktiv", "ina@example.invalid", "Inactive");
+        SeedAdministrator(db, organizationId, deletedReaderId, "Gelöscht", "Leserecht", "geloescht@example.invalid", "Deleted");
         SeedOrganization(db, Guid.NewGuid(), "Anderer Verein");
         var otherOrganizationId = db.Organizations.Local.Single(item => item.Name == "Anderer Verein").OrganizationId;
         SeedAdministrator(db, otherOrganizationId, otherOrganizationReaderId, "Otto", "Anders", "otto@example.invalid");
@@ -168,6 +170,7 @@ public sealed class CourseTests
         await GrantPermissionsAsync(db, organizationId, readerId, "courses.read");
         await GrantPermissionsAsync(db, organizationId, writerOnlyId, "courses.write");
         await GrantPermissionsAsync(db, organizationId, inactiveReaderId, "courses.read");
+        await GrantPermissionsAsync(db, organizationId, deletedReaderId, "courses.read");
         await GrantPermissionsAsync(db, otherOrganizationId, otherOrganizationReaderId, "courses.read");
         var role = new OrganizationRole
         {
@@ -190,8 +193,11 @@ public sealed class CourseTests
         Assert.Contains(roleReaderId, availableIds);
         Assert.DoesNotContain(writerOnlyId, availableIds);
         Assert.DoesNotContain(inactiveReaderId, availableIds);
+        Assert.DoesNotContain(deletedReaderId, availableIds);
         Assert.DoesNotContain(otherOrganizationReaderId, availableIds);
 
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(start, deletedReaderId), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateCourseAsync(organizationId, actorId,
             ValidCourseRequest(start, readerId, leaderName: new string('x', 201)), CancellationToken.None));
         var course = await service.CreateCourseAsync(organizationId, actorId,

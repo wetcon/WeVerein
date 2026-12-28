@@ -1065,6 +1065,172 @@ public sealed class AdministrationTests
             CancellationToken.None));
     }
 
+    /// <summary>Prüft das Löschen eines Kontos samt Entzug von Zuordnungen und Protokollierung.</summary>
+    [Fact]
+    public async Task AdministratorDeletionMarksAccountDeletedAndRemovesAssignments()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, actorId, "administration.read", "administration.write", "roles.manage", "members.read");
+        var targetId = Guid.NewGuid();
+        var target = Administrator(organizationId, targetId, "target@example.invalid");
+        target.SecurityStamp = "original-stamp";
+        db.Users.Add(target);
+        var role = new OrganizationRole
+        {
+            RoleId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Name = "Mitglieder lesen",
+            Permissions = JsonSerializer.Serialize(new[] { "members.read" })
+        };
+        db.OrganizationRoles.Add(role);
+        db.AdministratorRoleAssignments.Add(new AdministratorRoleAssignment
+        {
+            OrganizationId = organizationId,
+            AdministratorId = targetId,
+            RoleId = role.RoleId
+        });
+        db.UserClaims.Add(new Microsoft.AspNetCore.Identity.IdentityUserClaim<Guid>
+        {
+            UserId = targetId,
+            ClaimType = "permission",
+            ClaimValue = "members.read"
+        });
+        var group = new Group
+        {
+            GroupId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Name = "Abteilung",
+            IsActive = true
+        };
+        db.Groups.Add(group);
+        db.GroupAssignments.Add(new GroupAssignment
+        {
+            GroupAssignmentId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            GroupId = group.GroupId,
+            AdministratorId = targetId
+        });
+        db.CourseLeaderAssignments.Add(new CourseLeaderAssignment
+        {
+            CourseLeaderAssignmentId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            CourseId = Guid.NewGuid(),
+            AdministratorId = targetId
+        });
+        db.DashboardPreferences.Add(new DashboardPreference
+        {
+            OrganizationId = organizationId,
+            AdministratorId = targetId,
+            Widgets = "[]"
+        });
+        db.MemberTablePreferences.Add(new MemberTablePreference
+        {
+            OrganizationId = organizationId,
+            AdministratorId = targetId,
+            VisibleColumns = "[]",
+            SortField = "LastName",
+            SortDirection = "asc"
+        });
+        db.PasswordResetTokens.Add(new PasswordResetToken
+        {
+            PasswordResetTokenId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            AccountType = "Administrator",
+            AccountId = targetId,
+            TokenHash = "test-token",
+            CreatedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        });
+        var task = new OrganizationTask
+        {
+            TaskId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Title = "Übergabe",
+            Status = "Open",
+            CreatedBy = actorId,
+            AssigneeIds = JsonSerializer.Serialize(new[] { targetId })
+        };
+        db.OrganizationTasks.Add(task);
+        await db.SaveChangesAsync();
+        var service = CreateAdministrationService(db);
+
+        await Assert.ThrowsAsync<AdministrationConflictException>(() =>
+            service.DeleteAdministratorAsync(organizationId, actorId, actorId, CancellationToken.None));
+        Assert.True(await service.DeleteAdministratorAsync(organizationId, actorId, targetId, CancellationToken.None));
+
+        var deleted = db.Users.Single(user => user.Id == targetId);
+        Assert.Equal("Deleted", deleted.Status);
+        Assert.Equal(DateTimeOffset.MaxValue, deleted.LockoutEnd);
+        Assert.NotEqual("original-stamp", deleted.SecurityStamp);
+        Assert.Empty(db.AdministratorRoleAssignments);
+        Assert.DoesNotContain(db.UserClaims, claim => claim.UserId == targetId);
+        Assert.Empty(db.GroupAssignments);
+        Assert.Empty(db.CourseLeaderAssignments);
+        Assert.Empty(db.DashboardPreferences);
+        Assert.Empty(db.MemberTablePreferences);
+        Assert.Empty(db.PasswordResetTokens);
+        Assert.Equal("[]", db.OrganizationTasks.Single().AssigneeIds);
+        Assert.DoesNotContain(
+            await service.ListAdministratorsAsync(organizationId, CancellationToken.None),
+            item => item.AdministratorId == targetId);
+        Assert.Null(await service.UpdateAdministratorAsync(
+            organizationId, actorId, targetId,
+            new AdministratorUpdateRequest { FirstName = "Neu" }, CancellationToken.None));
+        Assert.False(await service.DeleteAdministratorAsync(
+            organizationId, actorId, targetId, CancellationToken.None));
+        Assert.Contains(db.AuditEntries, entry =>
+            entry.Action == "AdministratorDeleted" && entry.EntityId == targetId);
+    }
+
+    /// <summary>Verwirft eine Rollenvorschau, wenn ein darin aufgeführtes Konto gelöscht wurde.</summary>
+    [Fact]
+    public async Task RolePreviewIsInvalidatedWhenAffectedAdministratorIsDeleted()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, actorId, "administration.read", "administration.write",
+            "roles.manage", "members.read", "members.write");
+        var service = CreateAdministrationService(db);
+        var role = await service.CreateRoleAsync(
+            organizationId, actorId, new RoleRequest("Lesen", ["members.read"]), CancellationToken.None);
+        var targetId = Guid.NewGuid();
+        db.Users.Add(Administrator(organizationId, targetId, "target@example.invalid"));
+        db.AdministratorRoleAssignments.Add(new AdministratorRoleAssignment
+        {
+            OrganizationId = organizationId,
+            AdministratorId = targetId,
+            RoleId = role.RoleId
+        });
+        await db.SaveChangesAsync();
+        var request = new RoleRequest("Lesen", ["members.read", "members.write"]);
+        var preview = await service.PreviewRoleAsync(organizationId, actorId, role.RoleId, request, CancellationToken.None);
+        Assert.NotNull(preview);
+
+        Assert.True(await service.DeleteAdministratorAsync(organizationId, actorId, targetId, CancellationToken.None));
+        await Assert.ThrowsAsync<AdministrationConflictException>(() => service.UpdateRoleAsync(
+            organizationId, actorId, role.RoleId, request with { PreviewToken = preview!.PreviewToken },
+            CancellationToken.None));
+    }
+
+    /// <summary>Verhindert das Löschen des letzten Kontos mit Rollenverwaltungsrecht.</summary>
+    [Fact]
+    public async Task LastRoleAdministratorCannotBeDeleted()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, actorId, "administration.read", "administration.write");
+        var targetId = Guid.NewGuid();
+        db.Users.Add(Administrator(organizationId, targetId, "target@example.invalid"));
+        await db.SaveChangesAsync();
+        await GrantPermissionsAsync(db, targetId, "administration.read", "administration.write", "roles.manage");
+        var service = CreateAdministrationService(db);
+
+        await Assert.ThrowsAsync<AdministrationConflictException>(() =>
+            service.DeleteAdministratorAsync(organizationId, actorId, targetId, CancellationToken.None));
+        Assert.Equal("Active", db.Users.Single(user => user.Id == targetId).Status);
+    }
+
     private static WeVereinDbContext CreateDatabase() =>
         new(new DbContextOptionsBuilder<WeVereinDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())

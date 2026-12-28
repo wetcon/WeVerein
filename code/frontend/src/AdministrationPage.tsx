@@ -262,7 +262,7 @@ class ApiError extends Error {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init)
+  const response = await fetch(url, { cache: 'no-store', ...init })
   if (!response.ok) {
     let message = `Die Anfrage ist fehlgeschlagen (${response.status}).`
     try {
@@ -421,6 +421,7 @@ function AdministrationPage({
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null)
   const [rolePreview, setRolePreview] = useState<RolePreview | null>(null)
   const [deleteRole, setDeleteRole] = useState<Role | null>(null)
+  const [deleteAdministrator, setDeleteAdministrator] = useState<Administrator | null>(null)
   const [revokeInvitation, setRevokeInvitation] = useState<Invitation | null>(null)
   const [groupDraft, setGroupDraft] = useState({
     name: '',
@@ -563,10 +564,11 @@ function AdministrationPage({
   }, [selectedGroupId])
 
   useEffect(() => {
-    if (!selectedAdministrator && !deleteGroup && !deleteField && !rolePreview && !deleteRole && !revokeInvitation) return
+    if (!selectedAdministrator && !deleteAdministrator && !deleteGroup && !deleteField && !rolePreview && !deleteRole && !revokeInvitation) return
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setSelectedAdministrator(null)
+        setDeleteAdministrator(null)
         setDeleteGroup(null)
         setDeleteField(null)
         setRolePreview(null)
@@ -576,7 +578,7 @@ function AdministrationPage({
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [selectedAdministrator, deleteGroup, deleteField, rolePreview, deleteRole, revokeInvitation])
+  }, [selectedAdministrator, deleteAdministrator, deleteGroup, deleteField, rolePreview, deleteRole, revokeInvitation])
 
   function showError(requestError: unknown, fallback: string) {
     setError(requestError instanceof Error ? requestError.message : fallback)
@@ -836,6 +838,24 @@ function AdministrationPage({
       await reloadData()
     } catch (requestError) {
       showError(requestError, 'Das Administrationskonto konnte nicht aktualisiert werden.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function confirmAdministratorDeletion() {
+    if (!deleteAdministrator) return
+    const administratorId = deleteAdministrator.administratorId
+    setSaving(true)
+    setError('')
+    try {
+      await requestJson<void>(`/api/administrators/${administratorId}`, { method: 'DELETE' })
+      setAdministrators((current) => current.filter((item) => item.administratorId !== administratorId))
+      setDeleteAdministrator(null)
+      setNotice('Das Administrationskonto wurde gelöscht.')
+      await reloadData()
+    } catch (requestError) {
+      showError(requestError, 'Das Administrationskonto konnte nicht gelöscht werden.')
     } finally {
       setSaving(false)
     }
@@ -1191,7 +1211,7 @@ function AdministrationPage({
         </header>
         <div className="dt-content">
           {notice && <p className="dt-success" role="status">{notice}</p>}
-          {error && !selectedAdministrator && !rolePreview && <p className="dt-error" role="alert">{error}</p>}
+          {error && !selectedAdministrator && !deleteAdministrator && !rolePreview && <p className="dt-error" role="alert">{error}</p>}
           {loading && <p role="status">Administrationsdaten werden geladen.</p>}
           {!loading && !canWrite && <p className="dt-muted" role="status">Sie können diese Daten lesen, aber nicht bearbeiten.</p>}
 
@@ -1431,7 +1451,7 @@ function AdministrationPage({
                     <td>{administrator.email}</td><td>{[administrator.firstName, administrator.lastName].filter(Boolean).join(' ') || '–'}</td>
                     <td>{administrator.status === 'Active' ? 'Aktiv' : 'Deaktiviert'}</td><td>{roleNames(administrator.roleIds, roles)}</td>
                     <td>{administrator.lastLoginAt ? new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date(administrator.lastLoginAt)) : 'Noch keine Anmeldung'}</td>
-                    {canWrite && <td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => editAdministrator(administrator)}>Verwalten</button></td>}
+                    {canWrite && <td><div className="admin-actions"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => editAdministrator(administrator)}>Verwalten</button>{administrator.email.toLowerCase() !== email.toLowerCase() && <button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteAdministrator(administrator) }}>Löschen</button>}</div></td>}
                   </tr>)}</tbody>
                 </table></div>
               </section>
@@ -1630,6 +1650,20 @@ function AdministrationPage({
               </div>
               <footer className="dt-modal__foot"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => setSelectedAdministrator(null)}>Abbrechen</button><button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>Änderungen speichern</button></footer>
             </form>
+          </section>
+        </div>
+      )}
+
+      {deleteAdministrator && (
+        <div className="dt-backdrop" onClick={() => { setError(''); setDeleteAdministrator(null) }}>
+          <section className="dt-modal dt-modal--sm" role="dialog" aria-modal="true" aria-labelledby="delete-administrator-title" onClick={(event) => event.stopPropagation()}>
+            <header className="dt-modal__head"><h2 id="delete-administrator-title">Administrationskonto löschen</h2><button className="dt-modal__close" type="button" aria-label="Schließen" onClick={() => { setError(''); setDeleteAdministrator(null) }}>Schließen</button></header>
+            <div className="dt-modal__body">
+              <p>Möchten Sie das Administrationskonto „{deleteAdministrator.email}“ löschen?</p>
+              <p className="dt-muted">Das Konto kann sich danach nicht mehr anmelden. Rollen, Gruppen- und Kursleitungszuordnungen werden entfernt; Änderungsprotokoll und Daten bleiben erhalten.</p>
+              {error && <p className="dt-error" role="alert">{error}</p>}
+            </div>
+            <footer className="dt-modal__foot"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setError(''); setDeleteAdministrator(null) }}>Abbrechen</button><button className="dt-btn dt-btn--danger" type="button" disabled={saving} onClick={() => void confirmAdministratorDeletion()}>Konto löschen</button></footer>
           </section>
         </div>
       )}

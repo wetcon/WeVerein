@@ -420,6 +420,12 @@ DELETE {{WeVerein.Api_HostAddress}}/api/administrators/invitations/{{invitationI
 
 ###
 
+@administratorId = 00000000-0000-0000-0000-000000000000
+
+DELETE {{WeVerein.Api_HostAddress}}/api/administrators/{{administratorId}}
+
+###
+
 GET {{WeVerein.Api_HostAddress}}/api/financial-reports?from=2027-01-01&to=2027-12-31&accountId={{accountId}}
 Accept: application/json
 

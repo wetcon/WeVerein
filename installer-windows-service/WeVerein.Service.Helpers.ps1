@@ -231,6 +231,27 @@ function Get-ExecutablePath([string]$InstallDirectory) {
     return (Join-Path $InstallDirectory 'WeVerein.Api.exe')
 }
 
+# Prueft, ob im Datenordner bereits eine ausgepraegte SQLite-Datenbank liegt.
+function Test-ExistingDatabase([string]$DataDirectory, [string]$DatabaseFileName = '') {
+    $path = Get-DatabasePath $DataDirectory $DatabaseFileName
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    $header = New-Object byte[] 16
+    $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        if ($stream.Length -lt 16) { return $false }
+        $read = $stream.Read($header, 0, 16)
+    }
+    finally {
+        $stream.Dispose()
+    }
+    if ($read -ne 16) { return $false }
+    $expected = [System.Text.Encoding]::ASCII.GetBytes("SQLite format 3`0")
+    for ($i = 0; $i -lt 16; $i++) {
+        if ($header[$i] -ne $expected[$i]) { return $false }
+    }
+    return $true
+}
+
 # Extrahiert einen Port aus einer Kestrel-URL.
 function Get-PortFromUrl([string]$Url) {
     if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
@@ -401,7 +422,9 @@ function Get-AccountSid([string]$Account) {
 }
 
 # Setzt NTFS-Rechte auf einen Ordner mit Vererbung fuer Administratoren, SYSTEM und das Dienstkonto.
-function Set-DirectoryAcl([string]$Path, [string]$ServiceAccount, [string]$ServiceRights) {
+# Fuer den Programmordner erhalten normale Benutzer zusaetzlich Lesen und Ausfuehren, damit
+# der Inno-Setup-Deinstaller aus Apps & Features gestartet werden kann.
+function Set-DirectoryAcl([string]$Path, [string]$ServiceAccount, [string]$ServiceRights, [switch]$AllowUsersRead) {
     $sid = Get-AccountSid $ServiceAccount
     $arguments = @(
         $Path, '/inheritance:r', '/grant:r',
@@ -409,6 +432,9 @@ function Set-DirectoryAcl([string]$Path, [string]$ServiceAccount, [string]$Servi
         '*S-1-5-18:(OI)(CI)F',
         "*${sid}:(OI)(CI)$ServiceRights"
     )
+    if ($AllowUsersRead) {
+        $arguments += '*S-1-5-32-545:(OI)(CI)RX'
+    }
     & icacls.exe @arguments | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Die NTFS-Rechte fuer $Path konnten nicht gesetzt werden." }
 }
@@ -833,7 +859,7 @@ function Set-ServiceDirectoriesAndAcls($Values, [string]$ConfigPath) {
         New-Item -ItemType Directory -Force -Path $path | Out-Null
     }
     New-Item -ItemType Directory -Force -Path $Values.BackupDirectory | Out-Null
-    Set-DirectoryAcl $Values.InstallDirectory $serviceAccount 'RX'
+    Set-DirectoryAcl $Values.InstallDirectory $serviceAccount 'RX' -AllowUsersRead
     Set-DirectoryAcl $Values.DataDirectory $serviceAccount 'M'
     Set-DirectoryAcl (Join-Path $Values.DataDirectory 'data') $serviceAccount 'M'
     Set-DirectoryAcl (Join-Path $Values.DataDirectory 'config') $serviceAccount 'R'
@@ -876,6 +902,7 @@ function Install-WeVereinService($Parameters) {
     foreach ($sub in @('data', 'config', 'keys')) {
         New-Item -ItemType Directory -Force -Path (Join-Path $values.DataDirectory $sub) | Out-Null
     }
+    $existingDatabase = Test-ExistingDatabase $values.DataDirectory $values.DatabaseFileName
     if (-not $values.HttpsEnabled) {
         Write-Log 'Hinweis: HTTP ist im lokalen Netz ohne Verschluesselung erreichbar; Zugangsdaten werden unverschluesselt uebertragen.'
     }
@@ -895,16 +922,23 @@ function Install-WeVereinService($Parameters) {
         Set-ServiceDirectoriesAndAcls $values $configPath
         if ($importedThumbprint) { Grant-CertificateKeyAccess $importedThumbprint $serviceAccount }
         Update-FirewallFromConfiguration $configPath (Get-ExecutablePath $values.InstallDirectory) | Out-Null
-        Set-WeVereinBootstrapEnvironment $values
+        if (-not $existingDatabase) {
+            Set-WeVereinBootstrapEnvironment $values
+        }
         Start-WeVereinService
         $baseUrl = Wait-HealthReady $configPath 120
-        Test-LocalLogin $baseUrl $values.AdministratorEmail $values.AdministratorPassword $importedThumbprint
-        Remove-WeVereinBootstrapEnvironment
-        Stop-WeVereinService
-        Start-WeVereinService
-        $baseUrl = Wait-HealthReady $configPath 120
-        if ($values.WebPushGenerateKeyPair) {
-            Test-LocalWebPushSettings $baseUrl $values.AdministratorEmail $values.AdministratorPassword $values.WebPushSubject $importedThumbprint
+        if ($existingDatabase) {
+            Write-Log 'Vorhandene Datenbank wird verwendet; Ersteinrichtung und Anmeldepruefung werden uebersprungen.'
+        }
+        else {
+            Test-LocalLogin $baseUrl $values.AdministratorEmail $values.AdministratorPassword $importedThumbprint
+            Remove-WeVereinBootstrapEnvironment
+            Stop-WeVereinService
+            Start-WeVereinService
+            $baseUrl = Wait-HealthReady $configPath 120
+            if ($values.WebPushGenerateKeyPair) {
+                Test-LocalWebPushSettings $baseUrl $values.AdministratorEmail $values.AdministratorPassword $values.WebPushSubject $importedThumbprint
+            }
         }
         if ($values.BackupEnabled) {
             $artifact = Wait-BackupArtifact $values.BackupDirectory 60
@@ -1035,7 +1069,7 @@ function Complete-WeVereinUpgrade($Parameters) {
         $configuration = Read-JsonFile $configPath
         $thumbprint = [string](Get-JsonProperty $configuration @('Deployment', 'TlsCertificate', 'Thumbprint') '')
         $installValues = @{ InstallDirectory = [string]$state.InstallDirectory; DataDirectory = $dataDirectory }
-        Set-DirectoryAcl ([string]$state.InstallDirectory) $serviceAccount 'RX'
+        Set-DirectoryAcl ([string]$state.InstallDirectory) $serviceAccount 'RX' -AllowUsersRead
         Set-DirectoryAcl $dataDirectory $serviceAccount 'M'
         Set-DirectoryAcl (Join-Path $dataDirectory 'data') $serviceAccount 'M'
         Set-DirectoryAcl (Join-Path $dataDirectory 'config') $serviceAccount 'R'

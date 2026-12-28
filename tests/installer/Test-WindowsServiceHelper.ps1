@@ -302,6 +302,22 @@ function Test-ServiceRemoval([string]$RootDirectory) {
     Assert-True $propagated 'Fehler beim Entfernen des Dienstes wird nicht verschluckt'
 }
 
+# Prueft die Erkennung einer vorhandenen SQLite-Datenbank im Datenordner.
+function Test-ExistingDatabaseDetection([string]$RootDirectory) {
+    $dataDirectory = Join-Path $RootDirectory 'existing-database'
+    New-Item -ItemType Directory -Force -Path (Join-Path $dataDirectory 'data') | Out-Null
+    Assert-True (-not (Test-ExistingDatabase $dataDirectory)) 'Ohne Datenbankdatei wird keine vorhandene Datenbank erkannt'
+    $databasePath = Join-Path $dataDirectory 'data/weverein.db'
+    [System.IO.File]::WriteAllBytes($databasePath, [byte[]]@())
+    Assert-True (-not (Test-ExistingDatabase $dataDirectory)) 'Leere Datenbankdatei wird nicht als vorhandene Datenbank erkannt'
+    $header = [System.Text.Encoding]::ASCII.GetBytes("SQLite format 3`0")
+    [System.IO.File]::WriteAllBytes($databasePath, $header)
+    Assert-True (Test-ExistingDatabase $dataDirectory) 'Vorhandene SQLite-Datenbank wird erkannt'
+    Assert-True (Test-ExistingDatabase $dataDirectory 'weverein.db') 'Vorhandene SQLite-Datenbank wird mit Dateinamen erkannt'
+    [System.IO.File]::WriteAllBytes($databasePath, [System.Text.Encoding]::ASCII.GetBytes('keine datenbank'))
+    Assert-True (-not (Test-ExistingDatabase $dataDirectory)) 'Fremde Datei wird nicht als SQLite-Datenbank erkannt'
+}
+
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
 function Test-DatabaseCopy([string]$RootDirectory) {
     $sourceDirectory = Join-Path $RootDirectory 'db-source'
@@ -325,6 +341,7 @@ try {
     Test-FirewallRuleDefinitions $temporaryRoot
     Test-ServiceBinaryPath $temporaryRoot
     Test-DatabaseFileName $temporaryRoot
+    Test-ExistingDatabaseDetection $temporaryRoot
     Test-InstallationParameters $temporaryRoot
     Test-WebPushParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot

@@ -50,6 +50,14 @@ function New-FixtureCertificate([string]$Path, [string]$Password) {
 
 # Prueft Ausstellung, Erneuerung und Ablehnung ungueltiger Eingaben mit nachgebildetem acme.sh.
 function Test-AcmeCertificate {
+    # Bildet den Windows-Dialog nach und erkennt unerwartete interaktive Abfragen.
+    function Get-Credential([string]$Message) {
+        if ($dialogMode -eq 'cancel') { return $null }
+        if ($dialogMode -ne 'accept') { throw 'Unerwarteter IONOS-Dialog.' }
+        $secret = ConvertTo-SecureString ' test-secret ' -AsPlainText -Force
+        return [PSCredential]::new(' test-prefix ', $secret)
+    }
+    $dialogMode = 'forbidden'
     $bash = Find-GitBash
     if (-not $bash) {
         Write-Host 'Git Bash fehlt; der Test wird uebersprungen.'
@@ -79,7 +87,9 @@ function Test-AcmeCertificate {
             'case " $* " in'
             '  *" --set-default-ca "*) exit 0 ;;'
             '  *" --register-account "*) exit 0 ;;'
-            '  *" --issue "*) mkdir -p "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN"; : > "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN/fullchain.cer"; exit 0 ;;'
+            '  *" --issue "*)'
+            '    [[ "$IONOS_PREFIX" == test-prefix && "$IONOS_SECRET" == test-secret ]] || exit 3'
+            '    mkdir -p "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN"; : > "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN/fullchain.cer"; exit 0 ;;'
             '  *" --renew "*) exit 2 ;;'
             '  *" --to-pkcs12 "*) mkdir -p "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN"; cp "$WEVEREIN_ACME_TEST_FIXTURE" "$HOME/.acme.sh/$WEVEREIN_ACME_DOMAIN/$WEVEREIN_ACME_DOMAIN.pfx"; exit 0 ;;'
             'esac'
@@ -96,9 +106,15 @@ function Test-AcmeCertificate {
         & $bash --noprofile --norc (Convert-ToBashPath $chmodScript)
         if ($LASTEXITCODE -ne 0) { throw 'Die nachgebildete acme.sh-Datei konnte nicht ausfuehrbar gemacht werden.' }
 
-        $env:IONOS_PREFIX = 'test-prefix'
-        $env:IONOS_SECRET = 'test-secret'
         $securePassword = ConvertTo-SecureString $password -AsPlainText -Force
+        $env:IONOS_PREFIX = ' test-prefix '
+        $env:IONOS_SECRET = "test$([char]22)secret"
+        $message = ''
+        try { & $script -Domain 'weverein.test' -Email 'admin@example.com' -PfxPath $pfxPath -PfxPassword $securePassword -BashPath $bash }
+        catch { $message = $_.Exception.Message }
+        Assert-True ($message -like 'IONOS Secret*' -and !$message.Contains($env:IONOS_SECRET)) 'Steuerzeichen werden ohne Ausgabe des Secrets gemeldet'
+        Assert-True (!(Test-Path $invocationLog)) 'Ungueltige IONOS-Eingaben starten acme.sh nicht'
+        $env:IONOS_SECRET = "test-secret`r`n"
         & $script -Domain 'weverein.test' -Email 'admin@example.com' -PfxPath $pfxPath -PfxPassword $securePassword -BashPath $bash
         Assert-True (Test-Path -LiteralPath $pfxPath) 'Ausstellung legt die PFX-Datei an'
         $log = [System.IO.File]::ReadAllText($invocationLog)
@@ -112,6 +128,21 @@ function Test-AcmeCertificate {
         Assert-True (@(Get-Content -LiteralPath $invocationLog).Count -eq $linesBefore) 'Abgelehnte Aufrufe starten acme.sh nicht'
 
         Remove-Item Env:IONOS_PREFIX, Env:IONOS_SECRET -ErrorAction SilentlyContinue
+        $dialogMode = 'cancel'
+        $dialogPath = Join-Path $root 'certs/dialog.pfx'
+        $message = ''
+        try { & $script -Domain 'weverein.test' -Email 'admin@example.com' -PfxPath $dialogPath -PfxPassword $securePassword -BashPath $bash }
+        catch { $message = $_.Exception.Message }
+        Assert-True ($message -like '*IONOS*abgebrochen*' -and @(Get-Content -LiteralPath $invocationLog).Count -eq $linesBefore) 'Dialogabbruch beendet die Ausstellung vor acme.sh'
+
+        $dialogMode = 'accept'
+        $env:IONOS_PREFIX = 'old-prefix'
+        & $script -Domain 'weverein.test' -Email 'admin@example.com' -PfxPath $dialogPath -PfxPassword $securePassword -BashPath $bash
+        Assert-True (Test-Path -LiteralPath $dialogPath) 'Bei unvollstaendiger Umgebung stammen beide Werte aus dem Dialog'
+        Assert-True ($env:IONOS_PREFIX -eq 'old-prefix' -and $null -eq $env:IONOS_SECRET) 'Nach dem Dialog ist die vorherige Umgebung wiederhergestellt'
+        Remove-Item Env:IONOS_PREFIX
+        $dialogMode = 'forbidden'
+        $linesBefore = @(Get-Content -LiteralPath $invocationLog).Count
         & $script -Domain 'weverein.test' -Email 'admin@example.com' -PfxPath $pfxPath -PfxPassword $securePassword -BashPath $bash -Renew
         $log = [System.IO.File]::ReadAllText($invocationLog)
         Assert-True ($log -match '--renew -d weverein\.test') 'Erneuerung ruft --renew fuer die Domain auf'

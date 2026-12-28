@@ -531,9 +531,15 @@ function Stop-WeVereinService {
     $service = Get-Service -Name $script:WeVereinServiceName
     if ($service.Status -eq 'Stopped') { return }
     Write-Log 'Dienst wird gestoppt.'
-    Stop-Service -Name $script:WeVereinServiceName -Force -ErrorAction Stop
+    & sc.exe stop $script:WeVereinServiceName | Out-Null
+    # 1061/1062: Dienst befindet sich bereits im Stoppvorgang oder ist nicht aktiv.
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1061 -and $LASTEXITCODE -ne 1062) {
+        throw "Der Dienst konnte nicht gestoppt werden (Exit-Code $LASTEXITCODE)."
+    }
     $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue).Status -ne 'Stopped') {
+    while ($true) {
+        $current = Get-Service -Name $script:WeVereinServiceName -ErrorAction SilentlyContinue
+        if ($null -eq $current -or $current.Status -eq 'Stopped') { return }
         if ((Get-Date) -ge $deadline) { throw 'Der Dienst konnte nicht innerhalb von 60 Sekunden gestoppt werden.' }
         Start-Sleep -Milliseconds 500
     }
@@ -587,8 +593,21 @@ function New-WeVereinService([string]$InstallDirectory, [string]$ConfigPath) {
 function Remove-WeVereinService {
     if (-not (Test-ServiceExists)) { return }
     try { Stop-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    if (Test-ServiceExists) {
+        # Bleibt der Dienst trotz Stop-Versuch aktiv, den Dienstprozess beenden, damit
+        # die Loeschung nicht dauerhaft als "zur Loeschung markiert" haengen bleibt.
+        $serviceInfo = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($script:WeVereinServiceName)'" -ErrorAction SilentlyContinue
+        if ($null -ne $serviceInfo -and $serviceInfo.ProcessId -gt 0) {
+            try { Stop-Process -Id $serviceInfo.ProcessId -Force -ErrorAction Stop }
+            catch { Write-Log "Warnung: $($_.Exception.Message)" }
+        }
+    }
     & sc.exe delete $script:WeVereinServiceName | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Der Windows-Dienst konnte nicht entfernt werden.' }
+    $deleteExitCode = $LASTEXITCODE
+    # 1072: Dienst ist bereits zur Loeschung markiert; der Eintrag verschwindet, sobald der Prozess endet.
+    if ($deleteExitCode -ne 0 -and $deleteExitCode -ne 1072) {
+        throw "Der Windows-Dienst konnte nicht entfernt werden (Exit-Code $deleteExitCode)."
+    }
     $deadline = (Get-Date).AddSeconds(30)
     while (Test-ServiceExists) {
         if ((Get-Date) -ge $deadline) { throw 'Der Windows-Dienst wurde nicht rechtzeitig entfernt.' }
@@ -638,10 +657,54 @@ function Unregister-WeVereinEventLogSource {
     }
 }
 
-# Aktiviert die Zertifikatspruefung fuer lokale HTTPS-Aufrufe mit selbstsignierten Zertifikaten.
-function Initialize-LocalHttpsClient {
-    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-    [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
+# Der TLS-Thread besitzt keinen PowerShell-Runspace. Der .NET-Callback prueft nur das konfigurierte Zertifikat.
+function New-LocalCertificateValidator([string]$Thumbprint) {
+    if ([string]::IsNullOrWhiteSpace($Thumbprint)) { throw 'Der TLS-Fingerabdruck fehlt in der Konfiguration.' }
+    if (-not ('WeVereinSetupTls' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net.Security;
+/// <summary>Bindet die lokale Setup-Pruefung an das Zertifikat des Dienstes.</summary>
+public static class WeVereinSetupTls {
+    /// <summary>Prueft den Fingerabdruck auch bei abweichendem DNS-Namen auf der Loopback-Adresse.</summary>
+    public static RemoteCertificateValidationCallback ForCertificate(string expected) {
+        return (sender, certificate, chain, errors) => certificate != null &&
+            string.Equals(certificate.GetCertHashString(), expected, StringComparison.OrdinalIgnoreCase);
+    }
+}
+'@
+    }
+    return [WeVereinSetupTls]::ForCertificate($Thumbprint)
+}
+
+# Sendet eine direkte lokale Anfrage ohne Proxy oder Umleitung. Die TLS-Pruefung gilt nur fuer diese Anfrage.
+function Invoke-LocalSetupRequest([uri]$Uri, [string]$Thumbprint, [string]$Body, [Net.CookieContainer]$Cookies, [int]$TimeoutSec = 30) {
+    if ($Uri.Host -ne '127.0.0.1') { throw 'Setup-Pruefungen sind nur auf 127.0.0.1 erlaubt.' }
+    $request = [Net.HttpWebRequest]::CreateHttp($Uri)
+    $request.Proxy = $null
+    $request.AllowAutoRedirect = $false
+    $request.KeepAlive = $false
+    $request.Timeout = $request.ReadWriteTimeout = $TimeoutSec * 1000
+    if ($Cookies) { $request.CookieContainer = $Cookies }
+    if ($Uri.Scheme -eq 'https') {
+        $request.ServerCertificateValidationCallback = New-LocalCertificateValidator $Thumbprint
+    }
+    if ($Body) {
+        $request.Method = 'POST'
+        $request.ContentType = 'application/json; charset=utf-8'
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Body)
+        $request.ContentLength = $bytes.Length
+        $stream = $request.GetRequestStream()
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    }
+    $response = $request.GetResponse()
+    try {
+        $status = [int]$response.StatusCode
+        if ($status -ne 200 -and !($Body -and $status -eq 204)) { throw "Unerwarteter HTTP-Status $status." }
+        $reader = [IO.StreamReader]::new($response.GetResponseStream())
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    finally { $response.Dispose() }
 }
 
 # Ermittelt die lokale Basisadresse aus der Konfiguration.
@@ -658,31 +721,26 @@ function Get-LocalBaseUrlFromConfiguration([string]$ConfigPath) {
 
 # Wartet, bis der Bereitschafts-Endpunkt der Anwendung erfolgreich antwortet.
 function Wait-HealthReady([string]$ConfigPath, [int]$TimeoutSeconds = 120) {
-    Initialize-LocalHttpsClient
     $baseUrl = Get-LocalBaseUrlFromConfiguration $ConfigPath
+    $thumbprint = [string](Get-JsonProperty (Read-JsonFile $ConfigPath) @('Deployment', 'TlsCertificate', 'Thumbprint') '')
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $lastError = ''
     while ((Get-Date) -lt $deadline) {
         try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/api/health/ready" -TimeoutSec 10
-            if ($response.StatusCode -eq 200) { return $baseUrl }
+            Invoke-LocalSetupRequest -Uri "$baseUrl/api/health/ready" -Thumbprint $thumbprint -TimeoutSec 10 | Out-Null
+            return $baseUrl
         }
-        catch { $lastError = $_.Exception.Message }
+        catch { $lastError = $_.Exception.GetBaseException().Message }
         Start-Sleep -Seconds 2
     }
     throw "Die Anwendung ist nicht rechtzeitig bereit geworden. Letzter Fehler: $lastError"
 }
 
 # Meldet sich mit den Administratorzugangsdaten an und prueft den Erfolg.
-function Test-LocalLogin([string]$BaseUrl, [string]$Email, [string]$Password) {
-    Initialize-LocalHttpsClient
+function Test-LocalLogin([string]$BaseUrl, [string]$Email, [string]$Password, [string]$Thumbprint, [Net.CookieContainer]$Cookies) {
     $body = @{ email = $Email; password = $Password; rememberMe = $false } | ConvertTo-Json
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' `
-            -Body $body -Uri "$BaseUrl/api/auth/login" -TimeoutSec 30
-        if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
-            throw "Unerwarteter HTTP-Status $($response.StatusCode)."
-        }
+        Invoke-LocalSetupRequest -Body $body -Uri "$BaseUrl/api/auth/login" -Thumbprint $Thumbprint -Cookies $Cookies | Out-Null
     }
     catch {
         throw "Die Anmeldung mit dem Administratorkonto ist fehlgeschlagen: $($_.Exception.Message)"
@@ -690,19 +748,12 @@ function Test-LocalLogin([string]$BaseUrl, [string]$Email, [string]$Password) {
 }
 
 # Prueft nach der Ersteinrichtung, dass die erzeugten Web-Push-Schluessel gespeichert und verwendbar sind.
-function Test-LocalWebPushSettings([string]$BaseUrl, [string]$Email, [string]$Password, [string]$Subject) {
-    Initialize-LocalHttpsClient
-    $body = @{ email = $Email; password = $Password; rememberMe = $false } | ConvertTo-Json
+function Test-LocalWebPushSettings([string]$BaseUrl, [string]$Email, [string]$Password, [string]$Subject, [string]$Thumbprint) {
     try {
-        $webSession = $null
-        $loginResponse = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' `
-            -Body $body -Uri "$BaseUrl/api/auth/login" -TimeoutSec 30 -SessionVariable webSession
-        if ($loginResponse.StatusCode -lt 200 -or $loginResponse.StatusCode -ge 300) {
-            throw "Unerwarteter HTTP-Status $($loginResponse.StatusCode)."
-        }
-        $response = Invoke-WebRequest -UseBasicParsing -WebSession $webSession `
-            -Uri "$BaseUrl/api/organization/web-push-settings" -TimeoutSec 30
-        $settings = $response.Content | ConvertFrom-Json
+        $cookies = [Net.CookieContainer]::new()
+        Test-LocalLogin $BaseUrl $Email $Password $Thumbprint $cookies
+        $settings = Invoke-LocalSetupRequest -Cookies $cookies -Thumbprint $Thumbprint `
+            -Uri "$BaseUrl/api/organization/web-push-settings" | ConvertFrom-Json
         if (-not $settings.isConfigured -or -not $settings.hasPrivateKey -or $settings.usesFallback -or $settings.subject -ne $Subject) {
             throw 'Die Web-Push-Einstellungen sind nach der Einrichtung nicht vollstaendig konfiguriert.'
         }
@@ -847,13 +898,13 @@ function Install-WeVereinService($Parameters) {
         Set-WeVereinBootstrapEnvironment $values
         Start-WeVereinService
         $baseUrl = Wait-HealthReady $configPath 120
-        Test-LocalLogin $baseUrl $values.AdministratorEmail $values.AdministratorPassword
+        Test-LocalLogin $baseUrl $values.AdministratorEmail $values.AdministratorPassword $importedThumbprint
         Remove-WeVereinBootstrapEnvironment
         Stop-WeVereinService
         Start-WeVereinService
         $baseUrl = Wait-HealthReady $configPath 120
         if ($values.WebPushGenerateKeyPair) {
-            Test-LocalWebPushSettings $baseUrl $values.AdministratorEmail $values.AdministratorPassword $values.WebPushSubject
+            Test-LocalWebPushSettings $baseUrl $values.AdministratorEmail $values.AdministratorPassword $values.WebPushSubject $importedThumbprint
         }
         if ($values.BackupEnabled) {
             $artifact = Wait-BackupArtifact $values.BackupDirectory 60
@@ -1128,7 +1179,8 @@ function Uninstall-WeVereinService($Parameters) {
         $dataDirectory = [string]$registry.DataDirectory
         $imported = @($registry.ImportedCertificates)
     }
-    try { Remove-WeVereinService } catch { Write-Log "Warnung: $($_.Exception.Message)" }
+    try { Remove-WeVereinService }
+    catch { throw "Der Windows-Dienst konnte nicht entfernt werden: $($_.Exception.Message)" }
     try { Unregister-WeVereinEventLogSource } catch { }
     try { Remove-WeVereinFirewallRules } catch { }
     foreach ($thumbprint in $imported) {

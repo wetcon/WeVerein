@@ -218,8 +218,8 @@ Ausführliche Hinweise zu Konfiguration, Datenbanksicherung und Tests stehen in 
 | `code/frontend` | React-Webanwendung |
 | `tests/ui` | Playwright-UI-Tests |
 | `installer` | Inhalt des Docker-Installationspakets: Installer, Wiederherstellung, Produktions-Compose-Dateien, `.env`-Vorlage und Anleitung |
-| `installer-windows-service` | Inno-Setup-Skript, interne PowerShell-Hilfsskripte und die mitgelieferte Inbetriebnahme-Anleitung für die Windows-Dienst-Variante |
-| `tests/installer` | Tests des Installationspakets mit Docker, des acme.sh-Hilfsskripts mit nachgebildeter acme.sh und der Hilfsfunktionen des Windows-Dienst-Setups |
+| `installer-windows-service` | Inno-Setup-Skript, PowerShell-Hilfsskripte mit lokaler HTTPS-Prüfung anhand des Zertifikatsfingerabdrucks und die mitgelieferte Inbetriebnahme-Anleitung für die Windows-Dienst-Variante |
+| `tests/installer` | Tests des Installationspakets mit Docker, der Zertifikatshilfe mit nachgebildetem IONOS-Anmeldedialog und `acme.sh` sowie der Hilfsfunktionen des Windows-Dienst-Setups |
 | `scripts` | Hilfsskripte für die Administrator-Einrichtung in der Entwicklung und die Erzeugung der Offline-Pakete |
 | `docs` | Anwenderdokumentation (Startseite, Erste Schritte, Module unter `user-docs`), Installationsanleitung, Betriebshandbuch, TLS-Zertifikat über IONOS und acme.sh sowie Sicherheits- und Datenschutzprüfung |
 | `docker-compose.yml` | Lokaler Docker-Start des Backends |

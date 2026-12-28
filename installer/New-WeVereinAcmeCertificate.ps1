@@ -33,6 +33,15 @@ function Read-Secret([string]$Prompt) {
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 }
 
+# Entfernt Randabstaende und weist ungueltige Headerzeichen ohne Ausgabe des Werts ab.
+function Get-IonosHeaderPart([string]$Name, [string]$Value) {
+    $part = $Value.Trim()
+    if ($part -match '[^\x21-\x7E]') {
+        throw "$Name enthaelt ungueltige Zeichen. Eingabe und Umgebungsvariablen auf Leerzeichen und Steuerzeichen pruefen."
+    }
+    return $part
+}
+
 # Stellt eine Ja/Nein-Frage; ohne Eingabe gilt Nein.
 function Read-YesNo([string]$Prompt) {
     return "$(Read-Host "$Prompt (j/N)")" -match '^(j|y)$'
@@ -171,13 +180,19 @@ $plainPassword = Resolve-PfxPassword
 $ionosPrefix = $env:IONOS_PREFIX
 $ionosSecret = $env:IONOS_SECRET
 if (-not $Renew) {
-    if ([string]::IsNullOrWhiteSpace($ionosPrefix)) { $ionosPrefix = Read-Secret 'IONOS Public Prefix' }
-    if ([string]::IsNullOrWhiteSpace($ionosSecret)) { $ionosSecret = Read-Secret 'IONOS Secret' }
+    if ([string]::IsNullOrWhiteSpace($ionosPrefix) -or [string]::IsNullOrWhiteSpace($ionosSecret)) {
+        $ionosCredential = Get-Credential -Message 'WeVerein - IONOS API: Public Prefix als Benutzername und Secret als Kennwort eingeben.'
+        if ($null -eq $ionosCredential) { throw 'Eingabe der IONOS-Zugangsdaten abgebrochen.' }
+        $ionosPrefix = $ionosCredential.UserName
+        $ionosSecret = $ionosCredential.GetNetworkCredential().Password
+    }
     if ([string]::IsNullOrWhiteSpace($ionosPrefix) -or [string]::IsNullOrWhiteSpace($ionosSecret)) {
         throw 'IONOS Public Prefix und Secret werden fuer DNS-01 benoetigt.'
     }
 }
 
+$ionosPrefix = Get-IonosHeaderPart 'IONOS Public Prefix' $ionosPrefix
+$ionosSecret = Get-IonosHeaderPart 'IONOS Secret' $ionosSecret
 $action = if ($Renew) { 'renew' } else { 'issue' }
 $bashScript = @(
     'set -euo pipefail'

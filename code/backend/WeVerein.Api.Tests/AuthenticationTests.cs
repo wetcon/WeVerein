@@ -787,6 +787,51 @@ public sealed class AuthenticationTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/session")).StatusCode);
     }
 
+    /// <summary>Prüft, dass ein gelöschtes Administrationskonto seine Sitzung verliert, nicht mehr erscheint und sich nicht mehr anmeldet.</summary>
+    [Fact]
+    public async Task DeletedAdministratorCannotUseExistingSessionOrSignIn()
+    {
+        await using var factory = new TestApplication();
+        var actorId = await SeedAdministratorAsync(factory);
+        var targetId = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
+            var actor = await db.Users.SingleAsync(user => user.Id == actorId);
+            Assert.True((await userManager.AddClaimAsync(actor, new Claim("permission", "administration.read"))).Succeeded);
+            Assert.True((await userManager.AddClaimAsync(actor, new Claim("permission", "administration.write"))).Succeeded);
+            var target = new Administrator
+            {
+                Id = targetId,
+                OrganizationId = actor.OrganizationId,
+                Email = "target@example.invalid",
+                UserName = "target@example.invalid",
+                EmailConfirmed = true
+            };
+            var result = await userManager.CreateAsync(target, Password);
+            Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(error => error.Description)));
+        }
+
+        using var targetClient = CreateClient(factory);
+        Assert.Equal(HttpStatusCode.NoContent, (await targetClient.PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest("target@example.invalid", Password, false))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await targetClient.GetAsync("/api/auth/session")).StatusCode);
+
+        using var adminClient = CreateClient(factory);
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(adminClient, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await adminClient.DeleteAsync($"/api/administrators/{actorId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.DeleteAsync($"/api/administrators/{targetId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await targetClient.GetAsync("/api/auth/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await targetClient.PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest("target@example.invalid", Password, false))).StatusCode);
+        var accounts = await adminClient.GetFromJsonAsync<AdministratorResponse[]>("/api/administrators");
+        Assert.DoesNotContain(accounts!, account => account.AdministratorId == targetId);
+        Assert.Equal(HttpStatusCode.NotFound, (await adminClient.PatchAsJsonAsync(
+            $"/api/administrators/{targetId}", new AdministratorUpdateRequest { FirstName = "Neu" })).StatusCode);
+    }
+
     /// <summary>Prüft aktuelle direkte und rollenbasierte Rechte in einer bereits bestehenden Sitzung.</summary>
     [Fact]
     public async Task ExistingSessionUsesCurrentDirectAndRolePermissions()

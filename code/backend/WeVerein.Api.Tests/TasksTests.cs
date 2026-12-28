@@ -21,12 +21,14 @@ public sealed class TasksTests
         var organizationId = Guid.NewGuid();
         var actorId = Guid.NewGuid();
         var colleagueId = Guid.NewGuid();
+        var deletedId = Guid.NewGuid();
         var foreignOrganizationId = Guid.NewGuid();
         var foreignAdministratorId = Guid.NewGuid();
         SeedOrganization(db, organizationId, "Testverein");
         SeedOrganization(db, foreignOrganizationId, "Fremdverein");
         SeedAdministrator(db, organizationId, actorId, "Ada", "Lovelace", "ada@example.invalid");
         SeedAdministrator(db, organizationId, colleagueId, "Grace", "Hopper", "grace@example.invalid");
+        SeedAdministrator(db, organizationId, deletedId, "Gelöscht", "Konto", "deleted@example.invalid", "Deleted");
         SeedAdministrator(db, foreignOrganizationId, foreignAdministratorId, "Fremd", "Konto", "fremd@example.invalid");
         await db.SaveChangesAsync();
 
@@ -45,6 +47,13 @@ public sealed class TasksTests
         }, CancellationToken.None);
         var assigneeErrors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(foreignAssignee.Result).Value).Errors;
         Assert.Contains("request", assigneeErrors.Keys);
+        var deletedAssignee = await CreateController(db, organizationId, actorId).CreateTask(new TaskRequest
+        {
+            Title = "Gelöschte Zuweisung",
+            AssigneeIds = [deletedId]
+        }, CancellationToken.None);
+        var deletedErrors = Assert.IsType<ValidationProblemDetails>(Assert.IsType<ObjectResult>(deletedAssignee.Result).Value).Errors;
+        Assert.Contains("request", deletedErrors.Keys);
         Assert.Empty(await db.OrganizationTasks.ToListAsync());
 
         var dueAt = new DateOnly(2027, 3, 15);
@@ -358,7 +367,7 @@ public sealed class TasksTests
     /// <summary>Legt ein aktives Administrationskonto mit Anzeigenamen im Testkontext an.</summary>
     private static void SeedAdministrator(
         WeVereinDbContext db, Guid organizationId, Guid administratorId,
-        string firstName, string lastName, string email) =>
+        string firstName, string lastName, string email, string status = "Active") =>
         db.Users.Add(new Administrator
         {
             Id = administratorId,
@@ -370,6 +379,6 @@ public sealed class TasksTests
             EmailConfirmed = true,
             FirstName = firstName,
             LastName = lastName,
-            Status = "Active"
+            Status = status
         });
 }

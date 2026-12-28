@@ -348,7 +348,7 @@ public sealed class TaskService(WeVereinDbContext db) : ITaskService
             throw new ArgumentException("AssigneeIds must not contain empty identifiers.");
         var normalized = assigneeIds.Distinct().ToArray();
         var validCount = await db.Users.CountAsync(user =>
-            user.OrganizationId == organizationId && normalized.Contains(user.Id), cancellationToken);
+            user.OrganizationId == organizationId && user.Status != "Deleted" && normalized.Contains(user.Id), cancellationToken);
         if (validCount != normalized.Length)
             throw new ArgumentException("One or more assigned persons do not belong to this organization.");
         return normalized;

@@ -1,7 +1,7 @@
 # Benutzerhandbuch
 
 ## Meta
-- **Stand:** 2026-12-26
+- **Stand:** 2026-12-28
 - **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `ContributionsPage.tsx`, `FamilyGroupsPanel.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
 
 ## Worum geht es hier?
@@ -28,7 +28,7 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 - **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
 - **Verbände:** BLSV-Bestandserhebung exportieren oder die BLSV-Zuordnungsliste importieren und Gruppen den Sparten zuordnen (benötigt Mitgliederlese-, Administrationslese- und für Schreibaktionen Administrationsschreibrecht).
 - **Buchhaltung und Finanzen:** Beitragslauf für SEPA-Lastschriften vorbereiten, exportieren, Einzug bestätigen und Rückgaben erfassen.
-- **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität. Unter **Administration → Beiträge** werden Familienbeiträge gekennzeichnet und deren Personengrenzen gepflegt; die Auswertung erfolgt unter **Mitglieder → Familiengruppen**.
+- **Administration:** Vereinsdaten, Administrierende, Rollen und Berechtigungen, Gruppen, individuelle Felder, Änderungs- und Anmeldeprotokoll, Benachrichtigungen, Papierkorb und Datenqualität. Administrierende können andere Administrationskonten nach Bestätigung löschen; das eigene Konto bleibt dabei geschützt. Unter **Administration → Beiträge** werden Familienbeiträge gekennzeichnet und deren Personengrenzen gepflegt; die Auswertung erfolgt unter **Mitglieder → Familiengruppen**.
 
 ## Mitglieder-App
 Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.

@@ -224,7 +224,8 @@ public sealed partial class AdministrationService
             entry.OrganizationId == role.OrganizationId &&
             (entry.Action == "RoleCreated" || entry.Action == "RoleDeleted" || entry.Action == "PermissionChanged" ||
              entry.Action == "AdministratorUpdated" || entry.Action == "AdministratorInvited" ||
-             entry.Action == "AdministratorInvitationAccepted" || entry.Action == "AdministratorInvitationRevoked"),
+             entry.Action == "AdministratorInvitationAccepted" || entry.Action == "AdministratorInvitationRevoked" ||
+             entry.Action == "AdministratorDeleted"),
             cancellationToken);
         var state = JsonSerializer.Serialize(new
         {

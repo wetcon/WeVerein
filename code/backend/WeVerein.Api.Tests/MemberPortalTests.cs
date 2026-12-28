@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -263,6 +264,53 @@ public sealed class MemberPortalTests
         var graceDetails = await service.GetPaymentDetailsAsync(graceAccountId, CancellationToken.None);
         Assert.Equal(graceAccount.MemberBankAccountId, Assert.Single(graceDetails.Accounts).MemberBankAccountId);
         Assert.Empty(graceDetails.Mandates);
+    }
+
+    /// <summary>Erzeugt bei parallelen Erstzugriffen genau eine gespeicherte Portal-Einstellung und liefert allen Aufrufern gültige Werte.</summary>
+    [Fact]
+    public async Task ConcurrentPreferenceReadsCreateSinglePreference()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"weverein-portal-{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={path};Pooling=False;Default Timeout=30";
+        try
+        {
+            var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connectionString).Options;
+            var organizationId = Guid.NewGuid();
+            var memberId = Guid.NewGuid();
+            var accountId = Guid.NewGuid();
+            await using (var setup = new WeVereinDbContext(options))
+            {
+                await setup.Database.EnsureCreatedAsync();
+                SeedOrganization(setup, organizationId, "Testverein");
+                SeedMember(setup, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
+                setup.MemberAccounts.Add(new MemberAccount
+                {
+                    MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+                    Email = "ada@example.invalid", NormalizedEmail = "ADA@EXAMPLE.INVALID"
+                });
+                await setup.SaveChangesAsync();
+            }
+
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = Enumerable.Range(0, 8).Select(async _ =>
+            {
+                await start.Task;
+                await using var db = new WeVereinDbContext(options);
+                return await new MemberPortalService(db).GetPreferencesAsync(accountId, CancellationToken.None);
+            }).ToArray();
+            start.SetResult();
+            var results = await Task.WhenAll(reads);
+
+            Assert.All(results, result => Assert.True(result.NotificationSettings["email"]));
+            await using var verify = new WeVereinDbContext(options);
+            Assert.Single(await verify.PortalPreferences.Where(item =>
+                item.OrganizationId == organizationId && item.MemberId == memberId).ToListAsync());
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+        }
     }
 
     /// <summary>Erstellt eine isolierte In-Memory-Datenbank für einen Testfall.</summary>

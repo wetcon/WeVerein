@@ -159,6 +159,32 @@ public sealed class AdministratorsController(AdministrationService administratio
         }
     }
 
+    /// <summary>Löscht ein Administrationskonto nach Berechtigungs- und Aussperrschutzprüfung.</summary>
+    [HttpDelete("{administratorId:guid}")]
+    [Authorize(Policy = "AdministrationWrite")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(Guid administratorId, CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out var actorId)) return Forbid();
+        try
+        {
+            return await administration.DeleteAdministratorAsync(
+                organizationId, actorId, administratorId, cancellationToken)
+                ? NoContent() : NotFound();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (AdministrationConflictException exception)
+        {
+            return Conflict(new ProblemDetails { Status = 409, Title = exception.Message });
+        }
+    }
+
     /// <summary>Zieht eine offene Einladung und ihre Rollen nach erneuter Berechtigungsprüfung zurück.</summary>
     [HttpDelete("invitations/{invitationId:guid}")]
     [Authorize(Policy = "AdministrationWrite")]

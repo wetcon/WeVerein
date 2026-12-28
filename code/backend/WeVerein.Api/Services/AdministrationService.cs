@@ -106,7 +106,7 @@ public sealed partial class AdministrationService(
         Guid organizationId, CancellationToken cancellationToken)
     {
         var administrators = await db.Users.AsNoTracking()
-            .Where(user => user.OrganizationId == organizationId)
+            .Where(user => user.OrganizationId == organizationId && user.Status != "Deleted")
             .OrderBy(user => user.Email)
             .ToListAsync(cancellationToken);
         var ids = administrators.Select(user => user.Id).ToArray();
@@ -278,7 +278,7 @@ public sealed partial class AdministrationService(
         await using var transaction = await LockOrganizationAsync(organizationId, cancellationToken);
         var actorPermissions = await RequireActorAsync(organizationId, actorId, false, cancellationToken);
         var administrator = await db.Users.SingleOrDefaultAsync(
-            user => user.OrganizationId == organizationId && user.Id == administratorId,
+            user => user.OrganizationId == organizationId && user.Id == administratorId && user.Status != "Deleted",
             cancellationToken);
         if (administrator is null)
         {
@@ -369,6 +369,115 @@ public sealed partial class AdministrationService(
             .ToArrayAsync(cancellationToken);
         return ToResponse(administrator, roleIdsForResponse, groupIdsForResponse,
             request.HasDirectRoleManagementPermission ?? directClaims.Count > 0);
+    }
+
+    /// <summary>Markiert ein Administrationskonto als gelöscht, entzieht Zuordnungen und beendet bestehende Sitzungen.</summary>
+    public async Task<bool> DeleteAdministratorAsync(
+        Guid organizationId,
+        Guid actorId,
+        Guid administratorId,
+        CancellationToken cancellationToken)
+    {
+        if (actorId == administratorId)
+        {
+            throw new AdministrationConflictException("Das eigene Administrationskonto kann nicht gelöscht werden.");
+        }
+
+        await using var transaction = await LockOrganizationAsync(organizationId, cancellationToken);
+        var actorPermissions = await RequireActorAsync(organizationId, actorId, false, cancellationToken);
+        var administrator = await db.Users.SingleOrDefaultAsync(
+            user => user.OrganizationId == organizationId && user.Id == administratorId && user.Status != "Deleted",
+            cancellationToken);
+        if (administrator is null)
+        {
+            return false;
+        }
+
+        var roleAssignments = await db.AdministratorRoleAssignments
+            .Where(item => item.OrganizationId == organizationId && item.AdministratorId == administratorId)
+            .ToListAsync(cancellationToken);
+        var userClaims = await db.UserClaims
+            .Where(claim => claim.UserId == administratorId)
+            .ToListAsync(cancellationToken);
+        var permissionClaims = userClaims
+            .Where(claim => claim.ClaimType == "permission" && claim.ClaimValue != null)
+            .ToList();
+        var roleIds = roleAssignments.Select(item => item.RoleId).Distinct().ToArray();
+        var roles = new List<OrganizationRole>();
+        if (roleIds.Length > 0)
+        {
+            roles.AddRange(await db.OrganizationRoles.AsNoTracking()
+                .Where(role => role.OrganizationId == organizationId && roleIds.Contains(role.RoleId))
+                .ToListAsync(cancellationToken));
+        }
+
+        if (administrator.Status == "Active")
+        {
+            var targetPermissions = permissionClaims.Select(claim => claim.ClaimValue!).ToHashSet(StringComparer.Ordinal);
+            foreach (var role in roles)
+            {
+                targetPermissions.UnionWith(DeserializePermissions(role.Permissions));
+            }
+            if (RoleAccessPermissions.All(targetPermissions.Contains))
+            {
+                await EnsureRoleAdministratorRemainsAsync(
+                    organizationId, null, null, administratorId, "Deleted", [], false, cancellationToken);
+            }
+        }
+
+        if (roleAssignments.Count > 0 || permissionClaims.Count > 0)
+        {
+            if (!actorPermissions.Contains(RoleManagementPermission))
+            {
+                throw new UnauthorizedAccessException("Die Berechtigung zur Rollenverwaltung fehlt.");
+            }
+            RequireOwnedPermissions(
+                roles.SelectMany(role => DeserializePermissions(role.Permissions))
+                    .Concat(permissionClaims.Select(claim => claim.ClaimValue!)),
+                actorPermissions);
+        }
+
+        administrator.Status = "Deleted";
+        administrator.LockoutEnd = DateTimeOffset.MaxValue;
+        administrator.SecurityStamp = Guid.NewGuid().ToString();
+        administrator.AccessFailedCount = 0;
+        db.AdministratorRoleAssignments.RemoveRange(roleAssignments);
+        db.UserClaims.RemoveRange(userClaims);
+        db.GroupAssignments.RemoveRange(await db.GroupAssignments.Where(item =>
+            item.OrganizationId == organizationId && item.AdministratorId == administratorId).ToListAsync(cancellationToken));
+        db.CourseLeaderAssignments.RemoveRange(await db.CourseLeaderAssignments.Where(item =>
+            item.OrganizationId == organizationId && item.AdministratorId == administratorId).ToListAsync(cancellationToken));
+        db.DashboardPreferences.RemoveRange(await db.DashboardPreferences.Where(item =>
+            item.OrganizationId == organizationId && item.AdministratorId == administratorId).ToListAsync(cancellationToken));
+        db.MemberTablePreferences.RemoveRange(await db.MemberTablePreferences.Where(item =>
+            item.OrganizationId == organizationId && item.AdministratorId == administratorId).ToListAsync(cancellationToken));
+        db.PasswordResetTokens.RemoveRange(await db.PasswordResetTokens.Where(item =>
+            item.OrganizationId == organizationId && item.AccountType == "Administrator" &&
+            item.AccountId == administratorId).ToListAsync(cancellationToken));
+
+        var assignedTasks = await db.OrganizationTasks
+            .Where(task => task.OrganizationId == organizationId && task.AssigneeIds != "[]")
+            .ToListAsync(cancellationToken);
+        foreach (var task in assignedTasks)
+        {
+            try
+            {
+                var assigneeIds = JsonSerializer.Deserialize<Guid[]>(task.AssigneeIds) ?? [];
+                if (assigneeIds.Contains(administratorId))
+                {
+                    task.AssigneeIds = JsonSerializer.Serialize(assigneeIds.Where(id => id != administratorId));
+                }
+            }
+            catch (JsonException)
+            {
+                // Unlesbare Zuordnungen werden nicht durch das Löschen eines Kontos verändert.
+            }
+        }
+
+        AddAudit(organizationId, actorId, "Administrator", administratorId, "AdministratorDeleted");
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     public async Task<IReadOnlyList<RoleResponse>> ListRolesAsync(

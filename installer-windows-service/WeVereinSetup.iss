@@ -128,7 +128,11 @@ end;
 
 function CurrentInstallDirectory: String;
 begin
-  Result := ExpandConstant('{app}');
+  // {app} ist erst nach der Verzeichnisseite initialisiert; bei bestehender
+  // Installation wird diese Seite uebersprungen. Deshalb den gespeicherten
+  // Pfad verwenden und fuer Neuinstallationen den Wizardwert lesen.
+  if ExistingInstall then Result := ExistingInstallDirectory
+  else Result := WizardDirValue;
 end;
 
 function CurrentDataDirectory: String;
@@ -484,16 +488,17 @@ function NextButtonClick(CurPageID: Integer): Boolean;
 var
   HttpPort, HttpsPort: Integer;
   HelperResult: Integer;
-  ErrorText: String;
+  ErrorText, InstallDirectory: String;
 begin
   Result := True;
   if CurPageID = ActionPage.ID then
   begin
     if ActionPage.Values[2] then
     begin
-      if FileExists(ExpandConstant('{app}\unins000.exe')) then
+      InstallDirectory := CurrentInstallDirectory;
+      if FileExists(InstallDirectory + '\unins000.exe') then
       begin
-        Exec(ExpandConstant('{app}\unins000.exe'), '', '', SW_SHOWNORMAL, ewWaitUntilTerminated, HelperResult);
+        Exec(InstallDirectory + '\unins000.exe', '', '', SW_SHOWNORMAL, ewWaitUntilTerminated, HelperResult);
         MsgBox('Die Deinstallation wurde ueber den Windows-Uninstaller ausgefuehrt. Datenordner und Sicherungen bleiben erhalten.', mbInformation, MB_OK);
       end
       else

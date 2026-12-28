@@ -1041,7 +1041,8 @@ public sealed class CourseService(
             var ids = request.LeaderAdministratorIds.Where(id => id != Guid.Empty).Distinct().ToArray();
             if (ids.Length > 0)
             {
-                var validCount = await db.Users.CountAsync(item => item.OrganizationId == organizationId && ids.Contains(item.Id), cancellationToken);
+                var validCount = await db.Users.CountAsync(item => item.OrganizationId == organizationId &&
+                    item.Status != "Deleted" && ids.Contains(item.Id), cancellationToken);
                 if (validCount != ids.Length) throw new ArgumentException("Eine gewählte Kursleitung ist ungültig.");
             }
             var existing = await db.CourseLeaderAssignments.Where(item =>

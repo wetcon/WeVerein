@@ -12,18 +12,29 @@ namespace WeVerein.Api.Services;
 /// <summary>Prüft und ersetzt die zulässigen Platzhalter in E-Mail-Vorlagen und Kampagnen.</summary>
 internal static partial class EmailPlaceholderRenderer
 {
-    private static readonly string[] GeneralPlaceholders =
+    /// <summary>Enthält die Platzhalter, die in allen Vorlagen und Kampagnen zulässig sind.</summary>
+    public static readonly string[] GeneralPlaceholders =
         ["Vorname", "Nachname", "Name", "Firma", "Mitgliedsnummer", "E-Mail", "Organisation"];
-    private static readonly string[] AutomatedPlaceholders = ["Anlass", "Anlassdatum", "Jubiläumsjahre"];
+
+    /// <summary>Enthält die Platzhalter, die zusätzlich in automatisierten Nachrichten zulässig sind.</summary>
+    public static readonly string[] AutomatedPlaceholders = ["Anlass", "Anlassdatum", "Jubiläumsjahre"];
+
+    /// <summary>Enthält alle Platzhalter, die beim Pflegen einer Vorlage verwendet werden dürfen.</summary>
+    public static readonly string[] TemplatePlaceholders = GeneralPlaceholders.Concat(AutomatedPlaceholders)
+        .Concat(NotificationEmailCatalog.All.SelectMany(item => item.AdditionalPlaceholders))
+        .Distinct(StringComparer.Ordinal).ToArray();
 
     [GeneratedRegex(@"\{\{([^{}]*)\}\}", RegexOptions.CultureInvariant)]
     private static partial Regex PlaceholderPattern();
 
-    /// <summary>Lehnt unbekannte oder syntaktisch fehlerhafte Platzhalter ab.</summary>
-    public static void Validate(string subject, string body, bool allowAutomatedPlaceholders)
+    /// <summary>Lehnt unbekannte oder syntaktisch fehlerhafte Platzhalter für eine Verwendung ab.</summary>
+    public static void Validate(string subject, string body, bool allowAutomatedPlaceholders) =>
+        Validate(subject, body, allowAutomatedPlaceholders ? GeneralPlaceholders.Concat(AutomatedPlaceholders) : GeneralPlaceholders);
+
+    /// <summary>Lehnt unbekannte oder syntaktisch fehlerhafte Platzhalter außerhalb der übergebenen Menge ab.</summary>
+    public static void Validate(string subject, string body, IEnumerable<string> allowedPlaceholders)
     {
-        var allowed = new HashSet<string>(GeneralPlaceholders, StringComparer.Ordinal);
-        if (allowAutomatedPlaceholders) allowed.UnionWith(AutomatedPlaceholders);
+        var allowed = new HashSet<string>(allowedPlaceholders, StringComparer.Ordinal);
         foreach (var text in new[] { subject, body })
         {
             foreach (Match match in PlaceholderPattern().Matches(text))
@@ -37,6 +48,9 @@ internal static partial class EmailPlaceholderRenderer
                 throw new ArgumentException("Die Platzhalter sind syntaktisch ungültig.");
         }
     }
+
+    /// <summary>Prüft eine Vorlage gegen alle Platzhalter, die in irgendeiner Verwendung zulässig sind.</summary>
+    public static void ValidateTemplate(string subject, string body) => Validate(subject, body, TemplatePlaceholders);
 
     /// <summary>Ersetzt zulässige Platzhalter durch die übergebenen Werte; fehlende Werte werden leer.</summary>
     public static string Render(string text, IReadOnlyDictionary<string, string> values) =>
@@ -63,6 +77,24 @@ internal static partial class EmailPlaceholderRenderer
             values["Anlassdatum"] = "";
             values["Jubiläumsjahre"] = "";
         }
+        values["Link"] = "https://example.invalid/beispiel";
+        values["Betreff"] = "Beispielbetreff";
+        values["Nachricht"] = "Beispielnachricht";
+        values["Vorgangsnummer"] = "ANT-2026-0001";
+        values["Beitrag"] = "50,00 €";
+        values["Abteilungen"] = "Fußball, Tennis";
+        values["Mandatsreferenz"] = "MND-12345";
+        values["Kurs"] = "Beispielkurs";
+        values["Kursgebühr"] = "50,00 €";
+        values["Stornobetrag"] = "10,00 €";
+        values["Termin"] = "Vereinsabend";
+        values["Beginn"] = "01.01.2026 18:00";
+        values["Ende"] = "01.01.2026 20:00";
+        values["Ort"] = "Vereinsheim";
+        values["Beitragsjahr"] = "2026";
+        values["Positionen"] = "Max Mustermann – Hauptverein: 50,00 €";
+        values["Gesamtsumme"] = "50,00 €";
+        values["Einzugsdatum"] = "01.02.2026";
         return values;
     }
 }
@@ -135,10 +167,20 @@ public sealed class EmailTemplateService(WeVereinDbContext db) : IEmailTemplateS
         if (await db.EmailTemplates.AnyAsync(item => item.OrganizationId == organizationId &&
                 item.EmailTemplateId != templateId && item.Name.ToLower() == values.Name.ToLower(), cancellationToken))
             throw new ArgumentException("Eine Vorlage mit diesem Namen existiert bereits.");
+        var assignedNotificationTypes = await db.NotificationEmailTemplates.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId && item.EmailTemplateId == templateId)
+            .Select(item => item.NotificationType).ToListAsync(cancellationToken);
         if (template.IsActive && values.IsActive == false &&
             await db.AutomatedEmailRules.AnyAsync(rule => rule.OrganizationId == organizationId &&
                 rule.TemplateId == templateId && rule.IsActive, cancellationToken))
             throw new ArgumentException("Die Vorlage wird von einer aktiven Automatisierungsregel verwendet und kann nicht deaktiviert werden.");
+        if (template.IsActive && values.IsActive == false && assignedNotificationTypes.Count > 0)
+            throw new ArgumentException("Die Vorlage wird für Benachrichtigungen verwendet und kann nicht deaktiviert werden.");
+        foreach (var notificationType in assignedNotificationTypes)
+        {
+            if (NotificationEmailCatalog.TryGet(notificationType, out var definition))
+                NotificationEmailCatalog.ValidateForNotification(definition, values.Subject, values.Body);
+        }
         var changes = new List<string>();
         if (template.Name != values.Name) { template.Name = values.Name; changes.Add("Name"); }
         if (template.Subject != values.Subject) { template.Subject = values.Subject; changes.Add("Subject"); }
@@ -159,6 +201,9 @@ public sealed class EmailTemplateService(WeVereinDbContext db) : IEmailTemplateS
         if (template is null) return false;
         if (await db.AutomatedEmailRules.AnyAsync(item => item.OrganizationId == organizationId && item.TemplateId == templateId, cancellationToken))
             throw new ArgumentException("Die Vorlage wird von einer Automatisierungsregel verwendet und kann nicht gelöscht werden.");
+        if (await db.NotificationEmailTemplates.AnyAsync(item =>
+                item.OrganizationId == organizationId && item.EmailTemplateId == templateId, cancellationToken))
+            throw new ArgumentException("Die Vorlage wird für Benachrichtigungen verwendet und kann nicht gelöscht werden.");
         var linkedCampaigns = await db.EmailCampaigns.Where(item =>
             item.OrganizationId == organizationId && item.EmailTemplateId == templateId).ToListAsync(cancellationToken);
         foreach (var campaign in linkedCampaigns)
@@ -178,7 +223,7 @@ public sealed class EmailTemplateService(WeVereinDbContext db) : IEmailTemplateS
         var subject = request.Subject ?? "";
         var body = request.Body ?? "";
         if (subject.Length > 500 || body.Length > 20000) throw new ArgumentException("Betreff oder Text überschreiten die zulässige Länge.");
-        EmailPlaceholderRenderer.Validate(subject, body, allowAutomatedPlaceholders: true);
+        EmailPlaceholderRenderer.ValidateTemplate(subject, body);
         var organization = await db.Organizations.AsNoTracking().SingleOrDefaultAsync(item => item.OrganizationId == organizationId, cancellationToken);
         var values = EmailPlaceholderRenderer.ExampleValues(organization?.Name ?? "Verein", automated: true);
         return new EmailTemplatePreviewResponse(
@@ -196,7 +241,7 @@ public sealed class EmailTemplateService(WeVereinDbContext db) : IEmailTemplateS
             throw new ArgumentException("Der Betreff ist erforderlich und darf höchstens 500 Zeichen lang sein.");
         if (string.IsNullOrWhiteSpace(body) || body.Length > 20000)
             throw new ArgumentException("Der Nachrichtentext ist erforderlich und darf höchstens 20.000 Zeichen lang sein.");
-        EmailPlaceholderRenderer.Validate(subject, body, allowAutomatedPlaceholders: true);
+        EmailPlaceholderRenderer.ValidateTemplate(subject, body);
         return (name, subject, body, request.IsActive ?? true);
     }
 
@@ -458,6 +503,7 @@ public sealed class EmailCampaignService(
                 item.OrganizationId == organizationId && item.EmailTemplateId == templateId, cancellationToken)
                 ?? throw new ArgumentException("Die gewählte Vorlage ist nicht verfügbar.");
             if (!template.IsActive) throw new ArgumentException("Die gewählte Vorlage ist deaktiviert.");
+            EmailPlaceholderRenderer.Validate(template.Subject, template.Body, allowAutomatedPlaceholders: false);
             templateName = template.Name;
             if (string.IsNullOrWhiteSpace(subject)) subject = template.Subject;
             if (string.IsNullOrWhiteSpace(body)) body = template.Body;
@@ -712,6 +758,7 @@ public sealed class AutomatedEmailService(
         var template = await db.EmailTemplates.AsNoTracking().SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.EmailTemplateId == request.TemplateId, cancellationToken)
             ?? throw new ArgumentException("Die gewählte Vorlage ist nicht verfügbar.");
+        EmailPlaceholderRenderer.Validate(template.Subject, template.Body, allowAutomatedPlaceholders: true);
         var isActive = request.IsActive ?? false;
         if (isActive && !template.IsActive) throw new ArgumentException("Eine aktive Regel erfordert eine aktive Vorlage.");
         var offset = request.SendOffsetDays ?? 0;

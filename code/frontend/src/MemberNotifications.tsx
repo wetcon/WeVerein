@@ -69,7 +69,12 @@ export default function MemberNotifications({ timeZone, open }: { timeZone?: str
         if (!active) return
         setInbox(list); setSettings(preferences); setDevices(registered)
         const position = window.history.state?.noticeScroll
-        if (position) requestAnimationFrame(() => { if (active) window.scrollTo(0, position) })
+        if (position) requestAnimationFrame(() => {
+          if (!active) return
+          const scroller = document.querySelector<HTMLElement>('.member-app')
+          if (scroller && scroller.scrollHeight > scroller.clientHeight) scroller.scrollTop = position
+          else window.scrollTo(0, position)
+        })
       }).catch(() => { if (active) setError('Benachrichtigungen konnten nicht geladen werden.') })
     return () => { active = false }
   }, [unread, page, refresh])
@@ -100,7 +105,9 @@ export default function MemberNotifications({ timeZone, open }: { timeZone?: str
         <button type="button" className="dt-btn dt-btn--secondary" disabled={busy || !inbox.unreadCount} onClick={() => void run(async () => { await notifications('/read-all', 'POST'); filter(unread, 1) })}>Alle als gelesen markieren</button></div>
       {!inbox.total && <p>{unread ? 'Keine ungelesenen Benachrichtigungen' : 'Keine Benachrichtigungen'}</p>}
       <ul className="member-group__card">{inbox.items.map(n => <li key={n.id}><button type="button" className="member-row" onClick={() => {
-        window.history.replaceState({ ...window.history.state, noticeScroll: window.scrollY }, ''); open(n.id)
+        const scroller = document.querySelector<HTMLElement>('.member-app')
+        const position = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller.scrollTop : window.scrollY
+        window.history.replaceState({ ...window.history.state, noticeScroll: position }, ''); open(n.id)
       }}><span className="member-row__text"><strong>{n.kind === 'Cancelled' ? 'Termin abgesagt' : 'Termin geändert'}: {n.title}</strong>
         <span>{portalDateTime(n.startsAt, timeZone)}</span>
         {n.changes && <span>{n.changes}</span>}

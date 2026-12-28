@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227214650_AddWebPushSettings";
+    public override string LastMigrationId => "20261228174117_AddNotificationEmailTemplates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3788,6 +3788,41 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Memberships");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.NotificationEmailTemplate", b =>
+            {
+                b.Property<Guid>("NotificationEmailTemplateId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("EmailTemplateId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NotificationType")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("UpdatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("NotificationEmailTemplateId");
+
+                b.HasIndex("EmailTemplateId");
+
+                b.HasIndex("OrganizationId", "EmailTemplateId");
+
+                b.HasIndex("OrganizationId", "NotificationType")
+                    .IsUnique();
+
+                b.ToTable("NotificationEmailTemplates");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.NotificationLog", b =>
             {
                 b.Property<Guid>("NotificationLogId")
@@ -5842,6 +5877,21 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.NotificationEmailTemplate", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.EmailTemplate", null)
+                    .WithMany()
+                    .HasForeignKey("EmailTemplateId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

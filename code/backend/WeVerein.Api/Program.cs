@@ -119,6 +119,7 @@ builder.Services.AddScoped<IMemberStatisticService, MemberStatisticService>();
 builder.Services.AddSingleton<ISmtpSettingsProtector, DataProtectionSmtpSettingsProtector>();
 builder.Services.AddScoped<ISmtpSettingsService, SmtpSettingsService>();
 builder.Services.AddScoped<IEmailTemplateService, EmailTemplateService>();
+builder.Services.AddScoped<INotificationEmailService, NotificationEmailService>();
 builder.Services.AddScoped<IEmailCampaignService, EmailCampaignService>();
 builder.Services.AddScoped<IAutomatedEmailService, AutomatedEmailService>();
 if (enableTestEndpoints)

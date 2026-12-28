@@ -17,7 +17,8 @@ namespace WeVerein.Api.Services;
 public sealed class CourseService(
     WeVereinDbContext db,
     IEmailSender emailSender,
-    ISmtpSettingsService? smtpSettings = null) : ICourseService
+    ISmtpSettingsService? smtpSettings = null,
+    INotificationEmailService? notifications = null) : ICourseService
 {
     private static readonly string[] FormFieldTypes = ["Text", "Textarea", "Checkbox", "Date", "Email"];
     private static readonly string[] ActiveSpotStatuses = ["Confirmed", "PendingConfirmation", "Offered"];
@@ -533,8 +534,11 @@ public sealed class CourseService(
             enrollment.ConfirmationTokenExpiresAt = now.AddHours(1);
             var baseUrl = await ResolvePublicBaseUrlAsync(organizationId, fallbackBaseUrl, cancellationToken);
             var link = $"{baseUrl}/?kursbestaetigung={Uri.EscapeDataString(rawToken)}";
-            var body = $"Guten Tag {displayName},\r\n\r\nbitte bestätigen Sie Ihre Anmeldung für den Kurs „{course.Title}“.\r\n" +
+            var defaultBody = $"Guten Tag {displayName},\r\n\r\nbitte bestätigen Sie Ihre Anmeldung für den Kurs „{course.Title}“.\r\n" +
                 $"Der Link ist eine Stunde gültig: {link}\r\n\r\nMit freundlichen Grüßen\r\n{await OrganizationNameAsync(organizationId, cancellationToken)}";
+            var values = await CreateCourseValuesAsync(organizationId, firstName, lastName, companyName, null, email,
+                displayName, course.Title, cancellationToken);
+            values["Link"] = link;
             db.CourseEnrollments.Add(enrollment);
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null)
@@ -542,8 +546,9 @@ public sealed class CourseService(
                 await transaction.CommitAsync(cancellationToken);
                 await transaction.DisposeAsync();
             }
-            confirmationStatus = await SendCourseEmailAsync(organizationId, email!, "Bitte bestätigen Sie Ihre Kursanmeldung",
-                body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+            confirmationStatus = await SendCourseNotificationEmailAsync(organizationId, "CourseConfirmationRequest",
+                values, email!, "Bitte bestätigen Sie Ihre Kursanmeldung", defaultBody,
+                enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             return new PublicCourseEnrollmentResponse(enrollment.CourseEnrollmentId, enrollment.Status,
                 "Bitte bestätigen Sie Ihre Anmeldung über den Link in der E-Mail. Der Platz ist eine Stunde reserviert.",
@@ -559,14 +564,17 @@ public sealed class CourseService(
         var waitlistBody = $"Guten Tag {displayName},\r\n\r\n der Kurs „{course.Title}“ ist derzeit ausgebucht. " +
             "Sie wurden auf die Warteliste aufgenommen und erhalten eine Nachricht, sobald ein Platz frei wird.\r\n\r\n" +
             $"Mit freundlichen Grüßen\r\n{await OrganizationNameAsync(organizationId, cancellationToken)}";
+        var waitlistValues = await CreateCourseValuesAsync(organizationId, firstName, lastName, companyName, null, email,
+            displayName, course.Title, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
             await transaction.DisposeAsync();
         }
-        confirmationStatus = await SendCourseEmailAsync(organizationId, email!, "Kursanmeldung auf der Warteliste",
-            waitlistBody, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+        confirmationStatus = await SendCourseNotificationEmailAsync(organizationId, "CourseWaitlistRegistration",
+            waitlistValues, email!, "Kursanmeldung auf der Warteliste", waitlistBody,
+            enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return new PublicCourseEnrollmentResponse(enrollment.CourseEnrollmentId, enrollment.Status,
             "Der Kurs ist ausgebucht. Die Anmeldung wurde vorgemerkt.", null, confirmationStatus);
@@ -746,14 +754,28 @@ public sealed class CourseService(
         }
         if (!string.IsNullOrWhiteSpace(member.PrimaryEmail))
         {
-            var subject = enrollment.Status == "Confirmed" ? "Kursanmeldung bestätigt" : "Kursanmeldung auf der Warteliste";
-            var body = enrollment.Status == "Confirmed"
-                ? $"Guten Tag {MemberName(member)},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ ist bestätigt.\r\n" +
-                  $"Teilnahmegebühr: {FormatMoney(course.MemberPrice, course.Currency)}\r\n\r\n{await OrganizationNameAsync(account.OrganizationId, cancellationToken)}"
-                : $"Guten Tag {MemberName(member)},\r\n\r\n der Kurs „{course.Title}“ ist ausgebucht. Sie stehen auf der Warteliste.\r\n\r\n" +
-                  $"{await OrganizationNameAsync(account.OrganizationId, cancellationToken)}";
-            await SendCourseEmailAsync(account.OrganizationId, member.PrimaryEmail, subject, body,
-                enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+            var organizationName = await OrganizationNameAsync(account.OrganizationId, cancellationToken);
+            var values = NotificationPlaceholderValues.Create(organizationName, member.PrimaryEmail);
+            NotificationPlaceholderValues.SetMember(values, member);
+            values["Kurs"] = course.Title;
+            if (enrollment.Status == "Confirmed")
+            {
+                var fee = FormatMoney(course.MemberPrice, course.Currency);
+                values["Kursgebühr"] = fee;
+                var body = $"Guten Tag {MemberName(member)},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ ist bestätigt.\r\n" +
+                    $"Teilnahmegebühr: {fee}\r\n\r\n{organizationName}";
+                await SendCourseNotificationEmailAsync(account.OrganizationId, "CourseRegistrationConfirmed", values,
+                    member.PrimaryEmail, "Kursanmeldung bestätigt", body,
+                    enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+            }
+            else
+            {
+                var body = $"Guten Tag {MemberName(member)},\r\n\r\n der Kurs „{course.Title}“ ist ausgebucht. Sie stehen auf der Warteliste.\r\n\r\n" +
+                    $"{organizationName}";
+                await SendCourseNotificationEmailAsync(account.OrganizationId, "CourseWaitlistRegistration", values,
+                    member.PrimaryEmail, "Kursanmeldung auf der Warteliste", body,
+                    enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+            }
         }
         await db.SaveChangesAsync(cancellationToken);
         return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
@@ -1315,13 +1337,16 @@ public sealed class CourseService(
     {
         var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
         if (string.IsNullOrWhiteSpace(email)) return;
+        var fee = FormatMoney(enrollment.CancellationFee, enrollment.Currency);
         var feeLine = enrollment.CancellationFee > 0
-            ? $"Stornobetrag: {FormatMoney(enrollment.CancellationFee, enrollment.Currency)}\r\n"
+            ? $"Stornobetrag: {fee}\r\n"
             : "";
         var body = $"Guten Tag {name},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ wurde storniert.\r\n" +
             feeLine + "\r\n" + await OrganizationNameAsync(course.OrganizationId, cancellationToken);
-        await SendCourseEmailAsync(course.OrganizationId, email, "Stornobestätigung Kursanmeldung",
-            body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+        var values = await BuildEnrollmentValuesAsync(enrollment, course.Title, email, cancellationToken);
+        values["Stornobetrag"] = fee;
+        await SendCourseNotificationEmailAsync(course.OrganizationId, "CourseCancellation", values, email,
+            "Stornobestätigung Kursanmeldung", body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
     }
 
     /// <summary>Verhindert Änderungen an Positionen, deren exportierte Lastschrift noch nicht abgeschlossen ist.</summary>
@@ -1355,10 +1380,13 @@ public sealed class CourseService(
         var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
         if (!string.IsNullOrWhiteSpace(email))
         {
+            var fee = FormatMoney(enrollment.PriceAtEnrollment, enrollment.Currency);
             var body = $"Guten Tag {name},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ ist bestätigt.\r\n" +
-                $"Teilnahmegebühr: {FormatMoney(enrollment.PriceAtEnrollment, enrollment.Currency)}\r\n\r\n{organizationName}";
-            await SendCourseEmailAsync(enrollment.OrganizationId, email!, "Kursanmeldung bestätigt",
-                body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+                $"Teilnahmegebühr: {fee}\r\n\r\n{organizationName}";
+            var values = await BuildEnrollmentValuesAsync(enrollment, course.Title, email, cancellationToken);
+            values["Kursgebühr"] = fee;
+            await SendCourseNotificationEmailAsync(enrollment.OrganizationId, "CourseRegistrationConfirmed", values,
+                email!, "Kursanmeldung bestätigt", body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
         }
         await db.SaveChangesAsync(cancellationToken);
         return new PublicCourseConfirmationResponse(true, "Confirmed", "Ihre Kursanmeldung ist bestätigt.",
@@ -1406,12 +1434,13 @@ public sealed class CourseService(
             next.OfferExpiresAt = now.AddHours(24);
             var (name, email) = await GetEnrollmentRecipientAsync(enrollment, cancellationToken);
             string? body = null;
+            string? offerLink = null;
             if (!string.IsNullOrWhiteSpace(email))
             {
                 var baseUrl = await ResolvePublicBaseUrlAsync(course.OrganizationId, null, cancellationToken);
-                var link = $"{baseUrl}/?kursbestaetigung={Uri.EscapeDataString(rawToken)}";
+                offerLink = $"{baseUrl}/?kursbestaetigung={Uri.EscapeDataString(rawToken)}";
                 body = $"Guten Tag {name},\r\n\r\nfür den Kurs „{course.Title}“ ist ein Platz frei geworden. " +
-                    $"Bitte bestätigen Sie den Platz innerhalb von 24 Stunden: {link}\r\n\r\n" +
+                    $"Bitte bestätigen Sie den Platz innerhalb von 24 Stunden: {offerLink}\r\n\r\n" +
                     await OrganizationNameAsync(course.OrganizationId, cancellationToken);
             }
             await db.SaveChangesAsync(cancellationToken);
@@ -1422,8 +1451,10 @@ public sealed class CourseService(
             }
             if (body is not null)
             {
-                await SendCourseEmailAsync(course.OrganizationId, email!, "Nachrücken: Platz im Kurs verfügbar",
-                    body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
+                var values = await BuildEnrollmentValuesAsync(enrollment, course.Title, email, cancellationToken);
+                values["Link"] = offerLink ?? "";
+                await SendCourseNotificationEmailAsync(course.OrganizationId, "CourseWaitlistOffer", values, email!,
+                    "Nachrücken: Platz im Kurs verfügbar", body, enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
             }
         }
@@ -1448,6 +1479,57 @@ public sealed class CourseService(
                 participant?.Email ?? enrollment.PayerEmail);
         }
         return (enrollment.PayerName ?? "Teilnehmende Person", enrollment.PayerEmail);
+    }
+
+    /// <summary>Erzeugt Platzhalterwerte einer Kursbenachrichtigung aus Personendaten und Kurskontext.</summary>
+    private async Task<Dictionary<string, string>> CreateCourseValuesAsync(Guid organizationId, string? firstName,
+        string? lastName, string? companyName, string? memberNumber, string? email, string? displayName,
+        string courseTitle, CancellationToken cancellationToken)
+    {
+        var organizationName = await OrganizationNameAsync(organizationId, cancellationToken);
+        var values = NotificationPlaceholderValues.Create(organizationName, email);
+        NotificationPlaceholderValues.SetPerson(values, firstName, lastName, companyName, email, memberNumber, displayName);
+        values["Kurs"] = courseTitle;
+        return values;
+    }
+
+    /// <summary>Ermittelt Platzhalterwerte einer Kursbenachrichtigung für die Empfängerperson der Anmeldung.</summary>
+    private async Task<Dictionary<string, string>> BuildEnrollmentValuesAsync(CourseEnrollment enrollment,
+        string courseTitle, string? email, CancellationToken cancellationToken)
+    {
+        var organizationName = await OrganizationNameAsync(enrollment.OrganizationId, cancellationToken);
+        var values = NotificationPlaceholderValues.Create(organizationName, email);
+        if (enrollment.MemberId is { } memberId)
+        {
+            var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == enrollment.OrganizationId && item.MemberId == memberId, cancellationToken);
+            if (member is not null) NotificationPlaceholderValues.SetMember(values, member);
+        }
+        else if (enrollment.ParticipantId is { } participantId)
+        {
+            var participant = await db.Participants.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == enrollment.OrganizationId && item.ParticipantId == participantId, cancellationToken);
+            if (participant is not null)
+                NotificationPlaceholderValues.SetPerson(values, participant.FirstName, participant.LastName,
+                    participant.CompanyName, participant.Email, displayName: ParticipantName(participant));
+        }
+        values["E-Mail"] = email ?? values.GetValueOrDefault("E-Mail", "");
+        if (string.IsNullOrWhiteSpace(values["Name"])) values["Name"] = enrollment.PayerName ?? "Teilnehmende Person";
+        values["Kurs"] = courseTitle;
+        return values;
+    }
+
+    /// <summary>Versendet eine Kursbenachrichtigung mit zugeordneter Vorlage oder eingebautem Standardtext.</summary>
+    private async Task<string> SendCourseNotificationEmailAsync(Guid organizationId, string notificationType,
+        Dictionary<string, string> values, string recipient, string defaultSubject, string defaultBody,
+        Guid relatedEntityId, string relatedEntityType, CancellationToken cancellationToken)
+    {
+        var (subject, body) = notifications is null
+            ? (defaultSubject, defaultBody)
+            : await notifications.ResolveAsync(organizationId, notificationType, values,
+                defaultSubject, defaultBody, cancellationToken);
+        return await SendCourseEmailAsync(organizationId, recipient, subject, body,
+            relatedEntityId, relatedEntityType, cancellationToken);
     }
 
     /// <summary>Versendet eine E-Mail über den gemeinsamen Versender und protokolliert das Ergebnis im Modul courses.</summary>

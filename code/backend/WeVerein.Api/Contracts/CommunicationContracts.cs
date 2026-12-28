@@ -52,6 +52,25 @@ public sealed class EmailTemplatePreviewRequest
 /// <summary>Zeigt die mit Beispieldaten gerenderte Vorlagenvorschau.</summary>
 public sealed record EmailTemplatePreviewResponse(string Subject, string Body);
 
+/// <summary>Beschreibt eine Benachrichtigungsart samt Platzhaltern und aktueller Vorlagenzuordnung.</summary>
+public sealed record NotificationEmailTemplateResponse(
+    string NotificationType,
+    string DisplayName,
+    string Module,
+    IReadOnlyList<string> AllowedPlaceholders,
+    IReadOnlyList<string> RequiredPlaceholders,
+    Guid? EmailTemplateId,
+    string? EmailTemplateName);
+
+/// <summary>Enthält die Vorlagenkennung zum Zuordnen oder Entfernen einer Benachrichtigungsvorlage.</summary>
+public sealed class NotificationEmailTemplateRequest
+{
+    public Guid? EmailTemplateId { get; init; }
+}
+
+/// <summary>Zeigt Betreff und Text einer Benachrichtigungsart mit festen Beispieldaten.</summary>
+public sealed record NotificationEmailPreviewResponse(string Subject, string Body, bool UsesTemplate);
+
 /// <summary>Beschreibt die gespeicherten Empfängerfilter einer Kampagne.</summary>
 public sealed class EmailRecipientFilter
 {

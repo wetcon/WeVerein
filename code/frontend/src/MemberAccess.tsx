@@ -726,6 +726,8 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     if (!previous || previous === page) return
     setError(''); setMessage('')
     window.scrollTo(0, 0)
+    const scroller = shell.current?.querySelector<HTMLElement>('.member-app')
+    if (scroller) scroller.scrollTop = 0
     if (view !== 'room' && view !== 'thread') pageTitle.current?.focus({ preventScroll: true })
   }, [hasOverview, page, view])
 
@@ -1207,7 +1209,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     return null
   }
 
-  return <div className={`member-shell${roomOpen ? ' member-shell--room' : ''}`} ref={shell}>
+  return <div className={`member-shell${overview ? ' member-shell--app' : ''}${roomOpen ? ' member-shell--room' : ''}`} ref={shell}>
     {overview ? <header className="member-top" ref={header} aria-label="Kopf der Mitglieder-App">
       <div className="member-top__inner">
         {canGoBack ? <button className="member-top__action" type="button" aria-label="Zurück" onClick={goBack}><NavigationIcon name="back" /></button>

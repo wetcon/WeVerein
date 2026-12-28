@@ -499,24 +499,31 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             item.MemberId == account.MemberId && !item.IsDeleted, cancellationToken)
         ?? throw new KeyNotFoundException("Mitglied nicht gefunden.");
 
-    /// <summary>Lädt oder erzeugt die persönlichen Portal-Einstellungen eines Mitglieds.</summary>
+    /// <summary>Lädt oder erzeugt die persönlichen Portal-Einstellungen eines Mitglieds ohne Parallelkonflikte.</summary>
     private async Task<PortalPreference> EnsurePreferenceAsync(
         Guid organizationId, Guid memberId, CancellationToken cancellationToken)
     {
         var preference = await db.PortalPreferences.SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.MemberId == memberId, cancellationToken);
         if (preference is not null) return preference;
-        preference = new PortalPreference
+        await using var transaction = await OrganizationWriteLock.BeginAsync(db, organizationId, cancellationToken);
+        preference = await db.PortalPreferences.SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId && item.MemberId == memberId, cancellationToken);
+        if (preference is null)
         {
-            PortalPreferenceId = Guid.NewGuid(),
-            OrganizationId = organizationId,
-            MemberId = memberId,
-            NotificationSettings = JsonSerializer.Serialize(new Dictionary<string, bool> { ["email"] = true }),
-            VisibleProfileFields = JsonSerializer.Serialize(DefaultVisibleFields),
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-        db.PortalPreferences.Add(preference);
-        await db.SaveChangesAsync(cancellationToken);
+            preference = new PortalPreference
+            {
+                PortalPreferenceId = Guid.NewGuid(),
+                OrganizationId = organizationId,
+                MemberId = memberId,
+                NotificationSettings = JsonSerializer.Serialize(new Dictionary<string, bool> { ["email"] = true }),
+                VisibleProfileFields = JsonSerializer.Serialize(DefaultVisibleFields),
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            db.PortalPreferences.Add(preference);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return preference;
     }
 

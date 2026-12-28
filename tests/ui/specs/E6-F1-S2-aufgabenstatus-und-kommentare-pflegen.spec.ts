@@ -124,6 +124,20 @@ test.describe('S2 Aufgabenstatus und Kommentare pflegen', () => {
     await page.getByRole('dialog', { name: /^Aufgabe löschen/ }).getByRole('button', { name: 'Endgültig löschen' }).click()
     await expect(page.getByRole('row', { name: /Abgebrochene Aufgabe/ })).toHaveCount(0)
 
+    const roleResponse = await page.request.post('/api/roles', {
+      data: { name: 'Aufgaben Leser', permissions: ['tasks.read'] },
+    })
+    expect(roleResponse.ok()).toBeTruthy()
+    const role = await roleResponse.json() as { roleId: string }
+    const accounts = await (await page.request.get('/api/administrators')).json() as {
+      administratorId: string
+      email: string
+    }[]
+    const readerAccount = accounts.find((account) => account.email === 'reader@example.invalid')!
+    expect((await page.request.patch(`/api/administrators/${readerAccount.administratorId}`, {
+      data: { roleIds: [role.roleId] },
+    })).ok()).toBeTruthy()
+
     await page.request.post('/api/auth/logout')
     await page.goto('/?bereich=mitglieder')
     await page.getByLabel('E-Mail-Adresse').fill('reader@example.invalid')

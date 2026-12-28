@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weverein-shell-v2'
+const CACHE_NAME = 'weverein-shell-v3'
 
 self.addEventListener('push', (event) => {
   const { kind, id } = event.data?.json() ?? {}

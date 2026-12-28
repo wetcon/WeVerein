@@ -206,6 +206,72 @@ function Test-WebPushParameters([string]$RootDirectory) {
     Assert-True $failed 'Ungueltige Web-Push-Kontaktadresse wird abgelehnt'
 }
 
+# Prueft eine echte lokale TLS-Verbindung mit einem nur auf den DNS-Namen ausgestellten Zertifikat.
+function Test-LocalHttpsReadiness([string]$RootDirectory) {
+    if (-not ('WeVereinTestTls' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Net;
+using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.IO;
+using System.Threading.Tasks;
+/// <summary>Simuliert den HTTPS-Endpunkt des Dienstes auf einem freien lokalen Port.</summary>
+public static class WeVereinTestTls {
+    /// <summary>Beantwortet eine einzelne Setup-Anfrage ohne PowerShell auf dem Hintergrundthread.</summary>
+    public static Task Serve(TcpListener listener, X509Certificate2 cert, bool login) {
+        return Task.Run(() => {
+            using (var client = listener.AcceptTcpClient())
+            using (var tls = new SslStream(client.GetStream())) {
+                tls.ReadTimeout = 5000;
+                tls.AuthenticateAsServer(cert, false, SslProtocols.Tls12, false);
+                var reader = new StreamReader(tls);
+                var expected = login ? "POST /api/auth/login HTTP/1.1" : "GET /api/health/ready HTTP/1.1";
+                if (reader.ReadLine() != expected) throw new IOException("Unexpected request");
+                while (!string.IsNullOrEmpty(reader.ReadLine())) {}
+                var bytes = System.Text.Encoding.ASCII.GetBytes(login
+                    ? "HTTP/1.1 204 No Content\r\nSet-Cookie: setup=test; Path=/; Secure\r\nConnection: close\r\n\r\n"
+                    : "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                tls.Write(bytes, 0, bytes.Length);
+            }
+        });
+    }
+}
+'@
+    }
+    $key = [Security.Cryptography.RSA]::Create(2048)
+    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=weverein.test', $key,
+        [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    # Schannel unter Windows PowerShell 5.1 braucht einen benannten privaten Schluessel.
+    $temporary = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+    try { $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($temporary.Export('Pfx')) }
+    finally { $temporary.Dispose() }
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try {
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        $path = Join-Path $RootDirectory 'tls-test.json'
+        $config = @{ Kestrel = @{ Endpoints = @{ Https = @{ Url = "https://0.0.0.0:$port" } } }; Deployment = @{ TlsCertificate = @{ Thumbprint = $cert.Thumbprint } } }
+        Write-TextFile $path ($config | ConvertTo-Json -Depth 6)
+        $server = [WeVereinTestTls]::Serve($listener, $cert, $false)
+        try { $url = Wait-HealthReady $path 2 }
+        catch { if ($server.IsFaulted) { throw $server.Exception.GetBaseException() }; throw }
+        Assert-True ($server.Wait(5000) -and $url -eq "https://127.0.0.1:$port") 'Lokaler HTTPS-Test akzeptiert das konfigurierte DNS-Zertifikat'
+        $validator = New-LocalCertificateValidator ('0' * 40)
+        Assert-True (!$validator.Invoke($null, $cert, $null, 0)) 'Auch bei fehlerfreier Kette wird ein anderer Fingerabdruck abgelehnt'
+        $cookies = [Net.CookieContainer]::new()
+        $server = [WeVereinTestTls]::Serve($listener, $cert, $true)
+        Test-LocalLogin $url 'admin@example.com' 'example' $cert.Thumbprint $cookies
+        Assert-True ($server.Wait(5000) -and $cookies.GetCookieHeader([uri]$url) -eq 'setup=test') 'HTTPS-Anmeldung verarbeitet HTTP 204 und das Sitzungscookie'
+    }
+    finally {
+        $listener.Stop()
+        $cert.Dispose()
+        $key.Dispose()
+    }
+}
+
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
 function Test-DatabaseCopy([string]$RootDirectory) {
     $sourceDirectory = Join-Path $RootDirectory 'db-source'
@@ -225,6 +291,7 @@ New-Item -ItemType Directory -Force -Path $temporaryRoot | Out-Null
 try {
     Test-DeploymentConfiguration $temporaryRoot
     Test-CertificateUpdate $temporaryRoot
+    Test-LocalHttpsReadiness $temporaryRoot
     Test-FirewallRuleDefinitions $temporaryRoot
     Test-ServiceBinaryPath $temporaryRoot
     Test-DatabaseFileName $temporaryRoot

@@ -1,7 +1,7 @@
 # Installationsanleitung Windows-Dienst
 
 ## Meta
-- **Stand:** 2026-12-27
+- **Stand:** 2026-12-28
 - **Bezug:** `installer-windows-service/WeVereinSetup.iss`, `installer-windows-service/WeVerein.Service.ps1`, `installer-windows-service/WeVerein.Service.Helpers.ps1`, `installer-windows-service/LIESMICH.md`, `scripts/New-WindowsServiceSetup.ps1`, `.github/workflows/release.yml`, `code/backend/WeVerein.Api/Program.cs`, `code/backend/WeVerein.Api/Services/DeploymentConfiguration.cs`, `tests/installer/Test-WindowsServiceHelper.ps1`
 
 > **Geltungsbereich:** Aufbau, Installationspaket, Installation, Konfiguration, Firewall, Zertifikatswechsel, Upgrade, Rücknahme und Deinstallation der Windows-Dienst-Variante. Die Schritte für Anwender stehen in der mitgelieferten [installer-windows-service/LIESMICH.md](../installer-windows-service/LIESMICH.md). Die Docker-Variante steht in der [Installationsanleitung Docker](installationsanleitung-docker.md), die Übersicht beider Varianten in [Installationsanleitungen](installationsanleitung.md). Der laufende Betrieb steht im [Betriebshandbuch](betriebshandbuch.md), die Sicherheitsprüfung in [Sicherheit und Datenschutz](sicherheit-und-datenschutz.md).
@@ -163,7 +163,9 @@ Ein TLS-Zertifikat kann ohne Anwendungsupdate gewechselt werden:
 2. Auf der Aktionsseite „TLS-Zertifikat ändern“ wählen.
 3. Neue PFX-Datei und Zertifikatskennwort angeben.
 4. Das Setup importiert das Zertifikat, aktualisiert Fingerabdruck und HTTPS-Einstellungen in `weverein.json`, gewährt dem Dienstkonto Zugriff auf den neuen privaten Schlüssel, passt die Firewallregeln an und startet den Dienst neu.
-5. Nach erfolgreicher Prüfung von `/api/health/ready` entfernt das Setup ein vom Installer früher importiertes Zertifikat, das nicht mehr verwendet wird.
+5. Das Setup wartet bis zu 120 Sekunden auf HTTP 200 von `/api/health/ready`. Erst danach entfernt es ein vom Installer früher importiertes Zertifikat, das nicht mehr verwendet wird.
+
+Für die lokalen Prüfungen von Bereitschaft, Anmeldung und Web Push verbindet sich das Setup direkt mit `127.0.0.1` am konfigurierten Port. Es verwendet keinen Proxy und folgt keinen Weiterleitungen. Bei HTTPS vergleicht ein .NET-Callback pro Anfrage den Fingerabdruck des präsentierten Zertifikats mit dem für den Dienst vorgesehenen Fingerabdruck. So funktioniert die Prüfung auch bei einem Zertifikat für eine Subdomain. Die DNS-Auflösung und den Zugriff aus dem Vereinsnetz separat im Browser prüfen.
 
 Die Anwendungsversion, die Datenbank und die übrige Konfiguration bleiben beim Zertifikatswechsel unverändert. Schlägt der Wechsel fehl, stellt das Setup die vorherige Konfiguration wieder her und entfernt das neue Zertifikat.
 

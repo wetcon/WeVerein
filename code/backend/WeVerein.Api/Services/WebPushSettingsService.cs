@@ -120,10 +120,22 @@ public sealed class WebPushSettingsService(
             throw new ArgumentException("Die Kontaktadresse muss eine https:-Adresse oder mailto:-Adresse sein (höchstens 500 Zeichen).");
         if (!string.IsNullOrWhiteSpace(request.PrivateKey) && request.ClearPrivateKey)
             throw new ArgumentException("Ein neuer privater Schlüssel kann nicht gleichzeitig entfernt werden.");
-        var previousPrivate = existing is null
-            ? (fallback is { UsesFallback: true } ? fallback.PrivateKey : null)
-            : existing.EncryptedPrivateKey is null ? null : protector.Unprotect(existing.EncryptedPrivateKey);
-        var privateKey = request.ClearPrivateKey ? null : NullIfEmpty(request.PrivateKey) ?? previousPrivate;
+        var requestedPrivate = NullIfEmpty(request.PrivateKey);
+        string? previousPrivate = null;
+        var previousPrivateReadable = true;
+        if (existing is null)
+        {
+            previousPrivate = fallback is { UsesFallback: true } ? fallback.PrivateKey : null;
+        }
+        else if (existing.EncryptedPrivateKey is not null)
+        {
+            try { previousPrivate = protector.Unprotect(existing.EncryptedPrivateKey); }
+            catch (WebPushConfigurationException) { previousPrivateReadable = false; }
+        }
+        if (requestedPrivate is null && !request.ClearPrivateKey && !previousPrivateReadable)
+            throw new WebPushConfigurationException(
+                "Der gespeicherte private VAPID-Schlüssel konnte nicht entschlüsselt werden. Bitte geben Sie ein neues Schlüsselpaar ein oder entfernen Sie den gespeicherten Schlüssel.");
+        var privateKey = request.ClearPrivateKey ? null : requestedPrivate ?? previousPrivate;
         if (privateKey is not null)
         {
             if (!IsValidPrivateKey(privateKey))
@@ -148,7 +160,15 @@ public sealed class WebPushSettingsService(
         {
             if (!string.Equals(existing.PublicKey, publicKey, StringComparison.Ordinal)) { existing.PublicKey = publicKey; changed.Add("PublicKey"); }
             if (!string.Equals(existing.Subject, subject, StringComparison.Ordinal)) { existing.Subject = subject; changed.Add("Subject"); }
-            if (!string.Equals(previousPrivate, privateKey, StringComparison.Ordinal)) changed.Add("PrivateKey");
+            if (request.ClearPrivateKey)
+            {
+                if (existing.EncryptedPrivateKey is not null) changed.Add("PrivateKey");
+            }
+            else if (requestedPrivate is not null &&
+                     (!previousPrivateReadable || !string.Equals(previousPrivate, privateKey, StringComparison.Ordinal)))
+            {
+                changed.Add("PrivateKey");
+            }
             existing.EncryptedPrivateKey = encrypted;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
             existing.UpdatedBy = actorId;

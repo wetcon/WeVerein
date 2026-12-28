@@ -286,21 +286,23 @@ function Test-ServiceRemoval([string]$RootDirectory) {
         $global:LASTEXITCODE = 1072
         $script:testServiceExists = $false
     }
-    Remove-WeVereinService
     $previousExitCode = $global:LASTEXITCODE
-    try { Remove-WeVereinService }
-    finally { $global:LASTEXITCODE = $previousExitCode }
-    Assert-True ($script:testStopCalls -eq 1) 'Dienst wird vor dem Entfernen gestoppt'
-    Assert-True ($script:testDeleteCalls -eq 1) 'Dienst wird ueber sc.exe delete entfernt'
-    Assert-True (-not $script:testServiceExists) 'Dienst gilt nach der Loeschung als entfernt'
+    try {
+        Remove-WeVereinService
+        Remove-WeVereinService
+        Assert-True ($script:testStopCalls -eq 1) 'Dienst wird vor dem Entfernen gestoppt'
+        Assert-True ($script:testDeleteCalls -eq 1) 'Dienst wird ueber sc.exe delete entfernt'
+        Assert-True (-not $script:testServiceExists) 'Dienst gilt nach der Loeschung als entfernt'
 
-    function Assert-Administrator { }
-    function Get-InstallRegistryValues { return $null }
-    function Remove-WeVereinService { throw 'Testfehler beim Entfernen' }
-    $propagated = $false
-    try { Uninstall-WeVereinService @{} }
-    catch { $propagated = $_.Exception.Message -like '*Testfehler beim Entfernen*' }
-    Assert-True $propagated 'Fehler beim Entfernen des Dienstes wird nicht verschluckt'
+        function Assert-Administrator { }
+        function Get-InstallRegistryValues { return $null }
+        function Remove-WeVereinService { throw 'Testfehler beim Entfernen' }
+        $propagated = $false
+        try { Uninstall-WeVereinService @{} }
+        catch { $propagated = $_.Exception.Message -like '*Testfehler beim Entfernen*' }
+        Assert-True $propagated 'Fehler beim Entfernen des Dienstes wird nicht verschluckt'
+    }
+    finally { $global:LASTEXITCODE = $previousExitCode }
 }
 
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
@@ -329,10 +331,15 @@ try {
     Test-InstallationParameters $temporaryRoot
     Test-WebPushParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
-    Test-ServiceRemoval $temporaryRoot
-    $exitCodeBeforeServiceRemoval = $global:LASTEXITCODE
-    Test-ServiceRemoval $temporaryRoot
-    Assert-True ($global:LASTEXITCODE -eq $exitCodeBeforeServiceRemoval) 'Dienstprüfung verändert den vorherigen Exit-Code nicht'
+    $previousExitCode = $global:LASTEXITCODE
+    try {
+        foreach ($exitCode in @(0, 42)) {
+            $global:LASTEXITCODE = $exitCode
+            Test-ServiceRemoval $temporaryRoot
+            Assert-True ($global:LASTEXITCODE -eq $exitCode) "Dienstprüfung erhält den Exit-Code $exitCode"
+        }
+    }
+    finally { $global:LASTEXITCODE = $previousExitCode }
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'
 }
 finally {

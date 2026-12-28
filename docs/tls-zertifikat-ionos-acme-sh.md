@@ -1,7 +1,7 @@
 # TLS-Zertifikat über IONOS und acme.sh einrichten
 
 ## Meta
-- **Stand:** 2026-12-27
+- **Stand:** 2026-12-28
 - **Bezug:** `installer/Install-WeVerein.ps1`, `installer/New-WeVereinAcmeCertificate.ps1`, `tests/installer/Test-AcmeCertificate.ps1`, `installer/docker-compose.deploy.https.yml`, `installer/.env.example`, `code/frontend/docker-entrypoint.sh`, `docs/installationsanleitung-docker.md`
 
 > **Geltungsbereich:** Beschreibt, wie eine WeVerein-Instanz auf einem eigenen Rechner ein öffentliches TLS-Zertifikat von Let's Encrypt erhält, wenn die aufgerufene Subdomain in einer bei IONOS verwalteten DNS-Zone liegt und Port 80 nicht öffentlich erreichbar ist. Das Hilfsskript `installer/New-WeVereinAcmeCertificate.ps1` stellt das Zertifikat per `acme.sh` und DNS-01 aus und legt die PFX-Datei ab; der Installer kann es auf ausdrücklichen Wunsch aufrufen. Die Installation selbst steht in der [Installationsanleitung Docker](installationsanleitung-docker.md), der laufende Betrieb im [Betriebshandbuch](betriebshandbuch.md), die Sicherheitsprüfung in [Sicherheit und Datenschutz](sicherheit-und-datenschutz.md).
@@ -77,13 +77,15 @@ WeVerein beendet TLS selbst im Webserver-Container `web`. Die Anwendung erwartet
 ## Zertifikat mit acme.sh ausstellen
 Das mitgelieferte Hilfsskript `New-WeVereinAcmeCertificate.ps1` installiert `acme.sh` bei Bedarf im Benutzerprofil, setzt Let's Encrypt als Standard-CA, stellt das Zertifikat per IONOS DNS-01 aus, exportiert die PFX-Datei und prüft sie auf Ladbarkeit und privaten Schlüssel. Die API-Zugangsdaten und das PFX-Kennwort werden nicht in Dateien des Repositorys oder in den Dienstcode geschrieben.
 
-1. PowerShell im entpackten Installationspaket öffnen und das Skript starten. Es fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt ab, falls die Umgebungsvariablen `IONOS_PREFIX` und `IONOS_SECRET` nicht gesetzt sind:
+1. PowerShell im entpackten Installationspaket öffnen und das Skript starten. Es fragt zunächst das PFX-Kennwort verdeckt in der Konsole ab:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\New-WeVereinAcmeCertificate.ps1 `
        -Domain weverein.example.com -Email admin@example.com `
        -PfxPath C:\WeVerein\certs\site.pfx
    ```
+
+   Fehlt bei der Ausstellung `IONOS_PREFIX` oder `IONOS_SECRET`, fragt `Get-Credential` beide Werte gemeinsam ab. Windows PowerShell 5.1 zeigt standardmäßig ein Anmeldefenster, PowerShell 7 eine Konsolenabfrage. Als **Benutzername** den sichtbaren IONOS Public Prefix und als **Kennwort** das verdeckte IONOS Secret eingeben. Bei Abbruch startet `acme.sh` nicht. `-Renew` überspringt die IONOS-Abfrage.
 
    Die Zugangsdaten können alternativ vor dem Aufruf in der aktuellen PowerShell-Sitzung gesetzt werden:
 
@@ -215,6 +217,7 @@ Let's-Encrypt-Zertifikate sind 90 Tage gültig. `acme.sh` prüft bei `--renew` b
 | `Die PFX-Datei existiert bereits` | Am Zielpfad liegt bereits eine PFX-Datei und weder `-Renew` noch `-Force` wurde angegeben | Anderen Pfad wählen oder für eine bewusste Erneuerung `-Renew` verwenden |
 | `Resolve-DnsName` liefert nicht die erwartete öffentliche IP | A-Record fehlt, zeigt auf eine alte IP oder die Zone liegt nicht bei IONOS | A-Record und Nameserver der Domain prüfen, TTL abwarten, bei dynamischer IP den Record aktualisieren |
 | `You didn't specify an IONOS api prefix and secret yet.` | `IONOS_PREFIX` oder `IONOS_SECRET` fehlt in der Shell | Beide Variablen beziehungsweise die verdeckte Abfrage des Skripts verwenden und den Befehl wiederholen |
+| `IONOS Public Prefix` oder `IONOS Secret` enthält ungültige Zeichen | Beim Einfügen wurden beispielsweise Steuerzeichen übernommen. Das Skript entfernt Leerraum am Rand und prüft vor dem Start von Git Bash auf druckbare ASCII-Zeichen ohne Leerzeichen. | Beide Teile einzeln einfügen, in der klassischen Windows-Konsole gegebenenfalls per Rechtsklick. Auch `IONOS_PREFIX` und `IONOS_SECRET` prüfen, falls die Abfrage entfällt. |
 | `Cannot find this domain in your IONOS account.` | Falscher API-Key oder die Zone wird nicht im IONOS-Konto verwaltet | API-Key und Nameserver der Domain prüfen |
 | DNS-01-Validierung schlägt fehl | API-Key ohne Schreibrecht, IONOS-API nicht erreichbar oder DNS-Verzögerung | API-Key in IONOS prüfen, `_acme-challenge`-TXT-Record kurz beobachten und Befehl wiederholen |
 | `Kein vorhandenes Zertifikat fuer ... in ...` | `-Renew` wurde verwendet, bevor das Zertifikat ausgestellt wurde | Zuerst ohne `-Renew` ausstellen |

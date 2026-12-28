@@ -29,7 +29,9 @@ Für eine bei IONOS verwaltete Domain kann `New-WeVereinAcmeCertificate.ps1` ein
 powershell -ExecutionPolicy Bypass -File .\New-WeVereinAcmeCertificate.ps1 -Domain weverein.example.com -Email admin@example.com -PfxPath C:\WeVerein\certs\site.pfx
 ```
 
-Das Skript fragt das PFX-Kennwort sowie IONOS Public Prefix und Secret verdeckt ab, sofern die Umgebungsvariablen `IONOS_PREFIX` und `IONOS_SECRET` nicht gesetzt sind. Im Installer kann alternativ die Frage nach der Zertifikatshilfe mit `j` beantwortet werden. Eine Erneuerung erfolgt mit `-Renew`; sie ersetzt die PFX-Datei am angegebenen Pfad. Eine ausführlichere Anleitung zur automatischen Erneuerung über die Windows-Aufgabenplanung steht im Projekt-Repository unter `docs/tls-zertifikat-ionos-acme-sh.md`.
+Das Skript fragt zuerst das PFX-Kennwort verdeckt in der Konsole ab. Für die Erstausstellung öffnet Windows PowerShell 5.1 standardmäßig ein Anmeldefenster. Dort den **IONOS Public Prefix als Benutzername** und das **IONOS Secret als Kennwort** eintragen. In PowerShell 7 erfolgt die Abfrage in der Konsole. Sind `IONOS_PREFIX` und `IONOS_SECRET` beide gesetzt, entfällt die IONOS-Abfrage.
+
+Im Installer kann alternativ die Frage nach der Zertifikatshilfe mit `j` beantwortet werden. Eine Erneuerung erfolgt mit `-Renew`; sie ersetzt die PFX-Datei am angegebenen Pfad. Eine ausführlichere Anleitung zur automatischen Erneuerung über die Windows-Aufgabenplanung steht im Projekt-Repository unter `docs/tls-zertifikat-ionos-acme-sh.md`.
 
 ## Installieren
 

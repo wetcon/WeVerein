@@ -42,5 +42,9 @@ public sealed class OrganizationWebPushSettingsController(IWebPushSettingsServic
             ModelState.AddModelError(nameof(request.PrivateKey), exception.Message);
             return ValidationProblem(ModelState);
         }
+        catch (WebPushConfigurationException exception)
+        {
+            return Problem(statusCode: StatusCodes.Status500InternalServerError, title: exception.Message);
+        }
     }
 }

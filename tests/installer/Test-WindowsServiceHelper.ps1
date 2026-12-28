@@ -287,6 +287,9 @@ function Test-ServiceRemoval([string]$RootDirectory) {
         $script:testServiceExists = $false
     }
     Remove-WeVereinService
+    $previousExitCode = $global:LASTEXITCODE
+    try { Remove-WeVereinService }
+    finally { $global:LASTEXITCODE = $previousExitCode }
     Assert-True ($script:testStopCalls -eq 1) 'Dienst wird vor dem Entfernen gestoppt'
     Assert-True ($script:testDeleteCalls -eq 1) 'Dienst wird ueber sc.exe delete entfernt'
     Assert-True (-not $script:testServiceExists) 'Dienst gilt nach der Loeschung als entfernt'
@@ -327,6 +330,9 @@ try {
     Test-WebPushParameters $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
     Test-ServiceRemoval $temporaryRoot
+    $exitCodeBeforeServiceRemoval = $global:LASTEXITCODE
+    Test-ServiceRemoval $temporaryRoot
+    Assert-True ($global:LASTEXITCODE -eq $exitCodeBeforeServiceRemoval) 'Dienstprüfung verändert den vorherigen Exit-Code nicht'
     Write-Host 'Die Hilfsfunktionen des Windows-Dienst-Setups wurden erfolgreich geprueft.'
 }
 finally {

@@ -219,6 +219,37 @@ public sealed class NotificationTests : IDisposable
         Assert.False(cleared.IsConfigured);
     }
 
+    /// <summary>Prüft, dass ein nicht mehr entschlüsselbarer privater VAPID-Schlüssel ersetzt oder entfernt werden kann.</summary>
+    [Fact]
+    public async Task WebPushSettingsUpdateReplacesUndecryptablePrivateKey()
+    {
+        var (publicKey, privateKey) = WebPushKeyPairGenerator.Generate();
+        db.OrganizationWebPushSettings.Add(new OrganizationWebPushSettings
+        {
+            OrganizationId = org, PublicKey = publicKey, EncryptedPrivateKey = "stale",
+            Subject = "mailto:verein@example.invalid", UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = actor
+        });
+        await db.SaveChangesAsync();
+        var settings = new WebPushSettingsService(db, hostBuilder.Configuration, protector);
+        await Assert.ThrowsAsync<WebPushConfigurationException>(() => settings.GetAsync(org, default));
+        await Assert.ThrowsAsync<WebPushConfigurationException>(() => settings.UpdateAsync(org, actor,
+            new WebPushSettingsUpdateRequest { PublicKey = publicKey, Subject = "https://verein.example/kontakt" }, default));
+        var saved = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "mailto:verein@example.invalid", PrivateKey = privateKey }, default);
+        Assert.True(saved.HasPrivateKey);
+        Assert.True(saved.IsConfigured);
+        Assert.Equal(privateKey, (await settings.GetEffectiveAsync(org, default)).PrivateKey);
+        var stored = await db.OrganizationWebPushSettings.SingleAsync();
+        stored.EncryptedPrivateKey = "stale";
+        await db.SaveChangesAsync();
+        var cleared = await settings.UpdateAsync(org, actor, new WebPushSettingsUpdateRequest
+            { PublicKey = publicKey, Subject = "mailto:verein@example.invalid", ClearPrivateKey = true }, default);
+        Assert.False(cleared.HasPrivateKey);
+        Assert.False(cleared.IsConfigured);
+        Assert.Contains(await db.AuditEntries.Select(item => item.ChangeSummary).ToListAsync(),
+            summary => summary.Contains("PrivateKey", StringComparison.Ordinal));
+    }
+
     /// <summary>Prüft Empfängerkreis, Wiederholungen, Leseschutz und gesperrte Teilnahme.</summary>
     [Fact]
     public async Task CancellationTargetsConfirmedAndUnansweredOnce()

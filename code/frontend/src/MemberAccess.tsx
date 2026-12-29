@@ -1248,19 +1248,14 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         {(view === 'requests' || view === 'request') && detailsStatus === 'ready' && <button className="member-top__action" type="button" aria-label="Neuer Antrag" onClick={openRequest}><NavigationIcon name="add" /></button>}
       </div>
     </header> : <AppHeader area="member" headerRef={header} />}
-    <main className={overview ? 'member-app' : 'dt-centered'}><div className={overview ? `member-app__layout${activeTab === 'start' || activeTab === 'profile' ? ' member-app__layout--narrow' : ''}` : 'dt-card dt-access-card'}>
-    {!overview && !passwordResetView && <div>
-      <LoginOrganization />
-      <p className="dt-kicker">Mitgliederbereich</p>
-      <h1 ref={pageTitle} tabIndex={-1}>{token ? 'Einladung annehmen' : 'Mitgliederanmeldung'}<span className="dt-dot">.</span></h1>
-    </div>}
-    {overview ? <>
+    <main className={overview ? 'member-app' : 'dt-centered'}>{overview ? <>
       <nav className="member-app__nav" aria-label="Mitgliederbereich">
         {portalTabs.map((tab) => <button key={tab.id} type="button" aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => openTab(tab.id)}>
           <span className="member-app__nav-icon"><NavigationIcon name={tab.icon} /></span><span>{tab.label}</span>
           {tab.id === 'community' && unread > 0 && <span className="member-count">{unread > 99 ? '99+' : unread}<span className="visually-hidden"> ungelesene Nachrichten</span></span>}
         </button>)}
       </nav>
+      <div className={`member-app__layout${activeTab === 'start' || activeTab === 'profile' ? ' member-app__layout--narrow' : ''}`}>
       <div role="status" className="member-toast">{message && <p>{message}</p>}</div>
       {error && !sheetOpen && <p role="alert" className="dt-error member-app__feedback">{error}</p>}
       {activeTab !== 'start' && detailsStatus === 'loading' && <p role="status" className="member-app__feedback">Weitere Mitgliederdaten werden geladen.</p>}
@@ -1674,7 +1669,14 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => { setCancelCourseTarget(null); setError('') }}>Abbrechen</button>
         </div>
       </MemberSheet>}
-    </> : passwordResetView
+      </div>
+    </> : <div className="dt-card dt-access-card">
+    {!passwordResetView && <div>
+      <LoginOrganization />
+      <p className="dt-kicker">Mitgliederbereich</p>
+      <h1 ref={pageTitle} tabIndex={-1}>{token ? 'Einladung annehmen' : 'Mitgliederanmeldung'}<span className="dt-dot">.</span></h1>
+    </div>}
+    {passwordResetView
       ? <PasswordReset area="members" token={resetToken} requested={resetRequested} onDone={() => window.location.assign('/?mitgliederbereich=1')} />
       : <><form className="dt-form" onSubmit={(event) => void submit(event)}>
       {!token && <label className="dt-field"><span className="dt-field__label">E-Mail</span><input className="dt-input" type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
@@ -1685,5 +1687,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     </form>
       {error && <p role="alert" className="dt-error">{error}</p>}
     </>}
-  </div></main></div>
+  </div>}
+  </main></div>
 }

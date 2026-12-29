@@ -468,6 +468,11 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .administration-app .dt-sidebar-shell { height: calc(100dvh - 61px); }
 }
 .member-app { flex: 1; background: var(--dt-panel); }
+@media (min-width: 700px) {
+  .member-app { padding-top: 24px; }
+  .member-app__nav { max-width: 1056px; margin: 0 auto 24px; box-sizing: border-box; padding: 4px 32px; }
+  .member-app__layout { padding-top: 0; }
+}
 .member-shell main :focus { scroll-margin-top: calc(var(--member-header-height, 0px) + 8px); }
 .member-top { position: sticky; top: 0; z-index: 11; padding-top: env(safe-area-inset-top); background: var(--dt-sidebar); color: var(--dt-surface); }
 .member-top__inner { display: flex; align-items: center; gap: 12px; max-width: 1056px; min-height: 56px; margin: 0 auto; padding: 6px 32px; }
@@ -514,8 +519,9 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .member-initials { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--dt-orange-soft); color: var(--dt-orange-ink); font-size: 12px; font-weight: 700; }
 .member-count { display: inline-grid; place-items: center; flex: none; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--dt-orange); color: var(--dt-ink); font-size: 12px; line-height: 16px; font-weight: 700; }
 .member-app__layout { max-width: 1056px; margin: 0 auto; padding: 24px 32px 48px; overflow-wrap: anywhere; }
-.member-app__layout--narrow > :not(.member-app__nav) { max-width: 640px; margin-inline: auto; }
-.member-app__nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 24px; padding: 4px; border-radius: 12px; background: var(--dt-surface); }
+.member-app__layout--narrow > :not(.member-app__nav):not(.member-app__subnav) { max-width: 640px; margin-inline: auto; }
+.member-app__nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 1056px; margin: 0 auto 24px; padding: 4px; border-radius: 12px; background: var(--dt-surface); }
+@media (min-width: 700px) { .member-app__layout--narrow { padding-top: 24px; } }
 .member-app__nav button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 4px; border: 0; border-radius: 8px; background: none; color: var(--dt-muted); font: inherit; font-size: 14px; line-height: 20px; cursor: pointer; }
 .member-app__nav button[aria-current] { color: var(--dt-ink); font-weight: 700; }
 .member-app__nav button:focus-visible { outline-offset: -2px; }
@@ -589,16 +595,22 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .app-header--administration .app-header__actions { margin-inline-start: 0; }
   .member-shell--app { position: fixed; inset: 0; min-height: 0; overflow: hidden; }
   .member-shell--app > .member-top { flex: none; }
-  .member-shell--app > .member-app { padding-bottom: calc(16px + env(safe-area-inset-bottom)); box-sizing: border-box; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+  .member-shell--app > .member-app { display: flex; flex-direction: column; padding-bottom: 0; box-sizing: border-box; flex: 1; min-height: 0; overflow: hidden; }
   .member-app :focus { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .member-top__inner { padding-inline: 16px; }
   .member-top__product > span { display: none; }
-  .member-app__layout { display: flex; flex-direction: column; padding: 16px 16px 0; }
-  .member-app__layout > :not(.member-app__nav) { flex: none; margin-bottom: 16px; }
-  .member-app__layout > :last-child:not(.member-app__nav) { margin-bottom: 0; }
-  /* Innenabstand des Scrollbereichs statt eines Spacers hinter der Navigation, damit die Sticky-Leiste am Scrollende nicht nachrutscht. */
-  /* Die Tab-Leiste bleibt in derselben Scrollspalte wie der Inhalt (sticky), damit sie auf iOS nicht unter die Browserleiste rutscht. */
-  .member-app__layout > .member-app__nav { position: sticky; flex: none; bottom: 0; z-index: 10; order: 2; margin: 0 -16px; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--dt-line); border-bottom: 0; border-radius: 0; background: var(--dt-surface); }
+  .member-app__layout { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+  .member-app__layout > :not(.member-app__subnav) { flex: none; margin-inline: 16px; margin-bottom: 16px; }
+  .member-app__layout > :first-child { margin-top: 16px; }
+  .member-app__layout > :last-child { margin-bottom: 16px; }
+  .member-app__layout--narrow { padding-inline: 16px; }
+  .member-app__layout--narrow > :not(.member-app__subnav) { margin-inline: 0; }
+  .member-app__layout > .member-app__subnav { flex: none; margin: 0 16px 16px; }
+  .member-app__layout > .member-app__subnav:first-child { margin-top: 16px; }
+  .member-app__layout--narrow > .member-app__subnav { margin-inline: 0; }
+  /* Die Tab-Leiste steht außerhalb der Scrollspalte als eigenes Flex-Element am unteren Rand der App.
+     So bleibt sie unabhängig von der Scrollposition unten und wird von der iOS-Browserleiste nicht verdeckt. */
+  .member-app > .member-app__nav { order: 2; flex: none; margin: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--dt-line); border-bottom: 0; border-radius: 0; background: var(--dt-surface); }
   .member-app__nav button { flex-direction: column; gap: 2px; min-height: 44px; padding: 4px 0; font-size: 12px; line-height: 16px; }
   .member-app__nav .member-count { position: absolute; top: 0; left: calc(50% + 8px); box-shadow: 0 0 0 2px var(--dt-surface); }
   .member-app__subnav:not(.member-forum__tabs) { flex-wrap: nowrap; gap: 4px; }

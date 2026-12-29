@@ -31,7 +31,7 @@ test('Profil- und Kopfaktionen wechseln den Bereich und melden nur das Mitglied 
     await expect(memberHeader.getByRole('heading', { name: 'Kontaktdaten' })).toBeVisible()
     const nav = portal.getByRole('navigation', { name: 'Mitgliederbereich' })
     const navRect = await nav.boundingBox()
-    const memberMain = portal.getByRole('main')
+    const memberMain = portal.locator('.member-app__layout')
     await expect.poll(async () => {
       await memberMain.evaluate((element) => element.scrollTo(0, 600))
       return memberMain.evaluate((element) => element.scrollTop)

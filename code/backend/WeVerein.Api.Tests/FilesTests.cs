@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
@@ -41,7 +42,8 @@ public sealed class FilesTests
         Assert.Equal(expiry, replaced.ExpiresOn);
         Assert.Equal([group], replaced.OwnGroupIds);
         var stored = await test.Db.FileEntries.AsNoTracking().SingleAsync(file => file.FileEntryId == original.FileEntryId);
-        Assert.Empty(stored.Content);
+        Assert.Null(stored.Content);
+        Assert.NotNull(stored.ContentSha256);
         Assert.Equal(0, stored.SizeBytes);
         Assert.NotEqual(storageKey, stored.StorageKey);
         Assert.Contains("FileUploaded", await test.ActionsAsync(original.FileEntryId));
@@ -114,7 +116,7 @@ public sealed class FilesTests
         Assert.Equal(["eins.txt", "vier.txt", "zwei.txt"], (await test.ListAsync(target)).Files.Select(file => file.Name));
         Assert.Equal("Ziel", (await test.ListAsync(child)).Path[0].Name);
         // Verschieben ohne geladenen Inhalt darf den gespeicherten Inhalt nicht verändern.
-        Assert.Equal("Inhalt", Encoding.UTF8.GetString((await test.Files.GetDownloadAsync(test.OrganizationId, nested.FileEntryId, default))!.Content));
+        Assert.Equal("Inhalt", Encoding.UTF8.GetString(await ReadAllAsync(await test.Files.GetDownloadAsync(test.OrganizationId, nested.FileEntryId, default))));
         Assert.Contains("FileMoved", await test.ActionsAsync(first.FileEntryId));
 
         await Assert.ThrowsAsync<ArgumentException>(() => test.DeleteAsync([], [target], confirmed: false));
@@ -176,7 +178,7 @@ public sealed class FilesTests
         await test.ShareFileAsync(single.FileEntryId, board);
         var hidden = await test.UploadAsync("verborgen.pdf", secret);
         await test.ShareFileAsync(hidden.FileEntryId, other);
-        var service = new MemberFileService(test.Db);
+        var service = new MemberFileService(test.Db, test.Contents);
 
         var root = await service.GetFilesAsync(accountId, null, null, default);
         Assert.Equal(["Freigegeben"], root.Folders.Select(folder => folder.Name));
@@ -249,7 +251,7 @@ public sealed class FilesTests
         var folder = await test.AddFolderAsync("Recht");
         await test.MoveAsync([file.FileEntryId], [], folder);
         await test.UploadAsync("satzung.pdf", folder, content: "Neu", conflict: "replace");
-        Assert.Equal("Neu"u8.ToArray(), (await test.Files.GetPublicDownloadAsync(token, default))!.Content);
+        Assert.Equal("Neu"u8.ToArray(), await ReadAllAsync(await test.Files.GetPublicDownloadAsync(token, default)));
         await test.Db.FileEntries.ExecuteUpdateAsync(update => update.SetProperty(item => item.ExpiresOn, test.Today.AddDays(-1)));
         test.Db.ChangeTracker.Clear();
         Assert.Null(await test.Files.GetPublicDownloadAsync(token, default));
@@ -310,21 +312,96 @@ public sealed class FilesTests
             new FileFolderRequest { Name = "Neu", ParentFolderId = folder }, default));
     }
 
+    /// <summary>Prüft, dass neue Inhalte außerhalb der Datenbank liegen, Prüfsumme und Größe stimmen und ersetzte oder gelöschte Dateien entfernt werden.</summary>
+    [Fact]
+    public async Task ContentIsStoredOutsideTheDatabaseAndRemovedWithTheFile()
+    {
+        await using var test = await TestContext.CreateAsync();
+        var file = await test.UploadAsync("bericht.txt", content: "Alt");
+        var stored = await test.Db.FileEntries.AsNoTracking().SingleAsync();
+        Assert.Null(stored.Content);
+        Assert.Equal(3, stored.SizeBytes);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("Alt"u8)), stored.ContentSha256);
+        var oldPath = PathOf(test, stored.StorageKey);
+        Assert.True(File.Exists(oldPath));
+        Assert.Equal("Alt", Encoding.UTF8.GetString(await ReadAllAsync(await test.Files.GetDownloadAsync(test.OrganizationId, file.FileEntryId, default))));
+
+        await test.UploadAsync("bericht.txt", content: "Neu", conflict: "replace");
+        Assert.False(File.Exists(oldPath));
+        var replaced = await test.Db.FileEntries.AsNoTracking().SingleAsync();
+        var newPath = PathOf(test, replaced.StorageKey);
+        Assert.True(File.Exists(newPath));
+        Assert.Equal("Neu", Encoding.UTF8.GetString(await ReadAllAsync(await test.Files.GetDownloadAsync(test.OrganizationId, file.FileEntryId, default))));
+
+        await test.DeleteAsync([file.FileEntryId], []);
+        Assert.False(File.Exists(newPath));
+    }
+
+    /// <summary>Prüft, dass ein zu großer Upload keine Datei hinterlässt und ungültige Speicherschlüssel abgelehnt werden.</summary>
+    [Fact]
+    public async Task OversizedUploadsLeaveNoFileBehind()
+    {
+        await using var test = await TestContext.CreateAsync(maxFileSizeBytes: 4);
+        await Assert.ThrowsAsync<ArgumentException>(() => test.UploadAsync("gross.txt", content: "Fünf!"));
+        var leftovers = Directory.Exists(test.StorageDirectory) ? Directory.GetFiles(test.StorageDirectory, "*", SearchOption.AllDirectories) : [];
+        Assert.Empty(leftovers);
+        Assert.Empty(await test.Db.FileEntries.ToListAsync());
+        Assert.Throws<ArgumentException>(() => test.Contents.Delete("../etc"));
+    }
+
+    /// <summary>Prüft, dass vor der Dateiablage in der Datenbank gespeicherte Inhalte lesbar bleiben und durch Ersetzen in die Ablage wechseln.</summary>
+    [Fact]
+    public async Task LegacyContentInDatabaseRemainsDownloadableAndMovesOnReplace()
+    {
+        await using var test = await TestContext.CreateAsync();
+        var fileId = Guid.NewGuid();
+        test.Db.FileEntries.Add(new FileEntry
+        {
+            FileEntryId = fileId, OrganizationId = test.OrganizationId, Name = "alt.txt", StorageKey = Guid.NewGuid().ToString("N"),
+            MimeType = "text/plain", SizeBytes = 5, Content = "Altbe"u8.ToArray(), UploadedBy = test.ActorId,
+            CreatedAt = DateTimeOffset.UtcNow, ModifiedAt = DateTimeOffset.UtcNow
+        });
+        await test.Db.SaveChangesAsync();
+        Assert.Equal("Altbe", Encoding.UTF8.GetString(await ReadAllAsync(await test.Files.GetDownloadAsync(test.OrganizationId, fileId, default))));
+
+        await test.UploadAsync("alt.txt", content: "Neu", conflict: "replace");
+        var replaced = await test.Db.FileEntries.AsNoTracking().SingleAsync();
+        Assert.Null(replaced.Content);
+        Assert.NotNull(replaced.ContentSha256);
+        Assert.Equal("Neu", Encoding.UTF8.GetString(await ReadAllAsync(await test.Files.GetDownloadAsync(test.OrganizationId, fileId, default))));
+    }
+
+    /// <summary>Liefert den Dateipfad eines Speicherschlüssels im Testverzeichnis.</summary>
+    private static string PathOf(TestContext test, string storageKey) =>
+        Path.Combine(test.StorageDirectory, storageKey[..2], storageKey);
+
+    /// <summary>Liest den vollständigen Inhalt eines Downloads und schließt den Stream.</summary>
+    private static async Task<byte[]> ReadAllAsync(FileDownloadContent? download)
+    {
+        await using var content = download!.Content;
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer);
+        return buffer.ToArray();
+    }
+
     /// <summary>Stellt eine isolierte SQLite-Datenbank mit Organisation, Konto und Kurzbefehlen bereit.</summary>
     private sealed class TestContext : IAsyncDisposable
     {
         private readonly SqliteConnection connection;
 
-        /// <summary>Verbindet Datenbank und Dienste mit einer geöffneten Verbindung.</summary>
+        /// <summary>Verbindet Datenbank und Dienste mit einer geöffneten Verbindung und einem eigenen Dateiablage-Ordner.</summary>
         private TestContext(SqliteConnection connection, long maxFileSizeBytes)
         {
             this.connection = connection;
             Db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
-            Files = new FileService(Db, maxFileSizeBytes);
+            Contents = new FileContentStore(StorageDirectory);
+            Files = new FileService(Db, Contents, maxFileSizeBytes);
         }
 
         public WeVereinDbContext Db { get; }
         public FileService Files { get; }
+        public FileContentStore Contents { get; }
+        public string StorageDirectory { get; } = Path.Combine(Path.GetTempPath(), "weverein-tests", Guid.NewGuid().ToString("N"));
         public Guid OrganizationId { get; } = Guid.NewGuid();
         public Guid ActorId { get; } = Guid.NewGuid();
         public DateOnly Today { get; } = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
@@ -390,7 +467,7 @@ public sealed class FilesTests
             {
                 File = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "File", name) { Headers = new HeaderDictionary() },
                 FolderId = folderId, ExpiresOn = expiresOn, Conflict = conflict
-            }, bytes, default);
+            }, new MemoryStream(bytes), default);
         }
 
         /// <summary>Lädt den Inhalt eines Ordners.</summary>
@@ -430,6 +507,14 @@ public sealed class FilesTests
         {
             await Db.DisposeAsync();
             await connection.DisposeAsync();
+            try
+            {
+                if (Directory.Exists(StorageDirectory)) Directory.Delete(StorageDirectory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Temporäre Testdateien werden vom Betriebssystem spätestens beim Beenden des Testlaufs aufgeräumt.
+            }
         }
     }
 }

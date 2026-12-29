@@ -54,6 +54,7 @@ public sealed class AuthController(
 
     /// <summary>Meldet ein aktives Administrationskonto mit seinen Zugangsdaten an.</summary>
     [AllowAnonymous]
+    [EnableRateLimiting("AdminLogin")]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request)
     {

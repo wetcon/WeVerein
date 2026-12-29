@@ -65,10 +65,9 @@ public sealed class FilesController(IFileService files) : ControllerBase
             if (request.File is null) throw new ArgumentException("Wählen Sie eine Datei aus.");
             if (request.File.Length > files.MaxFileSizeBytes)
                 throw new ArgumentException($"Die Datei überschreitet die maximale Größe von {files.MaxFileSizeBytes / 1048576d:0.##} MiB.");
-            await using var stream = new MemoryStream((int)request.File.Length);
-            await request.File.CopyToAsync(stream, cancellationToken);
+            await using var stream = request.File.OpenReadStream();
             return StatusCode(StatusCodes.Status201Created,
-                await files.UploadFileAsync(organizationId, actorId, request, stream.ToArray(), cancellationToken));
+                await files.UploadFileAsync(organizationId, actorId, request, stream, cancellationToken));
         });
 
     /// <summary>Lädt eine Datei herunter oder zeigt unterstützte Typen mit <c>view=true</c> im Browser an.</summary>

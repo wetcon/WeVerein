@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228174117_AddNotificationEmailTemplates";
+    public override string LastMigrationId => "20261229081223_RemoveMemberAccountLockoutColumns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2532,8 +2532,11 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<byte[]>("Content")
-                    .IsRequired()
                     .HasColumnType("BLOB");
+
+                b.Property<string>("ContentSha256")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("CreatedAt")
                     .HasColumnType("INTEGER");
@@ -3281,9 +3284,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(320)
                     .HasColumnType("TEXT");
 
-                b.Property<int>("FailedLogins")
-                    .HasColumnType("INTEGER");
-
                 b.Property<long?>("InvitationExpiresAt")
                     .HasColumnType("INTEGER");
 
@@ -3292,9 +3292,6 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsBlocked")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("LockedUntil")
                     .HasColumnType("INTEGER");
 
                 b.Property<Guid>("MemberId")

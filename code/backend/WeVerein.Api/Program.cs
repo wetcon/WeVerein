@@ -144,6 +144,9 @@ builder.Services.AddHostedService<BackupBackgroundService>();
 builder.Services.AddScoped<IMemberAccessService, MemberAccessService>();
 builder.Services.AddScoped<IMemberInvitationBatchService, MemberInvitationBatchService>();
 builder.Services.AddHostedService<MemberInvitationBackgroundService>();
+builder.Services.AddSingleton<IPasswordResetMailQueue, PasswordResetMailQueue>();
+builder.Services.AddScoped<PasswordResetMailSender>();
+builder.Services.AddHostedService<PasswordResetMailWorker>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -158,8 +161,11 @@ builder.Services.AddHostedService<CourseBackgroundService>();
 builder.Services.AddScoped<IEventInvitationService, EventInvitationService>();
 builder.Services.AddScoped<IEmailLogService, EmailLogService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
+builder.Services.AddSingleton<IFileContentStore>(_ => new FileContentStore(
+    FileContentStore.ResolveRoot(builder.Configuration, databaseConnectionString)));
 builder.Services.AddScoped<IFileService>(services => new FileService(
     services.GetRequiredService<WeVereinDbContext>(),
+    services.GetRequiredService<IFileContentStore>(),
     builder.Configuration.GetValue<long?>("FileStorage:MaxFileSizeBytes") ?? FileService.DefaultMaximumFileSizeBytes));
 builder.Services.AddScoped<IMemberFileService, MemberFileService>();
 builder.Services.AddScoped<AdministrationService>();
@@ -232,6 +238,10 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("MemberLogin", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = memberLoginPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    var adminLoginPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 20;
+    options.AddPolicy("AdminLogin", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = adminLoginPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     var publicFormsPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 5;
     options.AddPolicy("PublicForms", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",

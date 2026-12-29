@@ -16,7 +16,7 @@ public interface IMemberFileService
 }
 
 /// <summary>Begrenzt jeden Abruf auf aktuelle Gruppenzuordnungen, wirksame Freigaben und das Ablaufdatum.</summary>
-public sealed class MemberFileService(WeVereinDbContext db) : IMemberFileService
+public sealed class MemberFileService(WeVereinDbContext db, IFileContentStore contents) : IMemberFileService
 {
     /// <inheritdoc />
     public async Task<MemberFileListResponse> GetFilesAsync(
@@ -61,8 +61,12 @@ public sealed class MemberFileService(WeVereinDbContext db) : IMemberFileService
         var file = await query.Select(item => new { item.FolderId, item.ExpiresOn }).SingleOrDefaultAsync(cancellationToken);
         if (file is null || tree.IsExpired(file.ExpiresOn) || !tree.FileGroups(fileEntryId, file.FolderId).Overlaps(groupIds))
             return null;
-        return await query.Select(item => new FileDownloadContent(item.FileEntryId, item.Name, item.MimeType, item.Content))
-            .SingleOrDefaultAsync(cancellationToken);
+        var content = await query.Select(item => new
+            {
+                item.FileEntryId, item.Name, item.MimeType, item.StorageKey, item.ContentSha256, item.Content
+            }).SingleOrDefaultAsync(cancellationToken);
+        return content is null ? null : new FileDownloadContent(content.FileEntryId, content.Name, content.MimeType,
+            contents.OpenContent(content.StorageKey, content.ContentSha256, content.Content));
     }
 
     /// <summary>Lädt Organisation, Ordnerstruktur und die am aktuellen Tag gültigen Gruppen des Mitglieds.</summary>

@@ -1157,7 +1157,8 @@ public sealed class WeVereinDbContext(
             entity.Property(file => file.Name).HasMaxLength(300).UseCollation("NOCASE").IsRequired();
             entity.Property(file => file.StorageKey).HasMaxLength(100).IsRequired();
             entity.Property(file => file.MimeType).HasMaxLength(200).IsRequired();
-            entity.Property(file => file.Content).HasColumnType("BLOB").IsRequired();
+            entity.Property(file => file.Content).HasColumnType("BLOB");
+            entity.Property(file => file.ContentSha256).HasMaxLength(64);
             entity.Property(file => file.PublicToken).HasMaxLength(100);
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(file => file.OrganizationId)

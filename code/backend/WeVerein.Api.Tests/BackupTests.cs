@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -80,10 +81,10 @@ public sealed class BackupTests
         var run = await environment.Service.RunBackupAsync(CancellationToken.None);
         Assert.NotNull(run);
         Assert.Equal("Succeeded", run!.Status);
-        var restorePath = Path.Combine(environment.BackupDirectory, "wiederhergestellt.db");
-        File.Copy(run.StorageReference!, restorePath);
-        using (var stream = File.OpenRead(restorePath))
+        using (var stream = File.OpenRead(run.StorageReference!))
             Assert.Equal(run.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
+        var restorePath = Path.Combine(environment.BackupDirectory, "wiederhergestellt.db");
+        ExtractDatabase(run.StorageReference!, restorePath);
         await using var connection = new SqliteConnection($"Data Source={restorePath};Mode=ReadWriteCreate");
         await connection.OpenAsync();
         await using var integrity = connection.CreateCommand();
@@ -92,6 +93,41 @@ public sealed class BackupTests
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM Organizations";
         Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
+    }
+
+    /// <summary>Prüft, dass das Archiv die Dateiablage in ihrer Ordnerstruktur enthält und ein fehlender Inhalt den Lauf ohne Artefakt verwirft.</summary>
+    [Fact]
+    public async Task BackupArchiveContainsStoredFilesAndRejectsMissingOnes()
+    {
+        await using var environment = await BackupTestEnvironment.CreateAsync();
+        var key = Guid.NewGuid().ToString("N");
+        var content = "Vereinsdatei"u8.ToArray();
+        await environment.Contents.WriteAsync(key, new MemoryStream(content), 1024, CancellationToken.None);
+        environment.Db.FileEntries.Add(new FileEntry
+        {
+            FileEntryId = Guid.NewGuid(), OrganizationId = environment.Db.Organizations.Single().OrganizationId,
+            Name = "satzung.pdf", StorageKey = key, MimeType = "application/pdf", SizeBytes = content.Length,
+            ContentSha256 = Convert.ToHexStringLower(SHA256.HashData(content)), UploadedBy = Guid.NewGuid(),
+            CreatedAt = DateTimeOffset.UtcNow, ModifiedAt = DateTimeOffset.UtcNow
+        });
+        await environment.Db.SaveChangesAsync();
+
+        var run = await environment.Service.RunBackupAsync(CancellationToken.None);
+        Assert.Equal("Succeeded", run!.Status);
+        using (var archive = ZipFile.OpenRead(run.StorageReference!))
+        {
+            Assert.NotNull(archive.GetEntry("datenbank.db"));
+            var entry = archive.GetEntry($"Dateiablage/{key[..2]}/{key}");
+            Assert.NotNull(entry);
+            using var reader = new StreamReader(entry!.Open());
+            Assert.Equal("Vereinsdatei", await reader.ReadToEndAsync());
+        }
+
+        File.Delete(environment.Contents.PathFor(key));
+        var failed = await environment.Service.RunBackupAsync(CancellationToken.None);
+        Assert.Equal("Failed", failed!.Status);
+        Assert.Contains("fehlt in der Dateiablage", failed.FailureReason);
+        Assert.Null(failed.StorageReference);
     }
 
     /// <summary>Prüft deaktivierte Einstellungen und planmäßige Sicherung aus appsettings.</summary>
@@ -126,7 +162,9 @@ public sealed class BackupTests
         Assert.Equal(first.CompletedAt!.Value.AddDays(30), first.RetainUntil);
         using (var stream = File.OpenRead(first.StorageReference!))
             Assert.Equal(first.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
-        await using (var connection = new SqliteConnection($"Data Source={first.StorageReference};Mode=ReadOnly"))
+        var extracted = Path.Combine(environment.BackupDirectory, "pruefung.db");
+        ExtractDatabase(first.StorageReference!, extracted);
+        await using (var connection = new SqliteConnection($"Data Source={extracted};Mode=ReadOnly"))
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
@@ -155,6 +193,13 @@ public sealed class BackupTests
             entry => entry.Action == "BackupFailed");
     }
 
+    /// <summary>Entpackt den Datenbankeintrag eines Sicherungsarchivs in eine eigene Datei.</summary>
+    private static void ExtractDatabase(string archivePath, string destinationPath)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        archive.GetEntry("datenbank.db")!.ExtractToFile(destinationPath, overwrite: true);
+    }
+
     /// <summary>Stellt eine isolierte Datei-Datenbank mit Testdateisystem und E-Mail-Aufzeichnung bereit.</summary>
     private sealed class BackupTestEnvironment : IAsyncDisposable
     {
@@ -165,6 +210,7 @@ public sealed class BackupTests
         public required WeVereinDbContext Db { get; init; }
         public required BackupSettings Settings { get; init; }
         public required FakeBackupFileSystem FileSystem { get; init; }
+        public required FileContentStore Contents { get; init; }
         public required RecordingEmailSender EmailSender { get; init; }
         public required BackupService Service { get; init; }
 
@@ -187,6 +233,7 @@ public sealed class BackupTests
             });
             await db.SaveChangesAsync();
             var fileSystem = new FakeBackupFileSystem(databaseDirectory);
+            var contents = new FileContentStore(Path.Combine(root, "dateiablage"));
             var emailSender = new RecordingEmailSender();
             var settings = new BackupSettings
             {
@@ -208,8 +255,9 @@ public sealed class BackupTests
                 Db = db,
                 Settings = settings,
                 FileSystem = fileSystem,
+                Contents = contents,
                 EmailSender = emailSender,
-                Service = new BackupService(db, Options.Create(settings), fileSystem, emailSender,
+                Service = new BackupService(db, Options.Create(settings), fileSystem, contents, emailSender,
                     NullLogger<BackupService>.Instance)
             };
         }

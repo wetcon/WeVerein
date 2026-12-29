@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
@@ -11,7 +12,7 @@ using FileShare = System.IO.FileShare;
 
 namespace WeVerein.Api.Services;
 
-/// <summary>Verwaltet lokale Datenbanksicherungen der SQLite-Datenbank anhand der appsettings-Konfiguration.</summary>
+/// <summary>Verwaltet lokale Sicherungen aus SQLite-Datenbank und Dateiablage anhand der appsettings-Konfiguration.</summary>
 public interface IBackupService
 {
     /// <summary>Listet Sicherungsläufe absteigend nach Startzeit.</summary>
@@ -24,11 +25,12 @@ public interface IBackupService
     Task ProcessScheduledAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>Implementiert die lokale, unverschlüsselte Datensicherung einer SQLite-Datenbank.</summary>
+/// <summary>Implementiert die lokale, unverschlüsselte Datensicherung als ZIP-Archiv aus SQLite-Datenbank und Dateiablage.</summary>
 public sealed class BackupService(
     WeVereinDbContext db,
     IOptions<BackupSettings> settings,
     IBackupFileSystem fileSystem,
+    IFileContentStore contents,
     IEmailSender emailSender,
     ILogger<BackupService> logger) : IBackupService
 {
@@ -38,6 +40,9 @@ public sealed class BackupService(
     private const string StatusFailed = "Failed";
     private const int MaximumScheduleMinutes = 525600;
     private const int MaximumRetentionDays = 36500;
+    private const int BufferSize = 81920;
+    private const string DatabaseEntryName = "datenbank.db";
+    private const string FileEntryFolder = "Dateiablage";
 
     /// <summary>Listet Sicherungsläufe absteigend nach Startzeit.</summary>
     public async Task<IReadOnlyList<BackupRunResponse>> ListRunsAsync(CancellationToken cancellationToken) =>
@@ -75,16 +80,20 @@ public sealed class BackupService(
             await db.SaveChangesAsync(cancellationToken);
             string? tempPath = null;
             string? finalPath = null;
+            string? snapshotPath = null;
             try
             {
                 ValidateSettingsForRun(config);
                 var databasePath = ResolveDatabasePath();
                 var targetPath = ValidateTargetPath(config.TargetPath, databasePath);
                 var freeBefore = TryGetFreeSpace(targetPath);
-                var fileName = $"weverein-{SanitizeFileName(reference)}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db";
-                finalPath = Path.Combine(targetPath, fileName);
+                var baseName = $"weverein-{SanitizeFileName(reference)}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
+                finalPath = Path.Combine(targetPath, baseName + ".zip");
                 tempPath = finalPath + ".tmp";
-                await CopyDatabaseAsync(databasePath, tempPath, cancellationToken);
+                snapshotPath = Path.Combine(targetPath, baseName + ".db.tmp");
+                await CopyDatabaseAsync(databasePath, snapshotPath, cancellationToken);
+                var storageKeys = await ReadStoredFileKeysAsync(snapshotPath, cancellationToken);
+                await WriteArchiveAsync(tempPath, snapshotPath, storageKeys, cancellationToken);
                 var checksum = await ComputeChecksumAsync(tempPath, cancellationToken);
                 var sizeBytes = new FileInfo(tempPath).Length;
                 File.Move(tempPath, finalPath, overwrite: false);
@@ -140,6 +149,7 @@ public sealed class BackupService(
             finally
             {
                 TryDelete(tempPath);
+                TryDelete(snapshotPath);
             }
         }
         finally
@@ -229,6 +239,51 @@ public sealed class BackupService(
         await source.OpenAsync(cancellationToken);
         await destination.OpenAsync(cancellationToken);
         await Task.Run(() => source.BackupDatabase(destination), cancellationToken);
+    }
+
+    /// <summary>Liest aus dem Datenbank-Snapshot alle Speicherschlüssel der Dateien, deren Inhalt in der Dateiablage liegt.</summary>
+    private static async Task<IReadOnlyList<string>> ReadStoredFileKeysAsync(string snapshotPath, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = snapshotPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT StorageKey FROM FileEntries WHERE ContentSha256 IS NOT NULL";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var keys = new List<string>();
+        while (await reader.ReadAsync(cancellationToken)) keys.Add(reader.GetString(0));
+        return keys;
+    }
+
+    /// <summary>Schreibt das ZIP-Archiv mit der Datenbank unter „datenbank.db“ und allen Dateien unter „Dateiablage“ in derselben Ordnerstruktur wie die Ablage.</summary>
+    private async Task WriteArchiveAsync(
+        string archivePath, string snapshotPath, IReadOnlyList<string> storageKeys, CancellationToken cancellationToken)
+    {
+        await using var output = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            BufferSize, FileOptions.Asynchronous);
+        using var archive = new ZipArchive(output, ZipArchiveMode.Create);
+        await AddArchiveEntryAsync(archive, snapshotPath, DatabaseEntryName, cancellationToken);
+        foreach (var storageKey in storageKeys)
+        {
+            var path = contents.PathFor(storageKey);
+            if (!File.Exists(path))
+                throw new InvalidOperationException(
+                    $"Die Datei {storageKey} fehlt in der Dateiablage. Der Sicherungslauf wurde abgebrochen; eine erneute Ausführung behebt den Fehler, wenn die Datei zwischenzeitlich gelöscht wurde.");
+            await AddArchiveEntryAsync(archive, path, $"{FileEntryFolder}/{storageKey[..2]}/{storageKey}", cancellationToken);
+        }
+    }
+
+    /// <summary>Kopiert eine Datei komprimiert als Eintrag ins Archiv, ohne sie vollständig in den Speicher zu laden.</summary>
+    private static async Task AddArchiveEntryAsync(
+        ZipArchive archive, string sourcePath, string entryName, CancellationToken cancellationToken)
+    {
+        var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+        await using var target = entry.Open();
+        await using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await source.CopyToAsync(target, cancellationToken);
     }
 
     /// <summary>Berechnet die SHA-256-Prüfsumme einer Sicherungsdatei.</summary>

@@ -13,8 +13,6 @@ public sealed class MemberAccount
     public DateTimeOffset? InvitationExpiresAt { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
     public bool IsBlocked { get; set; }
-    public int FailedLogins { get; set; }
-    public DateTimeOffset? LockedUntil { get; set; }
     public Guid SecurityStamp { get; set; } = Guid.NewGuid();
 }
 

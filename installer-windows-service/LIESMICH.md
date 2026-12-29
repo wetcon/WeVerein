@@ -47,6 +47,8 @@ Der Dienst `WeVerein` startet automatisch mit Windows. Die Datenbank ist nach de
 
 Der Datenordner bleibt bei einer Aktualisierung oder Deinstallation erhalten.
 
+Ist bereits eine neuere Version installiert, bricht das ältere Setup vor Änderungen ab und zeigt beide Versionsnummern an. Verwenden Sie für ein Upgrade oder einen Zertifikatswechsel das Setup der installierten oder einer neueren Version. Die Deinstallation ist weiterhin über die Windows-Einstellungen unter **Apps** möglich.
+
 ## Wenn etwas nicht klappt
 
 | Beobachtung | Vorgehen |

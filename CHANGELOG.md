@@ -4,6 +4,39 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.2.38 – 29.12.2026
+
+### Neue Funktionen
+
+- Filter für Jubilare
+- Kompaktere Darstellung der Gruppen
+- Endedatum passt sich ans eingegebene Beginndatum bei Eingaben an
+- Lockout-DoS über die Mitglieder-Sperre
+- Uploads im Filesystem anstatt in der DB
+- größeres Icon fur App
+- Emailtemplates für Wegverein Emails
+- Die Standardnachrichten können optional auf Basis eigener Templates gestaltet werden
+- Löschen von Adminkonten
+- Zertifikathandling bei Installation
+- Löschen von Sitzungen und Terminen
+- Pushnachrichten für Termine
+- HTTP Zugriff im lokalen Netz möglich
+- Editierfunktion des Protokolls während Sitzung
+- PDF Export eines Protokolls
+- Ehrungen in einem separaten Reiter in den Stammdaten
+- Filtermöglichkeit Ehrung in der Mitgliederansicht
+- Windows Installer
+
+### Fehlerbehebungen
+
+- Notifiction für iOS
+- Menüleiste bei iOS
+- Scrolling der iOS App
+- Keys für Pushnotifications müssen neu gesetzt werden können
+- Löschen des Servers bei Deinstallation
+- Installer püft Zertifikat
+- windows installer
+
 ## 1.2.37 – 29.12.2026
 
 ### Neue Funktionen

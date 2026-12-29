@@ -55,7 +55,7 @@ Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installe
 2. Sicherungsdatei mit Prüfsumme prüfen und wiederherstellen:
    ```powershell
    .\Restore-WeVereinBackup.ps1 `
-     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....db `
+     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....zip `
      -DatabasePath C:\WeVerein\data\weverein.db `
      -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
    ```

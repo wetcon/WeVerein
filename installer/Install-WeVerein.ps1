@@ -409,8 +409,8 @@ function Install-WeVerein {
 
     if ($backupEnabled) {
         $deadline = (Get-Date).AddSeconds(30)
-        while (-not (Get-ChildItem -LiteralPath $backupDirectory -Filter 'weverein-*.db') -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-        if (-not (Get-ChildItem -LiteralPath $backupDirectory -Filter 'weverein-*.db')) {
+        while (-not (Get-ChildItem -LiteralPath $backupDirectory -Filter 'weverein-*.zip' -File) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+        if (-not (Get-ChildItem -LiteralPath $backupDirectory -Filter 'weverein-*.zip' -File)) {
             Write-Host 'Hinweis: Noch keine Sicherungsdatei gefunden. Bitte pruefen Sie den Sicherungsordner spaeter erneut.'
         }
     }

@@ -794,7 +794,7 @@ function Wait-BackupArtifact([string]$BackupDirectory, [int]$TimeoutSeconds = 60
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         if (Test-Path -LiteralPath $BackupDirectory) {
-            $backups = @(Get-ChildItem -LiteralPath $BackupDirectory -Filter 'weverein-*.db' -File -ErrorAction SilentlyContinue)
+            $backups = @(Get-ChildItem -LiteralPath $BackupDirectory -Filter 'weverein-*.zip' -File -ErrorAction SilentlyContinue)
             if ($backups.Count -gt 0) { return $backups[0].FullName }
         }
         Start-Sleep -Seconds 2

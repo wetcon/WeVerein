@@ -101,7 +101,7 @@ function Test-Lifecycle([bool]$Https) {
         $webPushJson = & $curl -k -s -b $cookieFile "$baseUrl/api/organization/web-push-settings"
         Assert-True ("$webPushJson" -match '"isConfigured":true' -and "$webPushJson" -match '"hasPrivateKey":true' -and "$webPushJson" -match '"usesFallback":false' -and "$webPushJson" -match '"subject":"mailto:admin@example.org"') "$name`: Web Push ist mit erzeugtem VAPID-Schluesselpaar konfiguriert"
         Assert-True ((Get-Status @("$baseUrl/")) -eq '200') "$name`: Oberflaeche wird ausgeliefert"
-        Assert-True (@(Get-ChildItem $backups -Filter 'weverein-*.db').Count -gt 0) "$name`: erste Sicherung vorhanden"
+        Assert-True (@(Get-ChildItem $backups -Filter 'weverein-*.zip' -File).Count -gt 0) "$name`: erste Sicherung vorhanden"
         $environment = & docker inspect "$project-api-1" --format '{{json .Config.Env}}'
         Assert-True (-not "$environment".Contains('Installer-Test-2026')) "$name`: kein Administratorkennwort im Container"
         Assert-True (-not "$environment".Contains('Bootstrap__WebPushGenerateKeyPair')) "$name`: keine Web-Push-Bootstrap-Angabe im Container"

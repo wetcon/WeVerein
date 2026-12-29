@@ -68,6 +68,7 @@ export type RangeDraft = {
  * Wendet eine Eingabe der Beginnzeit auf einen Zeitraum an: Die Endezeit wird auf
  * Beginn plus Standarddauer gesetzt, solange sie leer ist, noch dem automatischen
  * Vorschlag entspricht oder fehlt. Eine vom Anwender geänderte Endezeit bleibt erhalten.
+ * Zwischenwerte des Browsers werden über die separaten Feld-Handler im Formular abgefangen.
  */
 export function applyStartTimeChange<T extends RangeDraft>(draft: T, startsAtLocal: string, hours = DEFAULT_END_OFFSET_HOURS): T & RangeDraft {
   const suggested = defaultEndForStart(startsAtLocal, hours)

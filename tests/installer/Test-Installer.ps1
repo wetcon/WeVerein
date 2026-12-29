@@ -104,7 +104,10 @@ function Test-Lifecycle([bool]$Https) {
         Assert-True (@(Get-ChildItem $backups -Filter 'weverein-*.zip' -File).Count -gt 0) "$name`: erste Sicherung vorhanden"
         $environment = & docker inspect "$project-api-1" --format '{{json .Config.Env}}'
         Assert-True (-not "$environment".Contains('Installer-Test-2026')) "$name`: kein Administratorkennwort im Container"
-        Assert-True (-not "$environment".Contains('Bootstrap__WebPushGenerateKeyPair')) "$name`: keine Web-Push-Bootstrap-Angabe im Container"
+        # Docker kann in Config.Env auch Namen ohne Wert aufführen, die im Container nicht gesetzt sind.
+        $containerEnvironment = & docker exec "$project-api-1" printenv
+        Assert-True ($LASTEXITCODE -eq 0) "$name`: Container-Umgebung lesbar"
+        Assert-True (-not ($containerEnvironment -cmatch '^Bootstrap__WebPush(GenerateKeyPair|Subject)=')) "$name`: keine Web-Push-Bootstrap-Angabe im Container"
         $configuration = [System.IO.File]::ReadAllText((Join-Path $directory '.env'))
         Assert-True (-not $configuration.Contains($password) -and -not $configuration.Contains($certificatePassword)) "$name`: keine Kennwoerter in .env"
         Assert-True (-not $configuration.Contains('Bootstrap__WebPush')) "$name`: keine Web-Push-Bootstrap-Angabe in .env"

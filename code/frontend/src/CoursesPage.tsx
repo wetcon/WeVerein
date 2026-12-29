@@ -196,7 +196,7 @@ function money(value: number, currency = 'EUR') {
 /** Erzeugt einen leeren Kursentwurf mit einem Standardtermin. */
 function emptyDraft(): CourseDraft {
   const start = futureLocal(72)
-  const end = futureLocal(74)
+  const end = addHoursLocal(start, 1)
   return {
     title: '', description: '', category: '', locationName: '', memberPrice: '60', externalPrice: '80', currency: 'EUR',
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',

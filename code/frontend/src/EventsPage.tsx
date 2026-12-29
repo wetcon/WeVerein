@@ -45,6 +45,7 @@ type EventDraft = {
   description: string
   startsAtLocal: string
   endsAtLocal: string
+  defaultEndsAtLocal?: string
   locationName: string
   visibility: string
   targetGroupIds: string[]
@@ -104,6 +105,16 @@ function toLocalInput(value: string | null) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
+/** Verschiebt einen lokalen datetime-local-Wert um die angegebene Stundenzahl. */
+function addHoursLocal(value: string, hours: number) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const shifted = new Date(date.getTime() + hours * 3_600_000)
+  const offset = shifted.getTimezoneOffset() * 60_000
+  return new Date(shifted.getTime() - offset).toISOString().slice(0, 16)
+}
+
 /** Liefert die deutsche Bezeichnung einer Terminsichtbarkeit. */
 function visibilityLabel(value: string) {
   return value === 'Public' ? 'Öffentlich' : value === 'Group' ? 'Gruppenbezogen' : 'Vereinsintern'
@@ -114,10 +125,17 @@ function participationLabel(value: string) {
   return value === 'Confirmed' ? 'Bestätigt' : value === 'Declined' ? 'Abgesagt' : 'Offen'
 }
 
-/** Erstellt einen leeren Terminentwurf. */
+/** Erzeugt einen lokalen datetime-local-Wert für eine künftige Zeit. */
+function futureLocal(hours: number) {
+  const date = new Date(Date.now() + hours * 3_600_000)
+  const offset = date.getTimezoneOffset() * 60_000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
+}
+
+/** Erstellt einen leeren Terminentwurf mit Standard-Endzeit eine Stunde nach dem Standard-Beginn. */
 function emptyDraft(): EventDraft {
   return {
-    title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationName: '',
+    title: '', description: '', startsAtLocal: '', endsAtLocal: addHoursLocal(futureLocal(72), 1), locationName: '',
     visibility: 'Internal', targetGroupIds: [], capacity: '',
   }
 }
@@ -446,8 +464,8 @@ export default function EventsPage({
               <label className="dt-field"><span className="dt-field__label">Titel</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <div className="event-form-grid">
-                <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => setDraft({ ...draft, startsAtLocal: event.target.value })} /></label>
-                <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => setDraft({ ...draft, endsAtLocal: event.target.value })} /></label>
+                <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => { const startsAtLocal = event.target.value; setDraft({ ...draft, startsAtLocal, endsAtLocal: !draft.endsAtLocal || draft.endsAtLocal === draft.defaultEndsAtLocal ? addHoursLocal(startsAtLocal, 1) : draft.endsAtLocal, defaultEndsAtLocal: addHoursLocal(startsAtLocal, 1) }) }} /></label>
+                <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => setDraft({ ...draft, endsAtLocal: event.target.value, defaultEndsAtLocal: '' })} /></label>
               </div>
               <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value })}>
                 <option value="Internal">Vereinsintern</option><option value="Public">Öffentlich</option><option value="Group">Gruppenbezogen</option>

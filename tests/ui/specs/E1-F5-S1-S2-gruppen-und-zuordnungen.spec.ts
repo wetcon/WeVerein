@@ -144,3 +144,27 @@ test('Gruppe als verbandsmeldungsrelevant markieren und wieder entfernen', async
   await row.getByRole('button', { name: 'Bearbeiten' }).click()
   await expect(relevant).toBeChecked()
 })
+
+/** Prüft die Kartenansicht der Gruppenliste auf schmalen Fenstern ohne horizontales Scrollen der Seite. */
+test('Gruppenliste zeigt auf schmalen Fenstern Karten ohne horizontales Scrollen', async ({ page }) => {
+  await new MembersListPage(page).signIn()
+  expect((await page.request.post('/api/groups', { data: { name: 'Kartenfußball', description: 'Fußballabteilung', sportDivisionCode: '09' } })).ok()).toBeTruthy()
+  await page.getByRole('button', { name: 'Administration', exact: true }).click()
+  await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 800 })
+
+  await expect(page.locator('.admin-group-table')).toBeHidden()
+  const card = page.locator('.admin-group-card').filter({ hasText: 'Kartenfußball' })
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('Fußballabteilung')
+  await expect(card).toContainText('09')
+  await card.getByRole('button', { name: 'Zuordnungen anzeigen' }).click()
+  await expect(page.getByRole('heading', { name: 'Zuordnungen: Kartenfußball' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await card.getByLabel('Weitere Aktionen für Kartenfußball').click()
+  await expect(card.locator('.admin-group-menu__list')).toBeVisible()
+  await card.getByRole('button', { name: 'Bearbeiten' }).click()
+  await expect(page.getByRole('heading', { name: 'Gruppe bearbeiten' })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await expect(page.locator('.admin-group-table')).toBeVisible()
+})

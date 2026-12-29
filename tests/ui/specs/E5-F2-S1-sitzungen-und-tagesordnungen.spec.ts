@@ -39,6 +39,7 @@ test.describe('S1 Sitzungen und Tagesordnungen vorbereiten', () => {
     const createDialog = page.getByRole('dialog')
     await createDialog.getByLabel('Sitzungstitel').fill('Vorstandssitzung')
     await createDialog.getByLabel('Beginn der Sitzung').fill('2027-08-01T10:00')
+    await expect(createDialog.getByLabel('Ende der Sitzung')).toHaveValue('2027-08-01T11:00')
     await createDialog.getByLabel('Ende der Sitzung').fill('2027-08-01T12:00')
     await createDialog.getByRole('button', { name: 'Sitzung speichern' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Die Sitzung wurde angelegt.' })).toBeVisible()

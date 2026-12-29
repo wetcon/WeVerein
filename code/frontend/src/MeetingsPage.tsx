@@ -37,6 +37,16 @@ function emptyDraft(): MeetingDraft {
   return { title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationName: '', visibility: 'Internal', targetGroupIds: [] }
 }
 
+/** Verschiebt einen lokalen datetime-local-Wert um die angegebene Stundenzahl. */
+function addHoursLocal(value: string, hours: number) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const shifted = new Date(date.getTime() + hours * 3_600_000)
+  const offset = shifted.getTimezoneOffset() * 60_000
+  return new Date(shifted.getTime() - offset).toISOString().slice(0, 16)
+}
+
 /** Zeigt die Sitzungsliste, legt Sitzungen an und öffnet Protokolle als eingebettete Seite. */
 export default function MeetingsPage({
   email, organizationName, organizationLogoUrl, organizationLogoError, canRead, canWrite, permissions, busy,
@@ -239,7 +249,7 @@ export default function MeetingsPage({
               <label className="dt-field"><span className="dt-field__label">Sitzungstitel</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <div className="event-form-grid">
-                <label className="dt-field"><span className="dt-field__label">Beginn der Sitzung</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => setDraft({ ...draft, startsAtLocal: event.target.value })} /></label>
+                <label className="dt-field"><span className="dt-field__label">Beginn der Sitzung</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => { const startsAtLocal = event.target.value; setDraft({ ...draft, startsAtLocal, endsAtLocal: draft.endsAtLocal || addHoursLocal(startsAtLocal, 1) }) }} /></label>
                 <label className="dt-field"><span className="dt-field__label">Ende der Sitzung</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => setDraft({ ...draft, endsAtLocal: event.target.value })} /></label>
               </div>
               <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value })}>

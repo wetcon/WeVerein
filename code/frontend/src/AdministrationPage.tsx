@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import { OrganizationLogoView } from './OrganizationBrand'
 import OperationsPage from './OperationsPage'
+import NavigationIcon from './NavigationIcon'
 import { isValidIban, normalizeIban } from './iban'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
@@ -435,6 +436,7 @@ function AdministrationPage({
     contributionGroupIds: [] as string[],
   })
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
+  const [groupMenuId, setGroupMenuId] = useState<string | null>(null)
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null)
   const [groupAssignments, setGroupAssignments] = useState<GroupAssignment[]>([])
   const [assignmentPersonType, setAssignmentPersonType] = useState<'Member' | 'Administrator'>(
@@ -1564,11 +1566,11 @@ function AdministrationPage({
                           <h3>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</h3>
                           {group.description && <p className="dt-muted">{group.description}</p>}
                         </div>
-                        {canWrite && !group.isMainGroup && <details className="admin-group-menu">
-                          <summary className="dt-btn dt-btn--secondary" aria-label={`Aktionen für ${group.name}`}>Aktionen</summary>
+                        {canWrite && !group.isMainGroup && <details className="admin-group-menu" open={groupMenuId === group.groupId} onToggle={(event) => setGroupMenuId(event.currentTarget.open ? group.groupId : (current) => current === group.groupId ? null : current)}>
+                          <summary className="dt-iconbtn admin-group-menu__trigger" aria-label={`Weitere Aktionen für ${group.name}`} title="Weitere Aktionen"><NavigationIcon name="more" /></summary>
                           <div className="admin-group-menu__list">
-                            <button type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button>
-                            <button type="button" className="dt-error" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button>
+                            <button type="button" onClick={() => { setGroupMenuId(null); startGroupEdit(group) }}>Bearbeiten</button>
+                            <button type="button" className="dt-error" onClick={() => { setGroupMenuId(null); setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button>
                           </div>
                         </details>}
                       </div>

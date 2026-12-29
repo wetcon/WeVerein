@@ -195,7 +195,7 @@ Die Wiederherstellung ist nicht Bestandteil der Anwendung. Für die Windows-Dien
 2. Sicherung mit Prüfsumme und SQLite-Headerprüfung in den Datenordner wiederherstellen; `Restore-WeVereinBackup.ps1` legt die bisherige Datenbank samt WAL-Dateien mit Zeitstempel beiseite:
    ```powershell
    .\Restore-WeVereinBackup.ps1 `
-     -BackupFile D:\WeVerein-Daten\backups\weverein-weverein-20261227-120000-....db `
+     -BackupFile D:\WeVerein-Daten\backups\weverein-weverein-20261227-120000-....zip `
      -DatabasePath D:\WeVerein-Daten\data\weverein.db `
      -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
    ```

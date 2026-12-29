@@ -318,6 +318,22 @@ function Test-ExistingDatabaseDetection([string]$RootDirectory) {
     Assert-True (-not (Test-ExistingDatabase $dataDirectory)) 'Fremde Datei wird nicht als SQLite-Datenbank erkannt'
 }
 
+# Prueft, dass die erste Sicherung als ZIP-Archiv erkannt wird.
+function Test-BackupArtifactDetection([string]$RootDirectory) {
+    $backupDirectory = Join-Path $RootDirectory 'backups'
+    New-Item -ItemType Directory -Force -Path $backupDirectory | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $backupDirectory 'weverein-weverein-20261229-120000-abc.zip'), 'archiv')
+    $found = Wait-BackupArtifact $backupDirectory 5
+    Assert-True ($found -like '*.zip') 'Erste Sicherung wird als ZIP-Archiv erkannt'
+
+    $dbOnly = Join-Path $RootDirectory 'backups-db-only'
+    New-Item -ItemType Directory -Force -Path $dbOnly | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $dbOnly 'weverein-weverein-20261229-120000-abc.db'), 'alt')
+    $failed = $false
+    try { Wait-BackupArtifact $dbOnly 1 | Out-Null } catch { $failed = $true }
+    Assert-True $failed 'Alte Sicherung als .db wird nicht mehr als aktuelle Sicherung erkannt'
+}
+
 # Prueft die Sicherung der SQLite-Datenbank samt WAL- und SHM-Dateien.
 function Test-DatabaseCopy([string]$RootDirectory) {
     $sourceDirectory = Join-Path $RootDirectory 'db-source'
@@ -344,6 +360,7 @@ try {
     Test-ExistingDatabaseDetection $temporaryRoot
     Test-InstallationParameters $temporaryRoot
     Test-WebPushParameters $temporaryRoot
+    Test-BackupArtifactDetection $temporaryRoot
     Test-DatabaseCopy $temporaryRoot
     $previousExitCode = $global:LASTEXITCODE
     try {

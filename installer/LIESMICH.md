@@ -64,7 +64,7 @@ Datenbank und Konfiguration werden vorher in den Sicherungsordner unter `vor-upd
 
 ```powershell
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml stop
-powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFile C:\WeVerein\backups\<Datei>.db -DatabasePath C:\WeVerein\data\weverein.db
+powershell -ExecutionPolicy Bypass -File .\Restore-WeVereinBackup.ps1 -BackupFile C:\WeVerein\backups\<Datei>.zip -DatabasePath C:\WeVerein\data\weverein.db
 docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml start
 ```
 

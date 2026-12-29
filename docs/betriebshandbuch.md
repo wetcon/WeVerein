@@ -43,7 +43,7 @@ In der Windows-Dienst-Variante ist `/api/health/ready` bei aktivem HTTPS unter `
 7. Bei einem fehlgeschlagenen Update den Dienst beziehungsweise die Container stoppen und die Datenbank gemäß Wiederherstellung zurückspielen. Die Anwendung führt keine automatische Rückwärtsmigration aus.
 
 ## Sicherung und Wiederherstellung
-Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
+Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Jede Sicherung ist ein ZIP-Archiv `weverein-*.zip` mit der Datenbank `datenbank.db` und dem Ordner `Dateiablage`. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
 
 ### Wiederherstellung durch den Betreiber
 Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installer/Restore-WeVereinBackup.ps1` unterstützt den Betreiber außerhalb der Anwendung:
@@ -55,7 +55,7 @@ Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installe
 2. Sicherungsdatei mit Prüfsumme prüfen und wiederherstellen:
    ```powershell
    .\Restore-WeVereinBackup.ps1 `
-     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....db `
+     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....zip `
      -DatabasePath C:\WeVerein\data\weverein.db `
      -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
    ```

@@ -6,23 +6,47 @@ import { notifications } from './notificationApi'
 type Notice = { id: string; kind: string; createdAt: string; readAt: string | null; title: string; startsAt: string; changes: string }
 type Inbox = { items: Notice[]; unreadCount: number; total: number }
 type Device = { id: string; label: string; current: boolean; createdAt: string }
-type Settings = { channels: Record<string, boolean>; enabled: boolean; publicKey?: string; simulated: boolean }
+/** Beschreibt die für die Push-Freigabe relevanten Serverangaben des Mitgliederkontos. */
+export type NotificationSettings = { channels: Record<string, boolean>; enabled: boolean; publicKey?: string; simulated: boolean }
+type Settings = NotificationSettings
 
-/** Zeigt nur erfolgreich ermittelte Ungelesen-Zähler. */
+/** Zeigt nur erfolgreich ermittelte Ungelesen-Zähler und lädt sie auch bei Rückkehr in die App neu. */
 export function NoticeBell({ open }: { open: () => void }) {
   const [count, setCount] = useState<number>()
   useEffect(() => {
     let active = true
-    /** Aktualisiert den Stand auch nach Rückkehr aus einer anderen App. */
-    const refresh = () => void notifications<Inbox>().then(result => { if (active) setCount(result.unreadCount) }).catch(() => {})
+    /** Aktualisiert den Stand auch nach Rückkehr aus einer anderen App oder einem Hintergrundtab. */
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      void notifications<Inbox>().then(result => { if (active) setCount(result.unreadCount) }).catch(() => {})
+    }
     refresh()
     window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
     const timer = window.setInterval(refresh, 60000)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [])
   return <button className="member-top__action member-bell" type="button" onClick={open} aria-label={count ? `Benachrichtigungen, ${count} ungelesen` : 'Benachrichtigungen'}>
     <NavigationIcon name="notifications" />{count ? <span className="member-count">{count}</span> : null}
   </button>
+}
+
+/** Liefert die Art der iOS-Ausführung, weil Web Push dort nur in der installierten App mit HTTPS und nach Freigabe funktioniert. */
+function applePlatform(): 'ios' | 'ipados' | '' {
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return 'ios'
+  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return 'ipados'
+  return ''
+}
+
+/** Prüft, ob die Web-App als eigenständige App läuft, einschließlich der iOS-Safari-Kennzeichnung. */
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
 }
 
 /** Erklärt fehlende Voraussetzungen, ohne vorab eine Berechtigung anzufordern. */
@@ -30,10 +54,18 @@ function pushProblem(settings: Settings) {
   if (settings.simulated) return ''
   if (!window.isSecureContext) return 'Für Push auf diesem Gerät ist HTTPS erforderlich.'
   if (!settings.enabled) return 'Web Push ist auf diesem Server nicht eingerichtet.'
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches)
-    return 'Bitte installieren Sie WeVerein über „Zum Home-Bildschirm“ und starten Sie die App dort.'
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'Dieser Browser unterstützt Web Push nicht. Bitte verwenden Sie einen aktuellen Browser.'
-  return Notification.permission === 'denied' ? 'Push ist blockiert. Erlauben Sie Benachrichtigungen in den Website-Einstellungen.' : ''
+  const apple = applePlatform()
+  if (apple) {
+    if (!isStandalone()) return 'Bitte installieren Sie WeVerein auf dem Home-Bildschirm und starten Sie die App dort. Push funktioniert auf iPhone und iPad nur in der installierten Web-App.'
+    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window))
+      return 'Diese iOS-Version unterstützt Web Push noch nicht. Bitte aktualisieren Sie auf iOS 16.4 oder neuer.'
+  } else if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) {
+    return 'Dieser Browser unterstützt Web Push nicht. Bitte verwenden Sie einen aktuellen Browser.'
+  }
+  return Notification.permission === 'denied'
+    ? (apple ? 'Push ist für diese App blockiert. Erlauben Sie Mitteilungen für WeVerein in den iOS-Einstellungen.'
+      : 'Push ist blockiert. Erlauben Sie Benachrichtigungen in den Website-Einstellungen.')
+    : ''
 }
 
 /** Registriert nach einem Tastendruck das aktuelle Browserabonnement oder ein isoliertes Testgerät. */
@@ -48,6 +80,27 @@ async function activate(settings: Settings, label: string) {
   const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: settings.publicKey })
   const { endpoint, keys } = subscription.toJSON()
   await notifications('/devices', 'POST', { label, endpoint, ...keys })
+}
+
+/** Meldet ein bereits freigegebenes Browserabonnement erneut beim Backend an, etwa nach einer Sitzungsänderung oder einem Browsertausch. */
+async function renew(registration: ServiceWorkerRegistration, label: string) {
+  const subscription = await registration.pushManager.getSubscription()
+  if (!subscription) throw new Error()
+  const { endpoint, keys } = subscription.toJSON()
+  await notifications('/devices', 'POST', { label, endpoint, ...keys })
+}
+
+/** Prüft, ob dieses Gerät bereits Push darf, und bringt dann ein veraltetes oder fehlendes Abonnement mit dem Serverstand in Einklang. */
+export async function syncPushDevice(settings: Settings, label: string): Promise<boolean> {
+  if (settings.simulated) return false
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
+  if (!('serviceWorker' in navigator && 'PushManager' in window)) return false
+  const [registration, devices] = await Promise.all([navigator.serviceWorker.ready, notifications<Device[]>('/devices')])
+  const current = devices.find(device => device.current)
+  const subscription = await registration.pushManager.getSubscription()
+  if (!current && !subscription) return false
+  await renew(registration, current?.label ?? label)
+  return true
 }
 
 /** Verbindet die persönliche Liste, die Kanalwahl und die Geräteverwaltung im Mitgliederprofil. */

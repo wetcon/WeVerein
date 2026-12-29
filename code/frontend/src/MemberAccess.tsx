@@ -10,7 +10,7 @@ import LoginOrganization from './LoginOrganization'
 import PasswordReset from './PasswordReset'
 import MemberForum from './MemberForum'
 import MemberFiles from './MemberFiles'
-import MemberNotifications, { NoticeBell } from './MemberNotifications'
+import MemberNotifications, { NoticeBell, type NotificationSettings, syncPushDevice } from './MemberNotifications'
 import { notifications } from './notificationApi'
 import { exchangeRequest, portalDatePart, portalDateTime, portalError } from './memberPortalFormat'
 import { MEMBER_APP_HELP_URL } from './help'
@@ -678,12 +678,12 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
 
   const hasOverview = overview !== null
 
-  /** Öffnet eine serverseitig geprüfte Referenz mit dem aktuellen Terminstand. */
+  /** Öffnet eine serverseitig geprüfte Referenz mit dem aktuellen Terminstand und hält die Terminliste sichtbar. */
   async function openNotice(id: string, replace = false, signal?: AbortSignal) {
     try {
       const target = await notifications<{ eventId: string }>(`/${encodeURIComponent(id)}/open`, 'POST')
       if (signal?.aborted) return
-      setEventsTab('overview'); setEventList({ status: 'loading' })
+      setEventsTab('overview')
       navigate({ tab: 'events', view: 'event', id: target.eventId }, replace)
       void loadEvents()
     } catch (cause) {
@@ -779,9 +779,27 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   useEffect(() => {
     if (!hasOverview) return
     let controller: AbortController | null = null
-    /** Aktualisiert beim Zurückkehren die Beitragsdaten, ohne Formulare zurückzusetzen. */
+    let running = false
+    let lastRefresh = 0
+    /** Gleicht das Browserabonnement mit dem Server ab, wenn die App in den Vordergrund kommt; die Mitgliedersitzung und die Gerätefreigabe müssen dafür bereits bestehen. */
+    const syncDevice = async () => {
+      if (running || document.visibilityState === 'hidden') return
+      running = true
+      try {
+        const settings = await notifications<NotificationSettings>('/preferences')
+        await syncPushDevice(settings, 'Mein Gerät')
+      } catch {
+        // Ohne Sitzung oder bei Netzwerkfehlern wird der Abgleich beim nächsten Wechsel erneut versucht.
+      } finally { running = false }
+    }
+    /** Aktualisiert beim Zurückkehren Termine, Beitragsdaten und das Pushabonnement, ohne Formulare zurückzusetzen oder bei Fokussierung doppelt zu laden. */
     const refreshOverview = () => {
       if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastRefresh < 2000) return
+      lastRefresh = now
+      void loadEvents()
+      void syncDevice()
       controller?.abort()
       controller = new AbortController()
       const active = controller
@@ -800,10 +818,14 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     }
     document.addEventListener('visibilitychange', refreshOverview)
     window.addEventListener('focus', refreshOverview)
+    window.addEventListener('online', refreshOverview)
+    const syncTimer = window.setInterval(refreshOverview, 60_000)
     return () => {
       controller?.abort()
+      window.clearInterval(syncTimer)
       document.removeEventListener('visibilitychange', refreshOverview)
       window.removeEventListener('focus', refreshOverview)
+      window.removeEventListener('online', refreshOverview)
     }
   }, [hasOverview])
 

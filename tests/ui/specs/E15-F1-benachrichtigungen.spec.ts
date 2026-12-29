@@ -49,6 +49,36 @@ test('Terminabsage erscheint einmal und öffnet den abgesagten Termin', async ({
   } finally { await ada.context.close() }
 })
 
+/** Prüft, dass ein neu veröffentlichter Termin im laufenden Mitgliederbereich ohne Neuanmeldung erscheint und der Zähler nachlädt. */
+test('Neuer Termin erscheint im laufenden Mitgliederbereich ohne Neuanmeldung', async ({ page, browser }) => {
+  await page.goto('/?bereich=mitglieder')
+  await page.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+  await page.getByLabel('Passwort').fill('TestPassword123!')
+  await page.getByRole('button', { name: 'Anmelden' }).click()
+  await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+  const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+  try {
+    const member = ada.page
+    await member.getByRole('button', { name: 'Start', exact: true }).click()
+    const created = await page.request.post('/api/events', { data: {
+      title: 'Neue Trainingsrunde', startsAt: new Date(Date.now() + 3_600_000), endsAt: new Date(Date.now() + 7_200_000),
+    } })
+    expect(created.ok()).toBeTruthy()
+    const { eventId } = await created.json() as { eventId: string }
+    await member.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(member.getByRole('region', { name: 'Nächster Termin' }).getByRole('button', { name: 'Zusagen' })).toBeVisible()
+    await expect(member.getByRole('region', { name: 'Nächster Termin' })).toContainText('Neue Trainingsrunde')
+    await member.getByRole('region', { name: 'Nächster Termin' }).getByRole('button', { name: 'Zusagen' }).click()
+    await expect(member.getByRole('status')).toContainText('Die Teilnahme wurde bestätigt.')
+    const updated = await page.request.patch(`/api/events/${eventId}`, { data: {
+      title: 'Neue Trainingsrunde', startsAt: new Date(Date.now() + 5_400_000), endsAt: new Date(Date.now() + 9_000_000),
+    } })
+    expect(updated.ok()).toBeTruthy()
+    await member.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(member.getByRole('button', { name: 'Benachrichtigungen, 1 ungelesen' })).toBeVisible()
+  } finally { await ada.context.close() }
+})
+
 /** Prüft die Gerätefreigabe und den Widerruf ohne einen externen Push-Dienst. */
 test('Mitglied aktiviert und entfernt ein simuliertes Gerät', async ({ page, browser }) => {
   await page.goto('/?bereich=mitglieder')

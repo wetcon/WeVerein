@@ -1,9 +1,9 @@
-const CACHE_NAME = 'weverein-shell-v3'
+const CACHE_NAME = 'weverein-shell-v4'
 
 self.addEventListener('push', (event) => {
   const { kind, id } = event.data?.json() ?? {}
   const body = kind === 'Changed' ? 'Ein Termin wurde geändert.' : kind === 'Cancelled' ? 'Ein Termin wurde abgesagt.' : 'Testnachricht'
-  event.waitUntil(self.registration.showNotification('WeVerein', { body, icon: '/icon-192.png', tag: id || 'test', data: id }))
+  event.waitUntil(self.registration.showNotification('WeVerein', { body, icon: '/icon-192.png', badge: '/icon-192.png', tag: id || 'test', data: id }))
 })
 
 self.addEventListener('notificationclick', (event) => {

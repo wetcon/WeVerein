@@ -41,6 +41,16 @@ export function addHoursLocal(value: string, hours: number) {
   return date ? formatLocalInput(new Date(date.getTime() + hours * 3_600_000)) : ''
 }
 
+/**
+ * Prüft, ob ein `datetime-local`-Wert vollständig nach `YYYY-MM-DDTHH:mm` vorliegt und ein
+ * gültiges Datum mit gültiger Uhrzeit beschreibt. Segment-Zwischenwerte des Browsers sind ungültig.
+ */
+export function isValidLocalInput(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return false
+  const date = new Date(value)
+  return !Number.isNaN(date.getTime()) && formatLocalInput(date) === value
+}
+
 /** Liefert die Standard-Endezeit zu einer Beginnzeit und optionaler Dauer; eine leere Beginnzeit bleibt leer. */
 export function defaultEndForStart(start: string, hours = DEFAULT_END_OFFSET_HOURS) {
   return addHoursLocal(start, hours)

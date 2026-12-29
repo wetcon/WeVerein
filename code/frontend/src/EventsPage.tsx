@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import LocationInput from './LocationInput'
-import { addHoursLocal, applyEndTimeChange, applyStartTimeChange, futureLocal, toLocalInput } from './localDateTime'
+import { applyEndTimeChange, applyStartTimeChange, isValidLocalInput, toLocalInput } from './localDateTime'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
@@ -108,10 +108,10 @@ function participationLabel(value: string) {
   return value === 'Confirmed' ? 'Bestätigt' : value === 'Declined' ? 'Abgesagt' : 'Offen'
 }
 
-/** Erstellt einen leeren Terminentwurf mit Standard-Endzeit eine Stunde nach dem Standard-Beginn. */
+/** Erstellt einen leeren Terminentwurf; die Endezeit bleibt leer, bis die Beginnzeit eingegeben wird. */
 function emptyDraft(): EventDraft {
   return {
-    title: '', description: '', startsAtLocal: '', endsAtLocal: addHoursLocal(futureLocal(72), 1), locationName: '',
+    title: '', description: '', startsAtLocal: '', endsAtLocal: '', locationName: '',
     visibility: 'Internal', targetGroupIds: [], capacity: '',
   }
 }
@@ -440,8 +440,8 @@ export default function EventsPage({
               <label className="dt-field"><span className="dt-field__label">Titel</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <div className="event-form-grid">
-                <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => setDraft(applyStartTimeChange(draft, event.target.value))} /></label>
-                <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => setDraft(applyEndTimeChange(draft, event.target.value))} /></label>
+                <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => { if (isValidLocalInput(event.target.value) || event.target.value === '') setDraft(applyStartTimeChange(draft, event.target.value)) }} /></label>
+                <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => { if (isValidLocalInput(event.target.value) || event.target.value === '') setDraft(applyEndTimeChange(draft, event.target.value)) }} /></label>
               </div>
               <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value })}>
                 <option value="Internal">Vereinsintern</option><option value="Public">Öffentlich</option><option value="Group">Gruppenbezogen</option>

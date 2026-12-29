@@ -140,13 +140,16 @@ test.describe('S1 Termine veröffentlichen', () => {
     const dialog = page.getByRole('dialog')
     const start = dialog.getByLabel('Beginn')
     const end = dialog.getByLabel('Ende')
-    await end.fill('')
-    await new MeetingsAdminPage(page).expectDefaultEndTime(start, end, '2027-06-01T23:30', '2027-06-02T00:30')
+    await expect(end).toHaveValue('')
+    await start.fill('2027-06-01T18:00')
+    await expect(end).toHaveValue('2027-06-01T19:00')
     await start.fill('2027-06-01T20:00')
     await expect(end).toHaveValue('2027-06-01T21:00')
     await end.fill('2027-06-02T02:00')
     await start.fill('2027-06-01T18:00')
     await expect(end).toHaveValue('2027-06-02T02:00')
+    await end.fill('')
+    await new MeetingsAdminPage(page).expectDefaultEndTime(start, end, '2027-06-01T23:30', '2027-06-02T00:30')
   })
 
   /**

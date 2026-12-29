@@ -38,7 +38,7 @@ test('Mobile Startseite zeigt Vereinslogo, Termin und Beiträge mit Wiederholung
     const nav = portal.getByRole('navigation', { name: 'Mitgliederbereich' })
     await expect(nav.getByRole('button')).toHaveText(['Start', 'Termine', 'Beiträge', 'Austausch', 'Profil'])
     await expect(nav.getByRole('button', { name: 'Start' })).toHaveAttribute('aria-current', 'page')
-    await expect(nav).toHaveCSS('position', 'fixed')
+    await expect(nav).toHaveCSS('position', 'sticky')
     await expect(portal.getByText('Guten Tag, Ada Lovelace')).toBeVisible()
     const clubLogo = portal.getByRole('img', { name, exact: true })
     await expect(clubLogo).toBeVisible()

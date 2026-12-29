@@ -1550,13 +1550,48 @@ function AdministrationPage({
                 </section>
                 )
               })()}
-              <section className="dt-tablecard">
+              <section className="dt-tablecard" aria-label="Gruppenliste">
                 <div className="dt-tablecard__head"><span>Gruppen</span><span>{groups.length} Gruppen</span></div>
-                <div className="dt-table-scroll"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>Verbandsmeldung</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
-                  {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.isMainGroup ? 'Nein' : group.isClubAssociationRelevant ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
-                    {canWrite && <td className="admin-actions">{group.isMainGroup ? <><span className="dt-muted">Folgt der Mitgliedschaft</span>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Beitragsgruppe festlegen</button></> : <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button><button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button></>}</td>}</tr>)}
-                  {groups.length === 0 && <tr><td colSpan={canWrite ? 10 : 9}>Keine Gruppen angelegt.</td></tr>}
-                </tbody></table></div>
+                {groups.length === 0 ? <p className="dt-muted">Keine Gruppen angelegt.</p> : <>
+                  <div className="dt-table-scroll admin-group-table"><table className="dt-table"><thead><tr><th>Name</th><th>Beschreibung</th><th>Übergeordnet</th><th>Status</th><th>Beitragsgruppen</th><th>Aufnahmeformular</th><th>Verbandsmeldung</th><th>BLSV-Sparte</th><th>Zuordnungen</th>{canWrite && <th>Aktionen</th>}</tr></thead><tbody>
+                    {groups.map((group) => <tr key={group.groupId}><td>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</td><td>{group.description || '–'}</td><td>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</td><td>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</td><td>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</td><td>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</td><td>{group.isMainGroup ? 'Nein' : group.isClubAssociationRelevant ? 'Ja' : 'Nein'}</td><td>{group.sportDivisionCode || '–'}</td><td><button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button></td>
+                      {canWrite && <td className="admin-actions">{group.isMainGroup ? <><span className="dt-muted">Folgt der Mitgliedschaft</span>{' '}<button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Beitragsgruppe festlegen</button></> : <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button><button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button></>}</td>}</tr>)}
+                  </tbody></table></div>
+                  <ul className="admin-group-cards" aria-label="Gruppen">
+                    {groups.map((group) => <li key={group.groupId} className="admin-group-card" aria-label={group.name}>
+                      <div className="admin-group-card__head">
+                        <div className="admin-group-card__title">
+                          <h3>{group.name}{group.isMainGroup && <span className="dt-muted"> (Vereinsmitgliedschaft)</span>}</h3>
+                          {group.description && <p className="dt-muted">{group.description}</p>}
+                        </div>
+                        {canWrite && !group.isMainGroup && <details className="admin-group-menu">
+                          <summary className="dt-btn dt-btn--secondary" aria-label={`Aktionen für ${group.name}`}>Aktionen</summary>
+                          <div className="admin-group-menu__list">
+                            <button type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button>
+                            <button type="button" className="dt-error" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button>
+                          </div>
+                        </details>}
+                      </div>
+                      <dl className="admin-group-card__meta">
+                        <div><dt>Status</dt><dd>{group.isActive ? 'Aktiv' : 'Deaktiviert'}</dd></div>
+                        <div><dt>Beitragsgruppen</dt><dd>{group.contributionGroupNames?.length ? group.contributionGroupNames.join(', ') : group.contributionGroupName ?? contributionGroups.find((item) => item.contributionGroupId === group.contributionGroupId)?.name ?? '–'}</dd></div>
+                        <div><dt>Aufnahmeformular</dt><dd>{group.showInAdmissionForm ? 'Ja' : 'Nein'}</dd></div>
+                        <div><dt>Verbandsmeldung</dt><dd>{group.isMainGroup ? 'Nein' : group.isClubAssociationRelevant ? 'Ja' : 'Nein'}</dd></div>
+                        <div><dt>BLSV-Sparte</dt><dd>{group.sportDivisionCode || '–'}</dd></div>
+                        <div><dt>Übergeordnet</dt><dd>{groups.find((item) => item.groupId === group.parentGroupId)?.name ?? '–'}</dd></div>
+                      </dl>
+                      <div className="admin-group-card__actions">
+                        <button className="dt-btn dt-btn--secondary" type="button" onClick={() => openGroupAssignments(group.groupId)}>Zuordnungen ({group.groupId === selectedGroupId ? groupAssignments.length : 'anzeigen'})</button>
+                        {canWrite && (group.isMainGroup
+                          ? <span className="dt-muted">Folgt der Mitgliedschaft</span>
+                          : <>
+                              <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startGroupEdit(group)}>Bearbeiten</button>
+                              <button className="dt-btn dt-btn--danger" type="button" onClick={() => { setError(''); setDeleteGroup({ group, confirmationRequired: false }) }}>Löschen</button>
+                            </>)}
+                      </div>
+                    </li>)}
+                  </ul>
+                </>}
               </section>
               {selectedGroupId && (() => {
                 const selectedGroup = groups.find((group) => group.groupId === selectedGroupId)

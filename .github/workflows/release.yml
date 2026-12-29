@@ -23,7 +23,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -69,17 +69,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
       - name: .NET SDK einrichten
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '11.0.x'
       - name: Node.js einrichten
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '26'
+          package-manager-cache: false
       - name: Inno Setup installieren
         shell: pwsh
         run: choco install innosetup --no-progress -y
@@ -95,7 +96,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: ./scripts/New-WindowsServiceSetup.ps1 -Version $env:VERSION -OutputDirectory release
       - name: Setup-Artefakt hochladen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-service-setup
           path: |
@@ -113,7 +114,7 @@ jobs:
       IMAGE_PREFIX: ghcr.io/wetcon
     steps:
       - name: Repository auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
       - name: Images bauen
@@ -141,7 +142,7 @@ jobs:
           Expand-Archive "release/WeVerein-Installer-$env:VERSION-Offline.zip" -DestinationPath release/pruefung
           ./tests/installer/Test-Installer.ps1 -InstallerDirectory "release/pruefung/WeVerein-Installer-$env:VERSION-Offline" -ImagePrefix $env:IMAGE_PREFIX -Version $env:VERSION
       - name: Windows-Dienst-Setup herunterladen
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: windows-service-setup
           path: release

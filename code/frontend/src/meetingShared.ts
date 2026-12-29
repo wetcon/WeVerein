@@ -69,6 +69,7 @@ export type MeetingDraft = {
   description: string
   startsAtLocal: string
   endsAtLocal: string
+  suggestedEndsAtLocal?: string
   locationName: string
   visibility: string
   targetGroupIds: string[]

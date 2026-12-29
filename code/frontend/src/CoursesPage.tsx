@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import EmailLogsPanel from './EmailLogsPanel'
 import LocationInput from './LocationInput'
+import { addHoursLocal, applyEndTimeChange, applyStartTimeChange, formatLocalInput, futureLocal, parseLocalInput, toLocalInput } from './localDateTime'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 import type { CoursesSection } from './CoursesNavigation'
@@ -51,7 +52,9 @@ type CoursePaymentRunSummary = {
   itemCount: number; includedCount: number; skippedCount: number; totalAmount: number; paymentFileId: string | null; fileName: string | null
 }
 type RepeatInterval = 'täglich' | 'wöchentlich' | 'monatlich'
-type SessionDraft = { courseSessionId?: string; title: string; startsAt: string; endsAt: string }
+type SessionDraft = {
+  courseSessionId?: string; title: string; startsAt: string; endsAt: string; suggestedEndsAt?: string
+}
 type CourseDraft = {
   courseId?: string; title: string; description: string; category: string; locationName: string
   memberPrice: string; externalPrice: string; currency: string; minParticipants: string; maxParticipants: string
@@ -98,44 +101,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return await response.json() as T
 }
 
-/** Wandelt einen ISO-Zeitpunkt in einen lokalen Wert für datetime-local-Eingaben um. */
-function toLocalInput(value: string | null) {
-  if (!value) return ''
-  const date = new Date(value)
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
-}
-
-/** Erzeugt einen lokalen datetime-local-Wert für eine künftige Zeit. */
-function futureLocal(hours: number) {
-  const date = new Date(Date.now() + hours * 3_600_000)
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
-}
-
-/** Verschiebt einen lokalen datetime-local-Wert um die angegebene Stundenzahl. */
-function addHoursLocal(value: string, hours: number) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const shifted = new Date(date.getTime() + hours * 3_600_000)
-  const offset = shifted.getTimezoneOffset() * 60_000
-  return new Date(shifted.getTime() - offset).toISOString().slice(0, 16)
-}
-
-/** Liest einen lokalen datetime-local-Wert als lokales Datum. */
-function parseLocalInput(value: string) {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-/** Formatiert ein lokales Datum als datetime-local-Wert. */
-function formatLocalInput(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 /** Liest die Wiederholungsanzahl als ganze Zahl von 0 bis 100. */
 function parseRepeatCount(value: string) {
   const trimmed = value.trim()
@@ -164,13 +129,15 @@ function shiftSessionDate(base: Date, step: number, interval: RepeatInterval) {
     base.getMinutes(), base.getSeconds(), base.getMilliseconds())
 }
 
-/** Erzeugt zusätzliche Termine aus dem ersten Termin anhand von Anzahl und Abstand. */
-function repeatSessions(first: SessionDraft, count: number, interval: RepeatInterval) {
+/** Erzeugt zusätzliche Termine aus dem ersten Termin anhand von Anzahl und Abstand und behält manuell erfasste Termine. */
+function repeatSessions(sessions: SessionDraft[], count: number, interval: RepeatInterval) {
+  const first = sessions[0]
   const start = parseLocalInput(first.startsAt)
   const end = parseLocalInput(first.endsAt)
-  if (!start || !end) return [first]
+  if (!start || !end) return sessions
   const duration = end.getTime() - start.getTime()
-  const result: SessionDraft[] = [first]
+  const manual = sessions.slice(1 + count)
+  const result: SessionDraft[] = [{ ...first }]
   for (let step = 1; step <= count; step++) {
     const nextStart = shiftSessionDate(start, step, interval)
     result.push({
@@ -179,7 +146,7 @@ function repeatSessions(first: SessionDraft, count: number, interval: RepeatInte
       endsAt: formatLocalInput(new Date(nextStart.getTime() + duration)),
     })
   }
-  return result
+  return [...result, ...manual]
 }
 
 /** Formatiert einen Zeitpunkt in deutscher Datums- und Zeitdarstellung. */
@@ -603,7 +570,7 @@ export default function CoursesPage({
                       const parsed = parseRepeatCount(repeatCount)
                       setDraft({
                         ...draft, repeatCount,
-                        sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions[0], parsed, draft.repeatInterval),
+                        sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions, parsed, draft.repeatInterval),
                       })
                     }} />
                   {!repeatCountValid && <span className="dt-field__error" id="course-repeat-count-error" role="alert">Die Anzahl der Terminwiederholungen muss eine ganze Zahl von 0 bis 100 sein.</span>}
@@ -613,7 +580,7 @@ export default function CoursesPage({
                   const parsed = parseRepeatCount(draft.repeatCount)
                   setDraft({
                     ...draft, repeatInterval,
-                    sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions[0], parsed, repeatInterval),
+                    sessions: parsed === null ? draft.sessions : repeatSessions(draft.sessions, parsed, repeatInterval),
                   })
                 }}>{repeatIntervals.map((interval) => <option key={interval} value={interval}>{interval}</option>)}</select></label>
               </div>
@@ -621,13 +588,16 @@ export default function CoursesPage({
                 {draft.sessions.map((session, index) => <div className="course-session-row" key={session.courseSessionId ?? index}>
                   <label className="dt-field"><span className="dt-field__label">Termin {index + 1} Titel</span><input className="dt-input" maxLength={200} value={session.title} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item) })} /></label>
                   <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={session.startsAt} onChange={(event) => {
-                    const startsAt = event.target.value
-                    setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, startsAt, endsAt: item.endsAt || addHoursLocal(startsAt, 1) } : item) })
+                    const next = applyStartTimeChange({ startsAtLocal: session.startsAt, endsAtLocal: session.endsAt, suggestedEndsAtLocal: session.suggestedEndsAt }, event.target.value)
+                    setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, startsAt: next.startsAtLocal, endsAt: next.endsAtLocal, suggestedEndsAt: next.suggestedEndsAtLocal } : item) })
                   }} /></label>
-                  <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={session.endsAt} onChange={(event) => setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, endsAt: event.target.value } : item) })} /></label>
+                  <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={session.endsAt} onChange={(event) => {
+                    const next = applyEndTimeChange({ startsAtLocal: session.startsAt, endsAtLocal: session.endsAt, suggestedEndsAtLocal: session.suggestedEndsAt }, event.target.value)
+                    setDraft({ ...draft, sessions: draft.sessions.map((item, itemIndex) => itemIndex === index ? { ...item, endsAt: next.endsAtLocal, suggestedEndsAt: next.suggestedEndsAtLocal } : item) })
+                  }} /></label>
                   {draft.sessions.length > 1 && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, sessions: draft.sessions.filter((_, itemIndex) => itemIndex !== index) })}>Termin entfernen</button>}
                 </div>)}
-                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, sessions: [...draft.sessions, { title: '', startsAt: futureLocal(72), endsAt: futureLocal(74) }] })}>Termin hinzufügen</button>
+                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { const startsAt = futureLocal(72); setDraft({ ...draft, sessions: [...draft.sessions, { title: '', startsAt, endsAt: addHoursLocal(startsAt, 1) }] }) }}>Termin hinzufügen</button>
               </fieldset>
               <label className="dt-field admin-field-wide"><span className="dt-field__label">Kursleitung</span><input className="dt-input" maxLength={200} placeholder="Frei wählbarer Name" value={draft.leaderName} onChange={(event) => setDraft({ ...draft, leaderName: event.target.value })} /></label>
               <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kursleitung aus der Datenbank</legend>

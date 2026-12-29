@@ -33,7 +33,6 @@ test.describe('S1 Zuordnungsliste importieren und Gruppen zuordnen', () => {
     await navigation.getByRole('button', { name: 'Export', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'BLSV-Bestandserhebung' })).toBeVisible()
     await page.getByRole('button', { name: 'Dialog schließen' }).click()
-    await navigation.getByRole('button', { name: 'BLSV', exact: true }).click()
     await navigation.getByRole('button', { name: 'BLSV-Bestandserhebung', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'BLSV-Bestandserhebung' })).toBeVisible()
     await page.getByRole('button', { name: 'Dialog schließen' }).click()

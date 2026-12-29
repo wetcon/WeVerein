@@ -41,12 +41,13 @@ public sealed class MemberAccessTests
         Assert.True(await service.InviteAsync(org, actor, memberId, default));
         Assert.True(await service.AcceptAsync(new(sender.Token!, "Beispiel123!"), default));
         for (var index = 0; index < 5; index++)
-            Assert.Null(await service.AuthenticateAsync(new("anders@example.invalid", "FalschesPasswort123!"), default));
-        Assert.Null(await service.AuthenticateAsync(new("anders@example.invalid", "Beispiel123!"), default));
-        var account = await db.MemberAccounts.SingleAsync();
-        account.LockedUntil = DateTimeOffset.UtcNow.AddSeconds(-1);
+            Assert.Null(await service.AuthenticateAsync(new("anders@example.invalid", "FalschesPasswort123!"), default, "192.0.2.10"));
+        Assert.Null(await service.AuthenticateAsync(new("anders@example.invalid", "Beispiel123!"), default, "192.0.2.10"));
+        Assert.NotNull(await service.AuthenticateAsync(new("anders@example.invalid", "Beispiel123!"), default, "192.0.2.20"));
+        foreach (var entry in db.MemberLoginEntries)
+            entry.OccurredAt = entry.OccurredAt.AddMinutes(-16);
         await db.SaveChangesAsync();
-        Assert.NotNull(await service.AuthenticateAsync(new("anders@example.invalid", "Beispiel123!"), default));
+        Assert.NotNull(await service.AuthenticateAsync(new("anders@example.invalid", "Beispiel123!"), default, "192.0.2.10"));
         Assert.All(await db.AuditEntries.ToListAsync(), entry => Assert.DoesNotContain("anders@example.invalid", entry.ChangeSummary));
         var logs = await db.EmailLogs.AsNoTracking().ToListAsync();
         Assert.Contains(logs, item => item.Status == "Failed" && item.Module == "member-portal");

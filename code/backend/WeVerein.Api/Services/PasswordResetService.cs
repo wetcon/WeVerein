@@ -51,8 +51,7 @@ public sealed class PasswordResetService(
         var normalized = email.Trim().ToUpperInvariant();
         var account = await db.MemberAccounts.AsNoTracking().SingleOrDefaultAsync(
             item => item.NormalizedEmail == normalized, cancellationToken);
-        if (account is null || account.IsBlocked || account.VerifiedAt is null ||
-            account.LockedUntil > DateTimeOffset.UtcNow || string.IsNullOrWhiteSpace(account.Email))
+        if (account is null || account.IsBlocked || account.VerifiedAt is null || string.IsNullOrWhiteSpace(account.Email))
             return;
         if (!await db.Members.AnyAsync(member => member.OrganizationId == account.OrganizationId &&
                 member.MemberId == account.MemberId && !member.IsDeleted, cancellationToken))
@@ -113,8 +112,6 @@ public sealed class PasswordResetService(
             return false;
         }
         account.PasswordHash = MemberHasher.HashPassword(account, password);
-        account.FailedLogins = 0;
-        account.LockedUntil = null;
         account.SecurityStamp = Guid.NewGuid();
         db.PasswordResetTokens.Remove(reset);
         await db.SaveChangesAsync(cancellationToken);

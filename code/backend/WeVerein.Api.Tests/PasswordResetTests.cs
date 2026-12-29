@@ -112,7 +112,7 @@ public sealed class PasswordResetTests
         Assert.False(await service.ConfirmMemberAsync("ungueltig", newPassword, default));
     }
 
-    /// <summary>Prüft Passwortregeln, Sicherheitsstempel, Fehlversuchssperre und erhaltene administrative Sperren.</summary>
+    /// <summary>Prüft Passwortregeln, Sicherheitsstempel und erhaltene administrative Sperren.</summary>
     [Fact]
     public async Task PasswordResetConfirmUpdatesCredentialsAndKeepsAdministrativeBlocks()
     {
@@ -165,8 +165,6 @@ public sealed class PasswordResetTests
         await DeliverAsync(queue, mailSender);
         var memberToken = ExtractToken(Assert.Single(sender.Messages).Body);
         var account = await db.MemberAccounts.SingleAsync(item => item.MemberAccountId == data.MemberAccountId);
-        account.FailedLogins = 3;
-        account.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(10);
         account.IsBlocked = true;
         await db.SaveChangesAsync();
         var oldMemberStamp = account.SecurityStamp;
@@ -175,8 +173,6 @@ public sealed class PasswordResetTests
         db.ChangeTracker.Clear();
         var updatedAccount = await db.MemberAccounts.AsNoTracking().SingleAsync(item => item.MemberAccountId == data.MemberAccountId);
         Assert.NotEqual(oldMemberStamp, updatedAccount.SecurityStamp);
-        Assert.Equal(0, updatedAccount.FailedLogins);
-        Assert.Null(updatedAccount.LockedUntil);
         Assert.True(updatedAccount.IsBlocked);
         Assert.NotNull(updatedAccount.VerifiedAt);
         Assert.NotEqual(PasswordVerificationResult.Failed,

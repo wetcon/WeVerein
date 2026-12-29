@@ -26,6 +26,9 @@ public interface IFileContentStore
 
     /// <summary>Entfernt den Inhalt eines Schlüssels; fehlende Dateien sind kein Fehler.</summary>
     void Delete(string storageKey);
+
+    /// <summary>Liefert den Dateipfad eines Schlüssels in der Ablage; ungültige Schlüssel lösen ArgumentException aus.</summary>
+    string PathFor(string storageKey);
 }
 
 /// <summary>Legt Dateien unter einem Wurzelordner ab, aufgeteilt nach den ersten zwei Zeichen des Schlüssels.</summary>
@@ -92,7 +95,7 @@ public sealed partial class FileContentStore(string rootDirectory) : IFileConten
     public void Delete(string storageKey) => TryDelete(PathFor(storageKey));
 
     /// <summary>Bildet den Dateipfad zu einem Schlüssel und lehnt alles ab, was kein 32-stelliger Hexwert ist.</summary>
-    private string PathFor(string storageKey)
+    public string PathFor(string storageKey)
     {
         if (!StorageKeyPattern().IsMatch(storageKey)) throw new ArgumentException("Der Speicherschlüssel ist ungültig.");
         return Path.Combine(root, storageKey[..2], storageKey);

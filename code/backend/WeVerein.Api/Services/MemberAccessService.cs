@@ -19,6 +19,8 @@ public sealed class MemberAccessService(
     private static readonly PasswordHasher<MemberAccount> Hasher = new();
     private static readonly MemberAccount Dummy = new() { Email = "dummy", NormalizedEmail = "DUMMY" };
     private static readonly string DummyHash = Hasher.HashPassword(Dummy, "unbekanntesPasswort123!");
+    private const int MemberLockoutAttempts = 5;
+    private const int MemberLockoutMinutes = 15;
 
     /// <summary>Zeigt den gespeicherten Status ohne Einladungstoken oder Passwort.</summary>
     public async Task<MemberAccessResponse?> GetAsync(Guid organizationId, Guid memberId, CancellationToken cancellationToken)
@@ -126,8 +128,6 @@ public sealed class MemberAccessService(
             account.InvitationExpiresAt = DateTimeOffset.UtcNow.AddDays(1);
             account.PasswordHash = null;
             account.VerifiedAt = null;
-            account.FailedLogins = 0;
-            account.LockedUntil = null;
             account.SecurityStamp = Guid.NewGuid();
             accountId = account.MemberAccountId;
             Audit(organizationId, actorId, account.MemberAccountId, "MemberInvitationResent");
@@ -231,8 +231,6 @@ public sealed class MemberAccessService(
         if (account is null) return false;
         if (!account.IsBlocked) throw new DfbNetImportConflictException("Der Zugang ist nicht gesperrt.");
         account.IsBlocked = false;
-        account.FailedLogins = 0;
-        account.LockedUntil = null;
         account.SecurityStamp = Guid.NewGuid();
         Audit(organizationId, actorId, account.MemberAccountId, "MemberAccessUnblocked");
         await db.SaveChangesAsync(cancellationToken);
@@ -268,7 +266,7 @@ public sealed class MemberAccessService(
         return true;
     }
 
-    /// <summary>Prüft Passwort und Kontostatus, sperrt nach Fehlversuchen zeitlich begrenzt und protokolliert den Versuch.</summary>
+    /// <summary>Prüft Passwort und Kontostatus; je Konto und Adresse werden Fehlversuche begrenzt, andere Adressen bleiben unberührt.</summary>
     public async Task<MemberAccount?> AuthenticateAsync(MemberLoginRequest request, CancellationToken cancellationToken,
         string? ipAddress = null, string? device = null)
     {
@@ -282,17 +280,12 @@ public sealed class MemberAccessService(
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
         await db.Entry(account).ReloadAsync(cancellationToken);
         var valid = Hasher.VerifyHashedPassword(account, account.PasswordHash ?? DummyHash, request.Password) != PasswordVerificationResult.Failed;
+        var lockedForAddress = await IsLockedForAddressAsync(account.MemberAccountId, ipAddress, cancellationToken);
         var allowed = !account.IsBlocked && account.VerifiedAt is not null && account.PasswordHash is not null &&
-            !(account.LockedUntil > DateTimeOffset.UtcNow) &&
+            !lockedForAddress &&
             await db.Members.AnyAsync(item => item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId &&
                 !item.IsDeleted, cancellationToken);
         var succeeded = allowed && valid;
-        if (succeeded) { account.FailedLogins = 0; account.LockedUntil = null; }
-        else if (allowed)
-        {
-            account.FailedLogins++;
-            if (account.FailedLogins >= 5) { account.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(15); account.FailedLogins = 0; }
-        }
         db.MemberLoginEntries.Add(new MemberLoginEntry
         {
             MemberLoginEntryId = Guid.NewGuid(), OrganizationId = account.OrganizationId, MemberAccountId = account.MemberAccountId,
@@ -301,6 +294,19 @@ public sealed class MemberAccessService(
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return succeeded ? account : null;
+    }
+
+    /// <summary>Prüft, ob eine Adresse seit dem letzten Erfolg dieses Kontos innerhalb der Sperrzeit die maximale Zahl an Fehlversuchen erreicht hat.</summary>
+    private async Task<bool> IsLockedForAddressAsync(Guid memberAccountId, string? ipAddress, CancellationToken cancellationToken)
+    {
+        var windowStart = DateTimeOffset.UtcNow.AddMinutes(-MemberLockoutMinutes);
+        var attempts = db.MemberLoginEntries.AsNoTracking().Where(item =>
+            item.MemberAccountId == memberAccountId && item.IpAddress == ipAddress && item.OccurredAt > windowStart);
+        var lastSuccess = await attempts.Where(item => item.Result == "Succeeded")
+            .MaxAsync(item => (DateTimeOffset?)item.OccurredAt, cancellationToken);
+        var since = lastSuccess is { } success && success > windowStart ? success : windowStart;
+        var failures = await attempts.CountAsync(item => item.Result == "Failed" && item.OccurredAt > since, cancellationToken);
+        return failures >= MemberLockoutAttempts;
     }
 
     /// <summary>Liefert ausschließlich Namen direkt zugeordneter Mitglieder des eigenen Vereins.</summary>

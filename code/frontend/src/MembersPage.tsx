@@ -7,7 +7,6 @@ import Sidebar from './Sidebar'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 import type { MembersSection } from './MembersNavigation'
-import BlsvExportDialog from './BlsvExportDialog'
 import DfbNetPreview from './DfbNetPreview'
 import DfbNetPaymentDetails from './DfbNetPaymentDetails'
 import EmailLogsPanel from './EmailLogsPanel'
@@ -107,6 +106,15 @@ type MemberHonor = {
   isActive: boolean
   awardedAt: string | null
   comment: string | null
+}
+
+type AnniversaryStages = {
+  ageMinimum: number
+  ageEnabled: boolean
+  ageStages: number[]
+  membershipYearMinimum: number
+  membershipYearsEnabled: boolean
+  membershipYearStages: number[]
 }
 
 type HonorCatalogItem = {
@@ -361,12 +369,15 @@ function MembersPage({
   const [honorFilter, setHonorFilter] = useState<string[]>([])
   const [filterGroups, setFilterGroups] = useState<{ groupId: string; name: string }[]>([])
   const [noBankAccountFilter, setNoBankAccountFilter] = useState(false)
+  const [anniversaryYear, setAnniversaryYear] = useState('')
+  const [anniversaryBasis, setAnniversaryBasis] = useState('Both')
+  const [anniversaryStages, setAnniversaryStages] = useState<AnniversaryStages | null>(null)
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [allSelected, setAllSelected] = useState(false)
   const [excludedIds, setExcludedIds] = useState<string[]>([])
   const [exportFields, setExportFields] = useState<string[]>([])
   const [exportFormat, setExportFormat] = useState<'csv' | 'xml'>('xml')
-  const [blsvExportOpen, setBlsvExportOpen] = useState(false)
   const [exportConfirmed, setExportConfirmed] = useState(false)
   const [exportError, setExportError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -461,6 +472,9 @@ function MembersPage({
     requestJson<HonorCatalogItem[]>('/api/honors')
       .then((items) => { if (active) setHonorCatalog(items) })
       .catch(() => { if (active) setHonorCatalog([]) })
+    requestJson<AnniversaryStages>('/api/organization/anniversary-stages')
+      .then((stages) => { if (active) setAnniversaryStages(stages) })
+      .catch(() => { if (active) setAnniversaryStages(null) })
     return () => { active = false }
   }, [canRead])
   const [saving, setSaving] = useState(false)
@@ -487,7 +501,9 @@ function MembersPage({
   ]
   const canInvite = permissions.includes('members.write') && permissions.includes('administration.write')
   const activeFilterCount = statuses.length + memberTypes.length + honorFilter.length +
-    (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0)
+    (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0) + (anniversaryYear ? 1 : 0)
+  const anniversaryBasisLabel = anniversaryBasis === 'Birthday' ? 'Geburtstag' : anniversaryBasis === 'Membership' ? 'Mitgliedschaft' : 'Beide'
+  const anniversaryYears = Array.from({ length: 61 }, (_, index) => 1995 + index)
   const selectedCount = allSelected ? Math.max(0, totalCount - excludedIds.length) : selectedIds.length
   const isMemberSelected = (memberId: string) => allSelected ? !excludedIds.includes(memberId) : selectedIds.includes(memberId)
   const allVisibleSelected = members.length > 0 && members.every((member) => isMemberSelected(member.memberId))
@@ -534,6 +550,10 @@ function MembersPage({
         if (groupFilter) query.set('GroupId', groupFilter)
         addQueryValues(query, 'HonorIds', honorFilter)
         if (noBankAccountFilter) query.set('HasNoBankAccount', 'true')
+        if (anniversaryYear) {
+          query.set('AnniversaryYear', anniversaryYear)
+          query.set('AnniversaryBasis', anniversaryBasis)
+        }
         if (appliedSearch.trim()) query.set('Search', appliedSearch.trim())
         const result = await requestJson<MemberResponse>(`/api/members?${query.toString()}`)
         if (!active || requestId !== latestListRequest.current) return
@@ -549,7 +569,7 @@ function MembersPage({
     }
     void loadMembers()
     return () => { active = false }
-  }, [accessStatus, appliedSearch, canRead, groupFilter, honorFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
+  }, [accessStatus, anniversaryBasis, anniversaryYear, appliedSearch, canRead, groupFilter, honorFilter, memberTypes, noBankAccountFilter, page, preference, refreshVersion, section, statuses])
 
   useEffect(() => {
     if (!dialog) return
@@ -591,6 +611,7 @@ function MembersPage({
       ...(groupFilter ? { groupId: groupFilter } : {}),
       honorIds: honorFilter,
       ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
+      ...(anniversaryYear ? { anniversaryYear: Number(anniversaryYear), anniversaryBasis } : {}),
       search: appliedSearch.trim(),
     }
   }
@@ -1639,9 +1660,39 @@ function MembersPage({
               </label>
               <button className="visually-hidden" type="submit">Suchen</button>
             </form>
-            <details name="member-popovers" className="member-popover member-filter-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="filter" />Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</summary>
-              <div className="member-popover__panel">
+            <button
+              className={`dt-btn dt-btn--secondary member-filter-toggle${filterPanelOpen ? ' is-open' : ''}`}
+              type="button"
+              aria-expanded={filterPanelOpen}
+              aria-controls="member-filter-panel"
+              onClick={() => setFilterPanelOpen((open) => !open)}
+            >
+              <NavigationIcon name="filter" />Filter und Spalten{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </button>
+          </section>
+
+          <section className="member-filter-panel" aria-label="Filter und Spalten">
+            <button
+              className="member-filter-panel__summary"
+              type="button"
+              aria-expanded={filterPanelOpen}
+              aria-controls="member-filter-panel-body"
+              onClick={() => setFilterPanelOpen((open) => !open)}
+            >
+              <b>Filter und Spalten{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</b>
+              {activeFilterCount > 0 && <span className="member-filter-summary">
+                {statuses.map((status) => <span className="member-filter-chip" key={status}>Status: {status === 'Active' ? 'Aktiv' : 'Ausgetreten'}</span>)}
+                {memberTypes.map((type) => <span className="member-filter-chip" key={type}>Typ: {type === 'Person' ? 'Person' : 'Organisation'}</span>)}
+                {noBankAccountFilter && <span className="member-filter-chip">Keine Bankverbindung</span>}
+                {groupFilter && <span className="member-filter-chip">Gruppe: {filterGroups.find((group) => group.groupId === groupFilter)?.name ?? groupFilter}</span>}
+                {accessStatus && <span className="member-filter-chip">Zugang: {accessStatus === 'WithoutActiveAccess' ? 'Ohne aktiven Zugang' : accessStatus === 'NoAccount' ? 'Kein Zugang' : accessStatus === 'InvitationRequired' ? 'Einladung erforderlich' : accessStatus === 'Invited' ? 'Eingeladen' : accessStatus === 'Active' ? 'Aktiv' : 'Gesperrt'}</span>}
+                {honorFilter.length > 0 && <span className="member-filter-chip">{honorFilter.length} Ehrung{honorFilter.length === 1 ? '' : 'en'}</span>}
+                {anniversaryYear && <span className="member-filter-chip">Jubilare {anniversaryYear}: {anniversaryBasisLabel}</span>}
+              </span>}
+              <span className="member-filter-panel__chev" aria-hidden="true">{filterPanelOpen ? '▴' : '▾'}</span>
+            </button>
+            {filterPanelOpen && <div id="member-filter-panel-body" className="member-filter-panel__body">
+              <div className="member-filter-grid">
                 <fieldset className="member-filter-group">
                   <legend>Status</legend>
                   {['Active', 'Former'].map((status) => (
@@ -1679,17 +1730,6 @@ function MembersPage({
                   </label>
                 </fieldset>
                 <fieldset className="member-filter-group">
-                  <legend>Ehrungen</legend>
-                  {honorCatalog.length === 0
-                    ? <span className="dt-muted">Keine Ehrungen vorhanden.</span>
-                    : honorCatalog.map((honor) => (
-                      <label className="dt-check" key={honor.honorId}>
-                        <input type="checkbox" checked={honorFilter.includes(honor.honorId)} onChange={() => toggleFilter(honorFilter, honor.honorId, setHonorFilter)} />
-                        {honor.name}{!honor.isActive ? ' (deaktiviert)' : ''}
-                      </label>
-                    ))}
-                </fieldset>
-                <fieldset className="member-filter-group">
                   <legend>Zugang</legend>
                   <label className="dt-field">
                     <span className="visually-hidden">Zugang</span>
@@ -1705,20 +1745,59 @@ function MembersPage({
                     </select>
                   </label>
                 </fieldset>
+                <fieldset className="member-filter-group">
+                  <legend>Ehrungen</legend>
+                  {honorCatalog.length === 0
+                    ? <span className="dt-muted">Keine Ehrungen vorhanden.</span>
+                    : honorCatalog.map((honor) => (
+                      <label className="dt-check" key={honor.honorId}>
+                        <input type="checkbox" checked={honorFilter.includes(honor.honorId)} onChange={() => toggleFilter(honorFilter, honor.honorId, setHonorFilter)} />
+                        {honor.name}{!honor.isActive ? ' (deaktiviert)' : ''}
+                      </label>
+                    ))}
+                </fieldset>
+                <fieldset className="member-filter-group member-filter-group--anniversary">
+                  <legend>Jubilare</legend>
+                  <div className="member-filter-anniversary">
+                    <label className="dt-field">
+                      <span className="dt-field__label">Jahr</span>
+                      <select className="dt-select" aria-label="Jubiläumsjahr" value={anniversaryYear}
+                        onChange={(event) => { setPage(1); clearSelection(); setAnniversaryYear(event.target.value) }}>
+                        <option value="">Kein Jubiläumsfilter</option>
+                        {anniversaryYears.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+                      </select>
+                    </label>
+                    <label className="dt-field">
+                      <span className="dt-field__label">Basis</span>
+                      <select className="dt-select" aria-label="Jubiläumsbasis" value={anniversaryBasis} disabled={!anniversaryYear}
+                        onChange={(event) => { setPage(1); clearSelection(); setAnniversaryBasis(event.target.value) }}>
+                        <option value="Both">Beide</option>
+                        {(!anniversaryStages || anniversaryStages.ageEnabled) && <option value="Birthday">Geburtstag</option>}
+                        {(!anniversaryStages || anniversaryStages.membershipYearsEnabled) && <option value="Membership">Mitgliedschaft</option>}
+                      </select>
+                    </label>
+                  </div>
+                  <span className="member-filter-hint">Es gelten die Jubiläumsstufen aus Administration → Ehrungen.</span>
+                </fieldset>
               </div>
-            </details>
-            <details name="member-popovers" className="member-popover member-column-picker">
-              <summary className="dt-btn dt-btn--secondary"><NavigationIcon name="columns" />Spalten</summary>
-              <div className="member-popover__panel">
-                {Object.entries(columnLabels).map(([field, label]) => (
-                  <label className="dt-check" key={field}>
-                    <input type="checkbox" checked={columns.includes(field)} disabled={!preference} onChange={(event) => changeVisibleColumn(field, event.target.checked)} />
-                    {label}
-                  </label>
-                ))}
+              <fieldset className="member-filter-columns">
+                <legend>Spalten</legend>
+                <div className="member-filter-columns__grid">
+                  {Object.entries(columnLabels).map(([field, label]) => (
+                    <label className="dt-check" key={field}>
+                      <input type="checkbox" checked={columns.includes(field)} disabled={!preference} onChange={(event) => changeVisibleColumn(field, event.target.checked)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="member-filter-panel__foot">
+                <button className="member-filter-reset" type="button" onClick={() => {
+                  setStatuses([]); setMemberTypes([]); setNoBankAccountFilter(false); setGroupFilter(''); setAccessStatus('');
+                  setHonorFilter([]); setAnniversaryYear(''); setPage(1); clearSelection();
+                }}>Filter zurücksetzen</button>
               </div>
-            </details>
-            {section === 'members' && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setBlsvExportOpen(true)}>BLSV-Bestandserhebung</button>}
+            </div>}
           </section>
 
           <div className="member-result-count">
@@ -1839,7 +1918,6 @@ function MembersPage({
         )}
       </main>
 
-      {blsvExportOpen && <BlsvExportDialog onClose={() => setBlsvExportOpen(false)} onOpenMember={(memberId) => { setBlsvExportOpen(false); openProfile(memberId) }} />}
       {dialog && (
         <div className="dt-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDialog(null); setEditing(false) } }}>
           <section className={`dt-modal${dialog === 'create' ? ' dt-modal--member' : ''}`} role="dialog" aria-modal="true" aria-labelledby="member-dialog-title">

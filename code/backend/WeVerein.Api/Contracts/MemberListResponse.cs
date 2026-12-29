@@ -32,6 +32,8 @@ public sealed class MemberListQuery
     public bool? HasNoBankAccount { get; init; }
     public DateOnly? EntryDateFrom { get; init; }
     public DateOnly? EntryDateTo { get; init; }
+    public int? AnniversaryYear { get; init; }
+    public string? AnniversaryBasis { get; init; }
     public string? SortField { get; init; }
     public string? SortDirection { get; init; }
     public int Page { get; init; } = 1;

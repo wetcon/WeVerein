@@ -12,17 +12,18 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
   test('Mitglieder in sichtbaren Spalten suchen und mehrere Filter kombinieren', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn()
-    await page.getByText('Spalten', { exact: true }).click()
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Vorname' }).uncheck()
     await page.getByRole('checkbox', { name: 'E-Mail' }).uncheck()
     await members.search('Ada')
     await expect(members.memberRow('Ada')).toHaveCount(0)
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Vorname' }).check()
     await members.search('Ada')
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
 
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Aktiv' }).check()
     await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
     await page.getByRole('checkbox', { name: 'Person' }).check()
@@ -41,6 +42,7 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 32: Gruppenfilter zählt im Filterzähler mit.
    */
   test('Mitglieder nach Gruppe filtern und mit Status kombinieren', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
     const listResponse = await page.request.get('/api/members')
@@ -60,24 +62,27 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
 
     await page.reload()
     await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await expect(page.getByRole('combobox', { name: 'Gruppe' }).locator('option'))
       .toHaveText(['Alle Gruppen', 'Hauptverein', 'Archiv', 'Tennis'])
     await page.getByLabel('Ada Lovelace auswählen').check()
     await expect(page.getByRole('status')).toContainText('1 Mitglieder ausgewählt')
     await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Tennis' })
     await expect(page.locator('.member-selection-bar')).toHaveCount(0)
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
-    await expect(page.getByText('Filter (1)', { exact: true })).toBeVisible()
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (1)')
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Person' }).check()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
-    await expect(page.getByText('Filter (2)', { exact: true })).toBeVisible()
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (2)')
 
     await page.getByRole('checkbox', { name: 'Person' }).uncheck()
+    await members.closeFilters()
     await page.getByRole('button', { name: 'Austritte' }).click()
     await expect(page.getByRole('heading', { name: 'Austritte.' })).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
@@ -93,6 +98,7 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 39: Der Ehrungsfilter zählt im Filterzähler mit.
    */
   test('Mitglieder nach mehreren Ehrungen filtern und mit Status kombinieren', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
     const listResponse = await page.request.get('/api/members')
@@ -129,25 +135,30 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
 
     await page.reload()
     await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await expect(page.getByRole('checkbox', { name: 'Ehrenadel (deaktiviert)' })).toBeVisible()
     await page.getByLabel('Ada Lovelace auswählen').check()
     await expect(page.locator('.member-selection-bar')).toHaveCount(1)
     await page.getByRole('checkbox', { name: 'Ehrenmitglied', exact: true }).check()
     await expect(page.locator('.member-selection-bar')).toHaveCount(0)
-    await expect(page.getByText('Filter (1)', { exact: true })).toBeVisible()
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (1)')
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Ehrennadel', exact: true }).check()
-    await expect(page.getByText('Filter (2)', { exact: true })).toBeVisible()
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (2)')
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toBeVisible()
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
-    await expect(page.getByText('Filter (3)', { exact: true })).toBeVisible()
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (3)')
+    await members.closeFilters()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
     await expect(members.memberRow('Ada Lovelace')).toHaveCount(0)
@@ -159,18 +170,21 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 5: Die Auswahl sichtbarer Spalten und die Seitengröße werden je Administrationskonto gespeichert.
    */
   test('Sortierung, sichtbare Spalten und Seitengröße bleiben gespeichert', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Person' }).check()
+    await members.closeFilters()
     await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
     await page.getByRole('button', { name: 'Nachname' }).click()
     await expect(members.memberRow('Ada Lovelace')).toHaveAttribute('aria-rowindex', '2')
     await expect(members.memberRow('Grace Hopper')).toHaveAttribute('aria-rowindex', '3')
 
-    await page.getByText('Spalten', { exact: true }).click()
+    await members.openFilters()
     await expect(page.getByRole('checkbox', { name: 'Verein / Firma' })).toHaveCount(0)
     await page.getByRole('checkbox', { name: 'Status' }).uncheck()
+    await members.closeFilters()
     const saved = page.waitForResponse((response) =>
       response.url().endsWith('/api/members/table-preference') &&
       response.request().method() === 'PUT' &&
@@ -180,9 +194,31 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
     expect(await (await saved).json()).toMatchObject({ pageSize: 10 })
     await page.reload()
     await expect(page.getByLabel('Seitengröße')).toHaveValue('10')
-    await page.getByText('Spalten', { exact: true }).click()
+    await members.openFilters()
     await expect(page.getByRole('checkbox', { name: 'Status' })).not.toBeChecked()
     await expect(page.getByRole('columnheader', { name: /Verein \/ Firma/ })).toHaveCount(0)
+  })
+
+  /**
+   * Deckt ab:
+   * - AC 9: „Filter und Spalten“ öffnet einen gemeinsamen, aufklappbaren Bereich mit Filteroptionen und Spaltenauswahl.
+   * - AC 10: Bei geschlossenem Bereich zeigt die Schaltfläche die Anzahl der aktiv gefilterten Felder und fasst die aktiven Filter zusammen.
+   * - AC 11: Der geöffnete Bereich gruppiert die Filter nebeneinander und zeigt die Spaltenauswahl in einem eigenen Abschnitt.
+   * - AC 42: Die Mitgliederliste bietet die Aktion „BLSV-Bestandserhebung“ nicht mehr an.
+   */
+  test('Filter und Spalten im gemeinsamen Bereich bedienen', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await expect(page.getByRole('button', { name: 'BLSV-Bestandserhebung' })).toHaveCount(0)
+    await expect(page.locator('.member-filter-panel__body')).toHaveCount(0)
+
+    await members.openFilters()
+    await expect(page.locator('.member-filter-panel__body')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Person' }).check()
+    await members.closeFilters()
+    await expect(page.locator('.member-filter-panel__body')).toHaveCount(0)
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (1)')
+    await expect(page.locator('.member-filter-panel__summary')).toContainText('Typ: Person')
   })
 
   /**

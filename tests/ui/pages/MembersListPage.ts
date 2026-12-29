@@ -16,6 +16,18 @@ export class MembersListPage {
     await this.page.getByLabel('Mitglieder durchsuchen').press('Enter')
   }
 
+  /** Öffnet den gemeinsamen aufklappbaren Bereich „Filter und Spalten“. */
+  async openFilters() {
+    const summary = this.page.locator('.member-filter-panel__summary')
+    if (await summary.getAttribute('aria-expanded') !== 'true') await summary.click()
+  }
+
+  /** Klappt den Bereich „Filter und Spalten“ ein. */
+  async closeFilters() {
+    const summary = this.page.locator('.member-filter-panel__summary')
+    if (await summary.getAttribute('aria-expanded') === 'true') await summary.click()
+  }
+
   memberRow(name: string): Locator {
     return this.page.getByRole('row', { name: new RegExp(name) })
   }

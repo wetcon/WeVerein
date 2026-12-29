@@ -78,7 +78,7 @@ test.describe('S1 Mitgliederprofile verwalten', () => {
     await profile.getByRole('button', { name: 'Änderungen speichern' }).click()
     await expect(profile.locator('dl div').filter({ hasText: /^Bankverbindung/ })).toContainText('Keine Bankverbindung')
     await page.getByRole('button', { name: 'Zur Mitgliederliste' }).click()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Keine Bankverbindung' }).check()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)

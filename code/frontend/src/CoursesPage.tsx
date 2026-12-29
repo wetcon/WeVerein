@@ -169,7 +169,7 @@ function emptyDraft(): CourseDraft {
     minParticipants: '1', maxParticipants: '10', registrationDeadline: futureLocal(48), cancellationFee: '0',
     requiresParticipationProof: true, isPublished: false, isMembersOnly: false, leaderName: '',
     repeatCount: '0', repeatInterval: 'wöchentlich',
-    sessions: [{ title: '', startsAt: start, endsAt: end }], leaderIds: [], formFields: [],
+    sessions: [{ title: '', startsAt: start, endsAt: end, suggestedEndsAt: end }], leaderIds: [], formFields: [],
   }
 }
 
@@ -597,7 +597,7 @@ export default function CoursesPage({
                   }} /></label>
                   {draft.sessions.length > 1 && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setDraft({ ...draft, sessions: draft.sessions.filter((_, itemIndex) => itemIndex !== index) })}>Termin entfernen</button>}
                 </div>)}
-                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { const startsAt = futureLocal(72); setDraft({ ...draft, sessions: [...draft.sessions, { title: '', startsAt, endsAt: addHoursLocal(startsAt, 1) }] }) }}>Termin hinzufügen</button>
+                <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { const startsAt = futureLocal(72); const endsAt = addHoursLocal(startsAt, 1); setDraft({ ...draft, sessions: [...draft.sessions, { title: '', startsAt, endsAt, suggestedEndsAt: endsAt }] }) }}>Termin hinzufügen</button>
               </fieldset>
               <label className="dt-field admin-field-wide"><span className="dt-field__label">Kursleitung</span><input className="dt-input" maxLength={200} placeholder="Frei wählbarer Name" value={draft.leaderName} onChange={(event) => setDraft({ ...draft, leaderName: event.target.value })} /></label>
               <fieldset className="dt-field admin-field-wide"><legend className="dt-field__label">Kursleitung aus der Datenbank</legend>

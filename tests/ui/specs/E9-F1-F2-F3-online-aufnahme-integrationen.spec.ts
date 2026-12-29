@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
+import { GroupsAdminPage } from '../pages/GroupsAdminPage'
 
 test.describe('E9 Online-Aufnahme', () => {
   /** Prüft direkte Veröffentlichung, Testlink/iframe, öffentliche Einreichung, Antragsentscheidung und Email Logs. */
@@ -162,11 +163,12 @@ test.describe('E9 Online-Aufnahme', () => {
     await page.getByLabel('Gruppenname').fill('Handball')
     await page.getByRole('checkbox', { name: 'Im Aufnahmeformular anbieten' }).check()
     await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
-    const row = page.getByRole('row', { name: /^Handball/ })
-    await expect(row).toContainText('Ja')
-    await row.getByRole('button', { name: 'Bearbeiten' }).click()
+    const groups = new GroupsAdminPage(page)
+    await expect(groups.card('Handball')).toContainText('Ja')
+    await groups.openActions('Handball')
+    await groups.card('Handball').getByRole('button', { name: 'Bearbeiten' }).click()
     await page.getByRole('checkbox', { name: 'Im Aufnahmeformular anbieten' }).uncheck()
     await page.getByRole('button', { name: 'Gruppe speichern' }).click()
-    await expect(page.getByRole('row', { name: /^Handball/ })).toContainText('Nein')
+    await expect(groups.card('Handball')).toContainText('Nein')
   })
 })

@@ -5,6 +5,14 @@ import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
 type FeeExemptionScope = 'None' | 'Main' | 'All'
+type AnniversaryStages = {
+  ageMinimum: number
+  ageEnabled: boolean
+  ageStages: number[]
+  membershipYearMinimum: number
+  membershipYearsEnabled: boolean
+  membershipYearStages: number[]
+}
 type Honor = {
   honorId: string
   name: string
@@ -81,6 +89,10 @@ function HonorsPage({
   const [isActive, setIsActive] = useState(true)
   const [modalError, setModalError] = useState('')
   const [version, setVersion] = useState(0)
+  const [stages, setStages] = useState<AnniversaryStages | null>(null)
+  const [stagesSaving, setStagesSaving] = useState(false)
+  const [stagesError, setStagesError] = useState('')
+  const [stagesNotice, setStagesNotice] = useState('')
 
   useEffect(() => {
     const abort = new AbortController()
@@ -94,6 +106,11 @@ function HonorsPage({
         if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Ehrungen konnten nicht geladen werden.')
       })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
+    requestJson<AnniversaryStages>('/api/organization/anniversary-stages', { signal: abort.signal })
+      .then((items) => { if (!abort.signal.aborted) setStages(items) })
+      .catch((cause: unknown) => {
+        if (!abort.signal.aborted) setStagesError(cause instanceof Error ? cause.message : 'Jubiläumsstufen konnten nicht geladen werden.')
+      })
     return () => abort.abort()
   }, [version])
 
@@ -171,6 +188,37 @@ function HonorsPage({
     } finally {
       setWorking(false)
     }
+  }
+
+  /** Speichert die Jubiläumsstufen nach Prüfung durch das Backend. */
+  async function saveStages() {
+    if (!stages) return
+    setStagesSaving(true)
+    setStagesError('')
+    setStagesNotice('')
+    try {
+      const saved = await requestJson<AnniversaryStages>('/api/organization/anniversary-stages', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ageMinimum: stages.ageMinimum,
+          ageEnabled: stages.ageEnabled,
+          membershipYearMinimum: stages.membershipYearMinimum,
+          membershipYearsEnabled: stages.membershipYearsEnabled,
+        }),
+      })
+      setStages(saved)
+      setStagesNotice('Die Jubiläumsstufen wurden gespeichert.')
+    } catch (cause) {
+      setStagesError(cause instanceof Error ? cause.message : 'Die Jubiläumsstufen konnten nicht gespeichert werden.')
+    } finally {
+      setStagesSaving(false)
+    }
+  }
+
+  /** Ändert einen Wert der Jubiläumsstufen im lokalen Formularzustand. */
+  function updateStages(patch: Partial<AnniversaryStages>) {
+    setStages((current) => current ? { ...current, ...patch } : current)
   }
 
   /** Löscht eine Ehrung nach ausdrücklicher Bestätigung und zeigt Backend-Konflikte im Dialog. */
@@ -252,6 +300,53 @@ function HonorsPage({
             </div>}
         </section>}
         <p className="dt-muted">Eine deaktivierte Ehrung bleibt bestehenden Zuordnungen erhalten, kann aber nicht neu zugeordnet werden.</p>
+        <section className="dt-card" aria-label="Jubiläumsstufen" style={{ marginTop: 24 }}>
+          <div className="anniversary-stages__head">
+            <h2>Jubiläumsstufen</h2>
+            <span className="dt-badge dt-badge--neutral">Für den Jubilarenfilter</span>
+          </div>
+          <p className="dt-muted">Legt fest, welche Jubiläumsjahre der Jubilarenfilter der Mitgliederliste berücksichtigt. Weitere Stufen folgen jeweils im Abstand von fünf Jahren; die Basisarten lassen sich einzeln ein- und ausschalten.</p>
+          {stagesError && <p className="dt-error" role="alert">{stagesError}</p>}
+          {stagesNotice && <p className="dt-success" role="status">{stagesNotice}</p>}
+          {!stages && !stagesError && <p role="status">Jubiläumsstufen werden geladen.</p>}
+          {stages && <div className="anniversary-stages">
+            <fieldset className="member-filter-group">
+              <legend>Altersjubiläen (Geburtstag)</legend>
+              <label className="dt-check">
+                <input type="checkbox" checked={stages.ageEnabled} disabled={!canWrite || stagesSaving}
+                  onChange={(event) => updateStages({ ageEnabled: event.target.checked })} />
+                Altersjubiläen einbeziehen
+              </label>
+              <label className="dt-field">
+                <span className="dt-field__label">Mindestalter</span>
+                <input className="dt-input" type="number" min={1} max={150} value={stages.ageMinimum}
+                  disabled={!canWrite || stagesSaving}
+                  onChange={(event) => updateStages({ ageMinimum: Number(event.target.value) })} />
+              </label>
+              <span className="dt-muted">Stufen: {stages.ageStages.join(', ')} …</span>
+            </fieldset>
+            <fieldset className="member-filter-group">
+              <legend>Mitgliedschaftsjubiläen (Mitgliedsjahre)</legend>
+              <label className="dt-check">
+                <input type="checkbox" checked={stages.membershipYearsEnabled} disabled={!canWrite || stagesSaving}
+                  onChange={(event) => updateStages({ membershipYearsEnabled: event.target.checked })} />
+                Mitgliedschaftsjubiläen einbeziehen
+              </label>
+              <label className="dt-field">
+                <span className="dt-field__label">Mindestmitgliedsjahre</span>
+                <input className="dt-input" type="number" min={1} max={100} value={stages.membershipYearMinimum}
+                  disabled={!canWrite || stagesSaving}
+                  onChange={(event) => updateStages({ membershipYearMinimum: Number(event.target.value) })} />
+              </label>
+              <span className="dt-muted">Stufen: {stages.membershipYearStages.join(', ')} …</span>
+            </fieldset>
+          </div>}
+          {canWrite && stages && <div className="dt-form__actions" style={{ marginTop: 16 }}>
+            <button className="dt-btn dt-btn--primary" type="button" disabled={stagesSaving} onClick={() => void saveStages()}>
+              {stagesSaving ? 'Speichern läuft' : 'Jubiläumsstufen speichern'}
+            </button>
+          </div>}
+        </section>
       </div>
     </main>
     {editing && <div className="dt-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !working) setEditing(null) }}>

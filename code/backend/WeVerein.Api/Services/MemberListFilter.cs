@@ -38,11 +38,18 @@ internal static class MemberListFilter
         return count == distinctIds.Length;
     }
 
-    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugangsstatus, Gruppe, Ehrungen, Bankverbindung, Zeitraum und sichtbarer Suche.</summary>
+    /// <summary>Filtert Mitglieder einer Organisation nach Status, Zugangsstatus, Gruppe, Ehrungen, Bankverbindung, Zeitraum, Jubiläum und sichtbarer Suche.</summary>
     public static IQueryable<Member> Apply(
         WeVereinDbContext db, Guid organizationId, MemberListQuery request, HashSet<string> visibleColumns, DateOnly today)
     {
         var members = db.Members.AsNoTracking().Where(member => member.OrganizationId == organizationId && !member.IsDeleted);
+        if (request.AnniversaryYear is { } anniversaryYear)
+        {
+            var anniversaryStages = db.AnniversaryStages.AsNoTracking()
+                .SingleOrDefault(item => item.OrganizationId == organizationId)
+                ?? new AnniversaryStages { OrganizationId = organizationId };
+            members = AnniversaryFilter.Apply(members, anniversaryStages, anniversaryYear, request.AnniversaryBasis);
+        }
         if (request.Status is { Length: > 0 }) members = members.Where(member => request.Status.Contains(member.Status));
         if (request.MemberType is { Length: > 0 }) members = members.Where(member => request.MemberType.Contains(member.MemberType));
         if (request.HasNoBankAccount is { } hasNoBankAccount)

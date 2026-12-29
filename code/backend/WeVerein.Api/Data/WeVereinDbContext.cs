@@ -22,6 +22,7 @@ public sealed class WeVereinDbContext(
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Honor> Honors => Set<Honor>();
     public DbSet<MemberHonor> MemberHonors => Set<MemberHonor>();
+    public DbSet<AnniversaryStages> AnniversaryStages => Set<AnniversaryStages>();
     public DbSet<MemberAccount> MemberAccounts => Set<MemberAccount>();
     public DbSet<MemberInvitationBatch> MemberInvitationBatches => Set<MemberInvitationBatch>();
     public DbSet<MemberInvitationBatchItem> MemberInvitationBatchItems => Set<MemberInvitationBatchItem>();
@@ -320,6 +321,19 @@ public sealed class WeVereinDbContext(
             entity.HasIndex(honor => new { honor.OrganizationId, honor.Name }).IsUnique();
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(honor => honor.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AnniversaryStages>(entity =>
+        {
+            entity.HasKey(item => item.AnniversaryStagesId);
+            entity.HasIndex(item => item.OrganizationId).IsUnique();
+            entity.Property(item => item.AgeMinimum).HasDefaultValue(30);
+            entity.Property(item => item.AgeEnabled).HasDefaultValue(true);
+            entity.Property(item => item.MembershipYearMinimum).HasDefaultValue(10);
+            entity.Property(item => item.MembershipYearsEnabled).HasDefaultValue(true);
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

@@ -73,6 +73,12 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             ModelState.AddModelError(nameof(request.SortDirection), "SortDirection must be 'asc' or 'desc'.");
         }
 
+        if (!AnniversaryFilter.IsValidSelection(request.AnniversaryYear, request.AnniversaryBasis))
+        {
+            ModelState.AddModelError(nameof(request.AnniversaryYear),
+                "AnniversaryYear must be a valid year and AnniversaryBasis must be 'Birthday', 'Membership' or 'Both'.");
+        }
+
         if (request.Page > int.MaxValue / request.PageSize)
         {
             ModelState.AddModelError(nameof(request.Page), "Page is too large for the selected PageSize.");
@@ -154,7 +160,8 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             request.Filter.VisibleColumns is { Length: 0 } ||
             request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true ||
             (!string.IsNullOrEmpty(request.Filter.AccessStatus) &&
-                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)))
+                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)) ||
+            !AnniversaryFilter.IsValidSelection(request.Filter.AnniversaryYear, request.Filter.AnniversaryBasis))
         {
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder und freigegebene Felder aus.");
             return ValidationProblem(ModelState);
@@ -228,7 +235,8 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
             request.Filter.VisibleColumns is { Length: 0 } ||
             request.Filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true ||
             (!string.IsNullOrEmpty(request.Filter.AccessStatus) &&
-                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)))
+                !MemberListFilter.AllowedAccessStatuses.Contains(request.Filter.AccessStatus)) ||
+            !AnniversaryFilter.IsValidSelection(request.Filter.AnniversaryYear, request.Filter.AnniversaryBasis))
         {
             ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder aus.");
             return ValidationProblem(ModelState);

@@ -59,6 +59,9 @@ export default function AssociationsNavigation({ permissions }: Props) {
         <button className="dt-nav__item" type="button" onClick={() => setExportOpen(true)}>
           <NavigationIcon name="upload" />Export
         </button>
+        <button className="dt-nav__item" type="button" onClick={() => setExportOpen(true)}>
+          <NavigationIcon name="upload" />BLSV-Bestandserhebung
+        </button>
         {canOpenAssignment && <button className={`dt-nav__item ${assignmentActive ? 'is-active' : ''}`} type="button"
           aria-current={assignmentActive ? 'page' : undefined} onClick={openAssignment}>
           <NavigationIcon name="associations" />Zuordnen der Gruppen auf Basis der Liste

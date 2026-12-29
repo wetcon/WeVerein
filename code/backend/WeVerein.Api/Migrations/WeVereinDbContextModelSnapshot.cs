@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229081223_RemoveMemberAccountLockoutColumns";
+    public override string LastMigrationId => "20261229134426_AddAnniversaryStages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -416,6 +416,43 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrganizationId", "Status", "SubmittedAt");
 
                 b.ToTable("AdmissionRequests");
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.AnniversaryStages", b =>
+            {
+                b.Property<Guid>("AnniversaryStagesId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("AgeEnabled")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
+
+                b.Property<int>("AgeMinimum")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(30);
+
+                b.Property<int>("MembershipYearMinimum")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(10);
+
+                b.Property<bool>("MembershipYearsEnabled")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(true);
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("AnniversaryStagesId");
+
+                b.HasIndex("OrganizationId")
+                    .IsUnique();
+
+                b.ToTable("AnniversaryStages");
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.AuditEntry", b =>
@@ -4718,6 +4755,15 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("WeVerein.Api.Domain.AdmissionRequest", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.AnniversaryStages", b =>
             {
                 b.HasOne("WeVerein.Api.Domain.Organization", null)
                     .WithMany()

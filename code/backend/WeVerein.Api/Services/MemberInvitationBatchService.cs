@@ -350,6 +350,8 @@ public sealed class MemberInvitationBatchService(
             throw new ArgumentException("Die sichtbaren Spalten sind ungültig.");
         if (!string.IsNullOrEmpty(filter.AccessStatus) && !MemberListFilter.AllowedAccessStatuses.Contains(filter.AccessStatus))
             throw new ArgumentException("Der Zugangsstatus ist ungültig.");
+        if (!AnniversaryFilter.IsValidSelection(filter.AnniversaryYear, filter.AnniversaryBasis))
+            throw new ArgumentException("Die Jubiläumsfilterung ist ungültig.");
     }
 
     /// <summary>Lehnt Auswahlen mit fremden oder gelöschten Gruppenkennungen ab.</summary>

@@ -9,9 +9,9 @@ test.describe('S8 Mitglieder gesammelt zum Zugang einladen', () => {
   test('Gefilterte Auswahl wird nach Vorschau eingeladen und bleibt abrufbar', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await page.getByLabel('Zugang', { exact: true }).selectOption('WithoutActiveAccess')
-    await page.locator('.member-filter-picker > summary').click()
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
@@ -65,9 +65,9 @@ test.describe('S8 Mitglieder gesammelt zum Zugang einladen', () => {
   test('Alle gefilterten Mitglieder können in die Vorschau übernommen werden', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn()
-    await page.getByText('Filter', { exact: false }).first().click()
+    await members.openFilters()
     await page.getByLabel('Zugang', { exact: true }).selectOption('WithoutActiveAccess')
-    await page.locator('.member-filter-picker > summary').click()
+    await members.closeFilters()
     await page.getByRole('button', { name: 'Alle 3 Mitglieder auswählen' }).click()
     await expect(page.locator('.member-selection-bar')).toContainText('3 Mitglieder ausgewählt')
     await expect(page.getByRole('button', { name: 'Einladen' })).toBeEnabled()

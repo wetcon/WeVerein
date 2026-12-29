@@ -24,8 +24,8 @@ test.describe('S6 BLSV-Bestandserhebung exportieren', () => {
     expect((await page.request.post('/api/groups', { data: { name: 'Förderverein' } })).ok()).toBeTruthy()
 
     await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verbände' }).click()
-    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV' }).click()
-    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV-Bestandserhebung' }).click()
+    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV-Bestandserhebung', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'BLSV-Bestandserhebung' })
     await expect(dialog.getByText('Mitglieder', { exact: true }).locator('..')).toContainText('2')
     await expect(dialog.getByText('Zeilen in der Datei', { exact: true }).locator('..')).toContainText('0')
@@ -57,8 +57,8 @@ test.describe('S6 BLSV-Bestandserhebung exportieren', () => {
     }
 
     await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'Verbände' }).click()
-    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV' }).click()
-    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV-Bestandserhebung' }).click()
+    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button', { name: 'BLSV-Bestandserhebung', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'BLSV-Bestandserhebung' })
     const downloadPromise = page.waitForEvent('download')
     await dialog.getByRole('button', { name: 'Excel-Datei herunterladen' }).click()

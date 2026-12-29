@@ -12,7 +12,6 @@ export class MembersListPage {
   }
 
   async search(searchTerm: string) {
-    await this.closeFilters()
     await this.page.getByLabel('Mitglieder durchsuchen').fill(searchTerm)
     await this.page.getByLabel('Mitglieder durchsuchen').press('Enter')
   }

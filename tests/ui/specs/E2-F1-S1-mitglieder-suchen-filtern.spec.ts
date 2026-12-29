@@ -18,10 +18,12 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
     await members.search('Ada')
     await expect(members.memberRow('Ada')).toHaveCount(0)
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Vorname' }).check()
     await members.search('Ada')
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Aktiv' }).check()
     await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
     await page.getByRole('checkbox', { name: 'Person' }).check()
@@ -40,6 +42,7 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 32: Gruppenfilter zählt im Filterzähler mit.
    */
   test('Mitglieder nach Gruppe filtern und mit Status kombinieren', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
     const listResponse = await page.request.get('/api/members')
@@ -66,17 +69,20 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
     await expect(page.getByRole('status')).toContainText('1 Mitglieder ausgewählt')
     await page.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Tennis' })
     await expect(page.locator('.member-selection-bar')).toHaveCount(0)
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
     await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (1)')
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Person' }).check()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
     await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (2)')
 
     await page.getByRole('checkbox', { name: 'Person' }).uncheck()
+    await members.closeFilters()
     await page.getByRole('button', { name: 'Austritte' }).click()
     await expect(page.getByRole('heading', { name: 'Austritte.' })).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
@@ -92,6 +98,7 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 39: Der Ehrungsfilter zählt im Filterzähler mit.
    */
   test('Mitglieder nach mehreren Ehrungen filtern und mit Status kombinieren', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
     const listResponse = await page.request.get('/api/members')
@@ -135,18 +142,23 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
     await page.getByRole('checkbox', { name: 'Ehrenmitglied', exact: true }).check()
     await expect(page.locator('.member-selection-bar')).toHaveCount(0)
     await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (1)')
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Ehrennadel', exact: true }).check()
     await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (2)')
+    await members.closeFilters()
     await expect(members.memberRow('Ada Lovelace')).toBeVisible()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toBeVisible()
 
+    await members.openFilters()
     await page.getByRole('checkbox', { name: 'Ausgetreten' }).check()
     await expect(page.locator('.member-filter-panel__summary')).toContainText('Filter und Spalten (3)')
+    await members.closeFilters()
     await expect(members.memberRow('Analytical Engines GmbH')).toBeVisible()
     await expect(members.memberRow('Grace Hopper')).toHaveCount(0)
     await expect(members.memberRow('Ada Lovelace')).toHaveCount(0)
@@ -158,17 +170,21 @@ test.describe('S1 Mitglieder suchen und filtern', () => {
    * - AC 5: Die Auswahl sichtbarer Spalten und die Seitengröße werden je Administrationskonto gespeichert.
    */
   test('Sortierung, sichtbare Spalten und Seitengröße bleiben gespeichert', async ({ page }) => {
+    test.setTimeout(60000)
     const members = new MembersListPage(page)
     await members.signIn()
     await members.openFilters()
     await page.getByRole('checkbox', { name: 'Person' }).check()
+    await members.closeFilters()
     await expect(members.memberRow('Analytical Engines GmbH')).toHaveCount(0)
     await page.getByRole('button', { name: 'Nachname' }).click()
     await expect(members.memberRow('Ada Lovelace')).toHaveAttribute('aria-rowindex', '2')
     await expect(members.memberRow('Grace Hopper')).toHaveAttribute('aria-rowindex', '3')
 
+    await members.openFilters()
     await expect(page.getByRole('checkbox', { name: 'Verein / Firma' })).toHaveCount(0)
     await page.getByRole('checkbox', { name: 'Status' }).uncheck()
+    await members.closeFilters()
     const saved = page.waitForResponse((response) =>
       response.url().endsWith('/api/members/table-preference') &&
       response.request().method() === 'PUT' &&

@@ -161,8 +161,11 @@ builder.Services.AddHostedService<CourseBackgroundService>();
 builder.Services.AddScoped<IEventInvitationService, EventInvitationService>();
 builder.Services.AddScoped<IEmailLogService, EmailLogService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
+builder.Services.AddSingleton<IFileContentStore>(_ => new FileContentStore(
+    FileContentStore.ResolveRoot(builder.Configuration, databaseConnectionString)));
 builder.Services.AddScoped<IFileService>(services => new FileService(
     services.GetRequiredService<WeVereinDbContext>(),
+    services.GetRequiredService<IFileContentStore>(),
     builder.Configuration.GetValue<long?>("FileStorage:MaxFileSizeBytes") ?? FileService.DefaultMaximumFileSizeBytes));
 builder.Services.AddScoped<IMemberFileService, MemberFileService>();
 builder.Services.AddScoped<AdministrationService>();

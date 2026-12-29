@@ -11,7 +11,10 @@ using FileShare = WeVerein.Api.Domain.FileShare;
 namespace WeVerein.Api.Services;
 
 /// <summary>Verwaltet Dateien, Ordner, Gruppenfreigaben und öffentliche Links je Organisation.</summary>
-public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = FileService.DefaultMaximumFileSizeBytes) : IFileService
+public sealed class FileService(
+    WeVereinDbContext db,
+    IFileContentStore contents,
+    long maxFileSizeBytes = FileService.DefaultMaximumFileSizeBytes) : IFileService
 {
     /// <summary>Standardmäßige maximale Größe eines einzelnen Dateiuploads in Bytes.</summary>
     public const long DefaultMaximumFileSizeBytes = 25L * 1024 * 1024;
@@ -27,7 +30,7 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
         FileEntryId = file.FileEntryId, OrganizationId = file.OrganizationId, FolderId = file.FolderId,
         Name = file.Name, StorageKey = file.StorageKey, MimeType = file.MimeType, SizeBytes = file.SizeBytes,
         UploadedBy = file.UploadedBy, ExpiresOn = file.ExpiresOn, PublicToken = file.PublicToken,
-        CreatedAt = file.CreatedAt, ModifiedAt = file.ModifiedAt
+        ContentSha256 = file.ContentSha256, CreatedAt = file.CreatedAt, ModifiedAt = file.ModifiedAt
     };
 
     /// <inheritdoc />
@@ -127,12 +130,10 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
 
     /// <inheritdoc />
     public async Task<FileEntryResponse> UploadFileAsync(
-        Guid organizationId, Guid actorId, FileUploadRequest request, byte[] content, CancellationToken cancellationToken)
+        Guid organizationId, Guid actorId, FileUploadRequest request, Stream content, CancellationToken cancellationToken)
     {
         var name = NormalizeName(string.IsNullOrWhiteSpace(request.Name) ? request.File?.FileName : request.Name,
             MaximumFileNameLength, "Der Dateiname");
-        if (content.LongLength > MaxFileSizeBytes)
-            throw new ArgumentException($"Die Datei überschreitet die maximale Größe von {FormatLimit(MaxFileSizeBytes)}.");
         if (request.Conflict is not (null or "" or "replace" or "keepBoth"))
             throw new ArgumentException("Conflict must be replace or keepBoth.");
         var tree = await FileTree.LoadAsync(db, organizationId, cancellationToken);
@@ -140,42 +141,72 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
         EnsureExpiry(tree, request.ExpiresOn);
         var siblings = await FileNamesAsync(organizationId, request.FolderId, cancellationToken);
         var existing = siblings.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+        var replacing = existing is not null && request.Conflict == "replace";
+        if (existing is not null && !replacing)
+        {
+            if (request.Conflict != "keepBoth") throw new InvalidOperationException(FileNameConflict(name));
+            name = UniqueName(name, siblings.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        }
         var mimeType = string.IsNullOrWhiteSpace(request.File?.ContentType)
             ? "application/octet-stream" : request.File.ContentType.Trim();
         if (mimeType.Length > 200) mimeType = "application/octet-stream";
+
+        // Der Inhalt liegt vor den Datenbankänderungen auf dem Datenträger; scheitert der Speicher, bleibt die Datenbank unverändert.
+        var storageKey = Guid.NewGuid().ToString("N");
+        var stored = await WriteContentAsync(storageKey, content, cancellationToken);
         var now = DateTimeOffset.UtcNow;
-        FileEntry file;
-        if (existing is not null && request.Conflict == "replace")
+        try
         {
-            file = await FindFileAsync(organizationId, existing.FileEntryId, cancellationToken);
-            file.Content = content;
-            file.StorageKey = Guid.NewGuid().ToString("N");
-            file.MimeType = mimeType;
-            file.SizeBytes = content.LongLength;
-            file.UploadedBy = actorId;
-            file.ModifiedAt = now;
-            // Ein leerer neuer Inhalt gleicht dem nicht geladenen Platzhalter und muss trotzdem gespeichert werden.
-            db.Entry(file).Property(item => item.Content).IsModified = true;
-            AddAudit(organizationId, actorId, "FileEntry", file.FileEntryId, "FileUpdated", "Dateiinhalt ersetzt.");
-        }
-        else
-        {
-            if (existing is not null)
+            FileEntry file;
+            string? replacedKey = null;
+            if (replacing)
             {
-                if (request.Conflict != "keepBoth") throw new InvalidOperationException(FileNameConflict(name));
-                name = UniqueName(name, siblings.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                file = await FindFileAsync(organizationId, existing!.FileEntryId, cancellationToken);
+                replacedKey = file.ContentSha256 is null ? null : file.StorageKey;
+                file.Content = null;
+                file.StorageKey = storageKey;
+                file.ContentSha256 = stored.Sha256;
+                file.MimeType = mimeType;
+                file.SizeBytes = stored.SizeBytes;
+                file.UploadedBy = actorId;
+                file.ModifiedAt = now;
+                // Der Platzhalter ohne geladenen Inhalt gilt als unverändert; der alte Datenbankinhalt muss ausdrücklich geleert werden.
+                db.Entry(file).Property(item => item.Content).IsModified = true;
+                AddAudit(organizationId, actorId, "FileEntry", file.FileEntryId, "FileUpdated", "Dateiinhalt ersetzt.");
             }
-            file = new FileEntry
+            else
             {
-                FileEntryId = Guid.NewGuid(), OrganizationId = organizationId, FolderId = request.FolderId, Name = name,
-                StorageKey = Guid.NewGuid().ToString("N"), MimeType = mimeType, SizeBytes = content.LongLength,
-                Content = content, UploadedBy = actorId, ExpiresOn = request.ExpiresOn, CreatedAt = now, ModifiedAt = now
-            };
-            db.FileEntries.Add(file);
-            AddAudit(organizationId, actorId, "FileEntry", file.FileEntryId, "FileUploaded", "Datei hochgeladen.");
+                file = new FileEntry
+                {
+                    FileEntryId = Guid.NewGuid(), OrganizationId = organizationId, FolderId = request.FolderId, Name = name,
+                    StorageKey = storageKey, MimeType = mimeType, SizeBytes = stored.SizeBytes, ContentSha256 = stored.Sha256,
+                    Content = null, UploadedBy = actorId, ExpiresOn = request.ExpiresOn, CreatedAt = now, ModifiedAt = now
+                };
+                db.FileEntries.Add(file);
+                AddAudit(organizationId, actorId, "FileEntry", file.FileEntryId, "FileUploaded", "Datei hochgeladen.");
+            }
+            await SaveAsync(cancellationToken);
+            if (replacedKey is not null) contents.Delete(replacedKey);
+            return (await DescribeFilesAsync(tree, organizationId, [file], cancellationToken))[0];
         }
-        await SaveAsync(cancellationToken);
-        return (await DescribeFilesAsync(tree, organizationId, [file], cancellationToken))[0];
+        catch
+        {
+            contents.Delete(storageKey);
+            throw;
+        }
+    }
+
+    /// <summary>Schreibt den Inhalt in die Dateiablage und übersetzt eine Größenüberschreitung in eine fachliche Meldung.</summary>
+    private async Task<StoredFileContent> WriteContentAsync(string storageKey, Stream content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await contents.WriteAsync(storageKey, content, MaxFileSizeBytes, cancellationToken);
+        }
+        catch (FileContentTooLargeException)
+        {
+            throw new ArgumentException($"Die Datei überschreitet die maximale Größe von {FormatLimit(MaxFileSizeBytes)}.");
+        }
     }
 
     /// <inheritdoc />
@@ -278,6 +309,7 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
         foreach (var folder in folders)
             AddAudit(organizationId, actorId, "FileFolder", folder.FileFolderId, "FolderDeleted", $"Ordner gelöscht: {folder.Name}");
         await SaveAsync(cancellationToken);
+        foreach (var file in files.Where(item => item.ContentSha256 is not null)) contents.Delete(file.StorageKey);
     }
 
     /// <inheritdoc />
@@ -294,11 +326,15 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
 
     /// <inheritdoc />
     public async Task<FileDownloadContent?> GetDownloadAsync(
-        Guid organizationId, Guid fileEntryId, CancellationToken cancellationToken) =>
-        await db.FileEntries.AsNoTracking()
-            .Where(file => file.OrganizationId == organizationId && file.FileEntryId == fileEntryId)
-            .Select(file => new FileDownloadContent(file.FileEntryId, file.Name, file.MimeType, file.Content))
+        Guid organizationId, Guid fileEntryId, CancellationToken cancellationToken)
+    {
+        var file = await db.FileEntries.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId && item.FileEntryId == fileEntryId)
+            .Select(item => new { item.FileEntryId, item.Name, item.MimeType, item.StorageKey, item.ContentSha256, item.Content })
             .SingleOrDefaultAsync(cancellationToken);
+        return file is null ? null : new FileDownloadContent(file.FileEntryId, file.Name, file.MimeType,
+            contents.OpenContent(file.StorageKey, file.ContentSha256, file.Content));
+    }
 
     /// <inheritdoc />
     public async Task<FileDownloadContent?> GetPublicDownloadAsync(string token, CancellationToken cancellationToken)
@@ -596,11 +632,13 @@ public sealed class FileService(WeVereinDbContext db, long maxFileSizeBytes = Fi
     private async Task AddFileAsync(
         ZipArchive archive, FileEntry file, string prefix, HashSet<string> usedNames, CancellationToken cancellationToken)
     {
-        var content = await db.FileEntries.AsNoTracking().Where(item => item.FileEntryId == file.FileEntryId)
-            .Select(item => item.Content).SingleOrDefaultAsync(cancellationToken) ?? throw new KeyNotFoundException(FileMissing);
+        var source = await db.FileEntries.AsNoTracking().Where(item => item.FileEntryId == file.FileEntryId)
+            .Select(item => new { item.StorageKey, item.ContentSha256, item.Content })
+            .SingleOrDefaultAsync(cancellationToken) ?? throw new KeyNotFoundException(FileMissing);
         var entry = archive.CreateEntry(prefix + UniqueName(SanitizeEntryName(file.Name), usedNames), CompressionLevel.Optimal);
+        await using var content = contents.OpenContent(source.StorageKey, source.ContentSha256, source.Content);
         await using var stream = entry.Open();
-        await stream.WriteAsync(content, cancellationToken);
+        await content.CopyToAsync(stream, cancellationToken);
     }
 
     /// <summary>Speichert die Änderung und meldet zwischenzeitliche Änderungen anderer Konten als Konflikt.</summary>

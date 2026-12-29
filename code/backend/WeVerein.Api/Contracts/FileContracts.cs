@@ -91,7 +91,7 @@ public sealed record FileListResponse(
     string TimeZone);
 
 /// <summary>Enthält den abrufbaren Inhalt einer Datei für den Download.</summary>
-public sealed record FileDownloadContent(Guid FileEntryId, string Name, string MimeType, byte[] Content);
+public sealed record FileDownloadContent(Guid FileEntryId, string Name, string MimeType, Stream Content);
 
 /// <summary>Setzt die eigenen Gruppenfreigaben einer Datei oder eines Ordners als vollständige Liste.</summary>
 public sealed class FileSharesRequest

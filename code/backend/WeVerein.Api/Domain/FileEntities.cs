@@ -22,7 +22,12 @@ public sealed class FileEntry
     public required string StorageKey { get; set; }
     public required string MimeType { get; set; }
     public long SizeBytes { get; set; }
-    public byte[] Content { get; set; } = [];
+    /// <summary>Alter Dateiinhalt in der Datenbank; bleibt nur für vor der Dateiablage gespeicherte Dateien gefüllt.</summary>
+    public byte[]? Content { get; set; }
+
+    /// <summary>SHA-256-Prüfsumme des Inhalts in der Dateiablage; leer bei älteren Dateien mit Inhalt in der Datenbank.</summary>
+    public string? ContentSha256 { get; set; }
+
     public Guid UploadedBy { get; set; }
 
     /// <summary>Letzter Tag, an dem Mitglieder und öffentlicher Link die Datei abrufen können.</summary>

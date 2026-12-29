@@ -27,9 +27,9 @@ public interface IFileService
     Task<FileFolderResponse> UpdateFolderAsync(
         Guid organizationId, Guid actorId, Guid folderId, UpdateFolderRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Speichert eine Datei nach Größen-, Namens- und Konfliktprüfung.</summary>
+    /// <summary>Speichert eine Datei nach Namens- und Konfliktprüfung; der Inhalt wird direkt in die Dateiablage geschrieben.</summary>
     Task<FileEntryResponse> UploadFileAsync(
-        Guid organizationId, Guid actorId, FileUploadRequest request, byte[] content, CancellationToken cancellationToken);
+        Guid organizationId, Guid actorId, FileUploadRequest request, Stream content, CancellationToken cancellationToken);
 
     /// <summary>Ändert Name, Ordner oder Ablaufdatum einer Datei.</summary>
     Task<FileEntryResponse> UpdateFileAsync(

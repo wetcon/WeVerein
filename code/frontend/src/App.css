@@ -295,6 +295,33 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .admin-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .admin-field-wide, .admin-form-actions { grid-column: 1 / -1; }
 .admin-form-actions, .admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-group-cards { display: grid; list-style: none; margin: 0; padding: 0; gap: 12px; }
+.admin-group-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); }
+.admin-group-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.admin-group-card__title { min-width: 0; }
+.admin-group-card__controls { display: flex; align-items: center; gap: 2px; flex: none; }
+.admin-group-card__assignments { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.admin-group-card__title h3 { margin: 0; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.admin-group-card__title p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-group-card__meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; margin: 0; }
+.admin-group-card__meta dt { color: var(--dt-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.admin-group-card__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.admin-group-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--dt-line); }
+.admin-group-menu { position: relative; flex: none; }
+.admin-group-menu > summary { list-style: none; cursor: pointer; }
+.admin-group-menu > summary::-webkit-details-marker { display: none; }
+.admin-group-menu > summary .dt-nav__icon { width: 20px; height: 20px; }
+.admin-group-menu__list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 3; display: grid; gap: 2px; min-width: 190px; padding: 4px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .14); }
+.admin-group-menu__list button { border: 0; border-radius: 4px; background: transparent; color: var(--dt-ink); padding: 8px 10px; font: inherit; text-align: left; cursor: pointer; }
+.admin-group-menu__list button:hover { background: var(--dt-orange-soft); }
+.admin-group-menu__list button.dt-error { color: var(--dt-error); }
+@media (max-width: 699px) {
+  .admin-group-card__head { flex-wrap: wrap; }
+  .admin-group-card__controls { width: 100%; }
+  .admin-group-card__assignments { flex: 1 1 auto; }
+  .admin-group-card__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-group-card__actions .dt-btn { flex: 1 1 auto; }
+}
 .admin-role-table { table-layout: fixed; }
 .admin-role-table th, .admin-role-table td { white-space: normal; overflow-wrap: anywhere; }
 .admin-role-table .admin-role-name { width: 25%; }
@@ -542,13 +569,17 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .app-header--administration .app-header__actions { margin-inline-start: 0; }
   .member-shell--app { position: fixed; inset: 0; min-height: 0; overflow: hidden; }
   .member-shell--app > .member-top { flex: none; }
-  .member-shell--app > .member-app { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+  .member-shell--app > .member-app { padding-bottom: calc(16px + env(safe-area-inset-bottom)); box-sizing: border-box; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
   .member-app :focus { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .member-top__inner { padding-inline: 16px; }
   .member-top__product > span { display: none; }
-  .member-app__layout { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
-  .member-app__nav { position: fixed; inset: auto 0 0; z-index: 10; margin: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--dt-line); border-radius: 0; }
-  .member-app__nav button { flex-direction: column; gap: 2px; padding-inline: 0; font-size: 12px; line-height: 16px; }
+  .member-app__layout { display: flex; flex-direction: column; padding: 16px 16px 0; }
+  .member-app__layout > :not(.member-app__nav) { flex: none; margin-bottom: 16px; }
+  .member-app__layout > :last-child:not(.member-app__nav) { margin-bottom: 0; }
+  /* Innenabstand des Scrollbereichs statt eines Spacers hinter der Navigation, damit die Sticky-Leiste am Scrollende nicht nachrutscht. */
+  /* Die Tab-Leiste bleibt in derselben Scrollspalte wie der Inhalt (sticky), damit sie auf iOS nicht unter die Browserleiste rutscht. */
+  .member-app__layout > .member-app__nav { position: sticky; flex: none; bottom: 0; z-index: 10; order: 2; margin: 0 -16px; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--dt-line); border-bottom: 0; border-radius: 0; background: var(--dt-surface); }
+  .member-app__nav button { flex-direction: column; gap: 2px; min-height: 44px; padding: 4px 0; font-size: 12px; line-height: 16px; }
   .member-app__nav .member-count { position: absolute; top: 0; left: calc(50% + 8px); box-shadow: 0 0 0 2px var(--dt-surface); }
   .member-app__subnav:not(.member-forum__tabs) { flex-wrap: nowrap; gap: 4px; }
   .member-app__subnav:not(.member-forum__tabs) .dt-btn { flex: auto; flex-direction: column; gap: 4px; padding: 8px 4px; font-size: 13px; line-height: 16px; }

@@ -7,6 +7,8 @@ import { MembersListPage } from '../pages/MembersListPage'
 // Nicht über die UI prüfbar: automatische Zuordnung bei Eintritt, Beenden aller Gruppen bei Austritt,
 // Verweigerung ohne Hauptvereinszugehörigkeit → Backend-Tests (MainGroupTests).
 
+import { GroupsAdminPage } from '../pages/GroupsAdminPage'
+
 test.describe('S1 Gruppen organisieren', () => {
   /**
    * Deckt ab:
@@ -21,14 +23,16 @@ test.describe('S1 Gruppen organisieren', () => {
     await page.getByRole('button', { name: 'Administration', exact: true }).click()
     await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
 
-    const mainGroupRow = page.getByRole('row', { name: /Hauptverein/ })
-    await expect(mainGroupRow).toBeVisible()
-    await expect(mainGroupRow).toContainText('Vereinsmitgliedschaft')
-    await expect(mainGroupRow).toContainText('Folgt der Mitgliedschaft')
-    await expect(mainGroupRow.getByRole('button', { name: 'Bearbeiten' })).toHaveCount(0)
-    await expect(mainGroupRow.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    const mainGroupCard = new GroupsAdminPage(page).card('Hauptverein')
+    await expect(mainGroupCard).toBeVisible()
+    await expect(mainGroupCard).toContainText('Vereinsmitgliedschaft')
+    await expect(mainGroupCard).toContainText('Folgt der Mitgliedschaft')
+    await mainGroupCard.getByLabel('Weitere Aktionen für Hauptverein').click()
+    await expect(mainGroupCard.getByRole('button', { name: 'Bearbeiten' })).toHaveCount(0)
+    await expect(mainGroupCard.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+    await expect(mainGroupCard.getByRole('button', { name: 'Beitragsgruppe festlegen' })).toBeVisible()
 
-    await mainGroupRow.getByRole('button', { name: /Zuordnungen/ }).click()
+    await mainGroupCard.getByRole('button', { name: /Zuordnungen/ }).click()
     await expect(page.getByText('Die Zugehörigkeit zum Hauptverein entsteht mit dem Eintrittsdatum')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Zuordnen' })).toHaveCount(0)
   })

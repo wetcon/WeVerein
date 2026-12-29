@@ -3,6 +3,7 @@
 
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
+import { GroupsAdminPage } from '../pages/GroupsAdminPage'
 
 test.describe('S3 Gruppenzugehörigkeiten historisch erhalten', () => {
   /**
@@ -20,7 +21,7 @@ test.describe('S3 Gruppenzugehörigkeiten historisch erhalten', () => {
 
     await page.getByRole('button', { name: 'Administration' }).click()
     await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
-    await page.getByRole('row', { name: /Turnen/ }).getByRole('button', { name: /Zuordnungen/ }).click()
+    await new GroupsAdminPage(page).card('Turnen').getByRole('button', { name: /Zuordnungen/ }).click()
     const row = page.getByRole('row', { name: /Ada Lovelace/ })
     await expect(row.getByRole('button', { name: 'Beenden' })).toBeVisible()
     await expect(row.getByRole('button', { name: 'Zuordnung entfernen' })).toBeVisible()

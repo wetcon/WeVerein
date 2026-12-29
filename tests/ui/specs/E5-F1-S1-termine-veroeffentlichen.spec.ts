@@ -126,6 +126,34 @@ test.describe('S1 Termine veröffentlichen', () => {
 
   /**
    * Deckt ab:
+   * - AK 13: Bei Eingabe der Beginnzeit wird eine leere Endezeit auf Beginnzeit plus eine Stunde gesetzt;
+   *   eine vorhandene Endezeit bleibt erhalten.
+   */
+  test('Endezeit wird aus Beginnzeit vorbelegt', async ({ page }) => {
+    await page.goto('/?bereich=mitglieder')
+    await page.getByLabel('E-Mail-Adresse').fill('admin@example.invalid')
+    await page.getByLabel('Passwort').fill('TestPassword123!')
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await page.getByRole('heading', { name: 'Mitglieder.' }).waitFor()
+    await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Termin anlegen' }).click()
+    const dialog = page.getByRole('dialog')
+    const start = dialog.getByLabel('Beginn')
+    const end = dialog.getByLabel('Ende')
+    await expect(end).toHaveValue('')
+    await start.fill('2027-06-01T18:00')
+    await expect(end).toHaveValue('2027-06-01T19:00')
+    await start.fill('2027-06-01T20:00')
+    await expect(end).toHaveValue('2027-06-01T21:00')
+    await end.fill('2027-06-02T02:00')
+    await start.fill('2027-06-01T18:00')
+    await expect(end).toHaveValue('2027-06-02T02:00')
+    await end.fill('')
+    await new MeetingsAdminPage(page).expectDefaultEndTime(start, end, '2027-06-01T23:30', '2027-06-02T00:30')
+  })
+
+  /**
+   * Deckt ab:
    * - AK 3: Die Sichtbarkeit eines Termins begrenzt seine Anzeige auf berechtigte Zielgruppen.
    */
   test('Sichtbarkeit begrenzt die Mitgliederansicht', async ({ page, browser }) => {

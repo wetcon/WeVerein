@@ -38,6 +38,7 @@ test.describe('S1 Sitzungen und Tagesordnungen vorbereiten', () => {
     await page.getByRole('button', { name: 'Sitzung anlegen' }).click()
     const createDialog = page.getByRole('dialog')
     await createDialog.getByLabel('Sitzungstitel').fill('Vorstandssitzung')
+    await new MeetingsAdminPage(page).expectDefaultEndTime(createDialog.getByLabel('Beginn der Sitzung'), createDialog.getByLabel('Ende der Sitzung'), '2027-08-01T23:30', '2027-08-02T00:30')
     await createDialog.getByLabel('Beginn der Sitzung').fill('2027-08-01T10:00')
     await createDialog.getByLabel('Ende der Sitzung').fill('2027-08-01T12:00')
     await createDialog.getByRole('button', { name: 'Sitzung speichern' }).click()

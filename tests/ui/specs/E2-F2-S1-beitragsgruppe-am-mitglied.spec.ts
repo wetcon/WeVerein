@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
+import { GroupsAdminPage } from '../pages/GroupsAdminPage'
 
 test.describe('S1 Mitgliederprofile verwalten', () => {
   /** Prüft Beitragsgruppe an der Gruppe sowie Auswahl und Änderung für Hauptverein und Abteilung am Mitglied. */
@@ -17,18 +18,21 @@ test.describe('S1 Mitgliederprofile verwalten', () => {
     await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
     await page.getByLabel('Gruppenname').fill('Jugend')
     await page.getByRole('button', { name: 'Gruppe anlegen', exact: true }).click()
-    const youthRow = page.getByRole('row', { name: /^Jugend/ })
-    await expect(youthRow).toBeVisible()
-    await youthRow.getByRole('button', { name: 'Bearbeiten' }).click()
+    const groups = new GroupsAdminPage(page)
+    const youthCard = groups.card('Jugend')
+    await expect(youthCard).toBeVisible()
+    await youthCard.getByLabel('Weitere Aktionen für Jugend').click()
+    await youthCard.getByRole('button', { name: 'Bearbeiten' }).click()
     await page.getByRole('checkbox', { name: 'Jugendbeitrag' }).check()
     await page.getByRole('button', { name: 'Gruppe speichern' }).click()
-    await expect(page.getByRole('row', { name: /^Jugend/ })).toContainText('Jugendbeitrag')
+    await expect(groups.card('Jugend')).toContainText('Jugendbeitrag')
 
-    const mainRow = page.getByRole('row', { name: /Hauptverein/ })
-    await mainRow.getByRole('button', { name: 'Beitragsgruppe festlegen' }).click()
+    const mainCard = groups.card('Hauptverein')
+    await mainCard.getByLabel('Weitere Aktionen für Hauptverein').click()
+    await mainCard.getByRole('button', { name: 'Beitragsgruppe festlegen' }).click()
     await page.getByLabel('Beitragsgruppe').selectOption({ label: 'Hauptbeitrag' })
     await page.getByRole('button', { name: 'Beitragsgruppe speichern' }).click()
-    await expect(mainRow).toContainText('Hauptbeitrag')
+    await expect(groups.card('Hauptverein')).toContainText('Hauptbeitrag')
 
     await page.getByRole('navigation', { name: 'Hauptnavigation' })
       .getByRole('button', { name: 'Mitglieder', exact: true }).click()

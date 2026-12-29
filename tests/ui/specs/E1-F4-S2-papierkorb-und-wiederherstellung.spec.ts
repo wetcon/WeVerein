@@ -4,6 +4,8 @@
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
 
+import { GroupsAdminPage } from '../pages/GroupsAdminPage'
+
 test.describe('S2 Papierkorb und Wiederherstellung', () => {
 /**
  * Deckt ab:
@@ -22,7 +24,8 @@ test('Gruppe im Papierkorb bestätigen und wiederherstellen', async ({ page }) =
   expect((await page.request.delete(`/api/recycle-bin/Group/${group.groupId}`, { data: { confirmed: true } })).ok()).toBeTruthy()
   await page.getByRole('button', { name: 'Administration', exact: true }).click()
   await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
-  await expect(page.getByRole('row', { name: /Archivgruppe/ })).toHaveCount(0)
+  const groups = new GroupsAdminPage(page)
+  await expect(groups.card('Archivgruppe')).toHaveCount(0)
   await page.getByRole('button', { name: 'Papierkorb', exact: true }).click()
   const row = page.getByRole('row', { name: new RegExp(group.groupId, 'i') })
   await expect(row).toContainText('admin@example.invalid')
@@ -32,7 +35,7 @@ test('Gruppe im Papierkorb bestätigen und wiederherstellen', async ({ page }) =
   await page.getByRole('dialog').getByRole('button', { name: 'Wiederherstellung bestätigen' }).click()
   await expect(page.getByRole('status')).toContainText('wiederhergestellt')
   await page.getByRole('button', { name: 'Gruppen', exact: true }).click()
-  const restoredGroup = page.getByRole('row', { name: /Archivgruppe/ })
+  const restoredGroup = groups.card('Archivgruppe')
   await expect(restoredGroup).toBeVisible()
   await restoredGroup.getByRole('button', { name: /Zuordnungen/ }).click()
   await expect(page.getByRole('row', { name: /admin@example.invalid/ })).toBeVisible()

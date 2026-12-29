@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import PollResults, { type PollResult } from './PollResults'
+import { applyEndTimeChange, applyStartTimeChange, toLocalInput } from './localDateTime'
 
 type PollOption = { pollOptionId: string; text: string; sortOrder: number }
 type PollVoter = { memberId: string; memberName: string; optionIds: string[] }
@@ -42,6 +43,7 @@ type Draft = {
   targetGroupId: string
   opensAtLocal: string
   closesAtLocal: string
+  suggestedClosesAtLocal?: string
   resultVisibility: string
   isAnonymous: boolean
   optionsText: string
@@ -68,13 +70,6 @@ function formatDateTime(value: string, timeZone: string) {
   catch { return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) }
 }
 
-/** Formatiert einen ISO-Zeitpunkt für ein datetime-local-Feld. */
-function toLocalInput(value: string) {
-  const date = new Date(value)
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-  return local.toISOString().slice(0, 16)
-}
-
 /** Liefert die deutsche Statusbezeichnung einer Abstimmung. */
 function statusLabel(status: string) {
   return status === 'Open' ? 'Geöffnet' : status === 'Closed' ? 'Abgeschlossen' : 'Geplant'
@@ -82,11 +77,11 @@ function statusLabel(status: string) {
 
 /** Erzeugt einen leeren Entwurf für eine neue Abstimmung. */
 function emptyDraft(): Draft {
-  const now = new Date()
-  const close = new Date(now.getTime() + 24 * 60 * 60 * 1000)
+  const startsAtLocal = toLocalInput(new Date().toISOString())
+  const range = applyStartTimeChange({ startsAtLocal, endsAtLocal: '' }, startsAtLocal)
   return {
     title: '', description: '', selectionMode: 'Single', visibility: 'AllMembers', targetGroupId: '',
-    opensAtLocal: toLocalInput(now.toISOString()), closesAtLocal: toLocalInput(close.toISOString()),
+    opensAtLocal: range.startsAtLocal, closesAtLocal: range.endsAtLocal, suggestedClosesAtLocal: range.suggestedEndsAtLocal,
     resultVisibility: 'AfterClose', isAnonymous: true, optionsText: 'Ja\nNein',
   }
 }
@@ -248,8 +243,14 @@ export default function PollsPage({ email, organizationName, organizationLogoUrl
             <div className="event-form-grid">
               <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={draft.visibility} onChange={event => setDraft({ ...draft, visibility: event.target.value })}><option value="AllMembers">Alle Mitglieder</option><option value="Group">Gruppe</option></select></label>
               {draft.visibility === 'Group' && <label className="dt-field"><span className="dt-field__label">Zielgruppe</span><select className="dt-select" required value={draft.targetGroupId} onChange={event => setDraft({ ...draft, targetGroupId: event.target.value })}><option value="">Bitte wählen</option>{groups.map(group => <option key={group.groupId} value={group.groupId}>{group.name}</option>)}</select></label>}
-              <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.opensAtLocal} onChange={event => setDraft({ ...draft, opensAtLocal: event.target.value })} /></label>
-              <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.closesAtLocal} onChange={event => setDraft({ ...draft, closesAtLocal: event.target.value })} /></label>
+              <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.opensAtLocal} onChange={event => {
+                const next = applyStartTimeChange({ startsAtLocal: draft.opensAtLocal, endsAtLocal: draft.closesAtLocal, suggestedEndsAtLocal: draft.suggestedClosesAtLocal }, event.target.value)
+                setDraft({ ...draft, opensAtLocal: next.startsAtLocal, closesAtLocal: next.endsAtLocal, suggestedClosesAtLocal: next.suggestedEndsAtLocal })
+              }} /></label>
+              <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.closesAtLocal} onChange={event => {
+                const next = applyEndTimeChange({ startsAtLocal: draft.opensAtLocal, endsAtLocal: draft.closesAtLocal, suggestedEndsAtLocal: draft.suggestedClosesAtLocal }, event.target.value)
+                setDraft({ ...draft, closesAtLocal: next.endsAtLocal, suggestedClosesAtLocal: next.suggestedEndsAtLocal })
+              }} /></label>
               <label className="dt-field"><span className="dt-field__label">Ergebnisanzeige</span><select className="dt-select" value={draft.resultVisibility} onChange={event => setDraft({ ...draft, resultVisibility: event.target.value })}><option value="Always">Laufend</option><option value="AfterClose">Nach Ende</option></select></label>
             </div>
             <label className="dt-check"><input type="checkbox" checked={draft.isAnonymous} onChange={event => setDraft({ ...draft, isAnonymous: event.target.checked })} />Anonyme Abstimmung</label>

@@ -34,6 +34,9 @@ UninstallDisplayIcon={app}\WeVerein.Api.exe
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
+[CustomMessages]
+german.NewerVersionInstalled=WeVerein %1 ist bereits installiert. Dieses Setup enthält die ältere Version %2. Verwenden Sie ein Setup für die installierte oder eine neuere Version.
+
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\*"; Check: IsInstallMode
 
@@ -124,6 +127,31 @@ begin
     Result := Value
   else
     Result := DefaultValue;
+end;
+
+// Meldet, wenn die registrierte Version neuer als die Version dieses Setups ist.
+function GetDowngradeError: String;
+var
+  InstalledVersion: String;
+  InstalledPackedVersion, SetupPackedVersion: Int64;
+begin
+  Result := '';
+  InstalledVersion := ReadRegistryString('Version', '');
+  if not StrToVersion(InstalledVersion, InstalledPackedVersion) then Exit;
+  if not StrToVersion('{#AppVersion}', SetupPackedVersion) then Exit;
+  if ComparePackedVersion(InstalledPackedVersion, SetupPackedVersion) > 0 then
+    Result := FmtMessage(CustomMessage('NewerVersionInstalled'), [InstalledVersion, '{#AppVersion}']);
+end;
+
+// Bricht vor dem Öffnen des Assistenten ab, wenn das Setup zu alt ist.
+function InitializeSetup: Boolean;
+var
+  ErrorText: String;
+begin
+  ErrorText := GetDowngradeError;
+  Result := ErrorText = '';
+  if not Result then
+    SuppressibleMsgBox(ErrorText, mbError, MB_OK, IDOK);
 end;
 
 function CurrentInstallDirectory: String;
@@ -631,8 +659,9 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   HelperResult: Integer;
 begin
-  Result := '';
   NeedsRestart := False;
+  Result := GetDowngradeError;
+  if Result <> '' then Exit;
   if ExistingInstall and IsInstallMode then
   begin
     HelperResult := RunSetupHelper('PrepareUpgrade');

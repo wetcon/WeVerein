@@ -34,11 +34,14 @@ public sealed class PasswordResetTests
         var userManager = CreateUserManager(db);
         var data = await SeedAsync(db, userManager);
         var sender = new RecordingEmailSender();
-        var service = CreateService(db, userManager, sender, new TestSmtpSettings());
+        var queue = new PasswordResetMailQueue();
+        var mailSender = CreateMailSender(db, sender, new TestSmtpSettings());
+        var service = CreateService(db, userManager, queue);
         const string newPassword = "NeuesPasswort123!";
 
         await service.RequestAdministratorAsync("unbekannt@example.invalid", default);
         await service.RequestMemberAsync("unbekannt@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         Assert.Empty(await db.PasswordResetTokens.AsNoTracking().ToListAsync());
         Assert.Empty(await db.EmailLogs.AsNoTracking().ToListAsync());
@@ -47,16 +50,20 @@ public sealed class PasswordResetTests
         account.VerifiedAt = null;
         await db.SaveChangesAsync();
         await service.RequestMemberAsync(account.Email, default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         account.VerifiedAt = DateTimeOffset.UtcNow;
         account.IsBlocked = true;
         await db.SaveChangesAsync();
         await service.RequestMemberAsync(account.Email, default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         account.IsBlocked = false;
         await db.SaveChangesAsync();
 
         await service.RequestMemberAsync(account.Email, default);
+        Assert.Empty(sender.Messages);
+        await DeliverAsync(queue, mailSender);
         var memberMessage = Assert.Single(sender.Messages);
         Assert.Contains("mitgliederbereich=1&passwort-zuruecksetzen=", memberMessage.Body);
         var memberToken = ExtractToken(memberMessage.Body);
@@ -73,6 +80,7 @@ public sealed class PasswordResetTests
 
         sender.Messages.Clear();
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         var adminMessage = Assert.Single(sender.Messages);
         Assert.DoesNotContain("mitgliederbereich", adminMessage.Body);
         var adminToken = ExtractToken(adminMessage.Body);
@@ -84,11 +92,13 @@ public sealed class PasswordResetTests
 
         sender.Messages.Clear();
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         var throttled = await db.PasswordResetTokens.SingleAsync(item => item.AccountType == "Administrator");
         throttled.CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-2);
         await db.SaveChangesAsync();
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         var replacement = Assert.Single(sender.Messages);
         var replacementToken = ExtractToken(replacement.Body);
         Assert.NotEqual(adminToken, replacementToken);
@@ -113,16 +123,20 @@ public sealed class PasswordResetTests
         var userManager = CreateUserManager(db);
         var data = await SeedAsync(db, userManager);
         var sender = new RecordingEmailSender();
-        var service = CreateService(db, userManager, sender, new TestSmtpSettings());
+        var queue = new PasswordResetMailQueue();
+        var mailSender = CreateMailSender(db, sender, new TestSmtpSettings());
+        var service = CreateService(db, userManager, queue);
 
         var administrator = await db.Users.SingleAsync(item => item.Id == data.AdministratorId);
         administrator.Status = "Inactive";
         await db.SaveChangesAsync();
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         administrator.Status = "Active";
         await db.SaveChangesAsync();
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         var adminToken = ExtractToken(Assert.Single(sender.Messages).Body);
         administrator.AccessFailedCount = 4;
         administrator.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(10);
@@ -148,6 +162,7 @@ public sealed class PasswordResetTests
 
         sender.Messages.Clear();
         await service.RequestMemberAsync("mitglied@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         var memberToken = ExtractToken(Assert.Single(sender.Messages).Body);
         var account = await db.MemberAccounts.SingleAsync(item => item.MemberAccountId == data.MemberAccountId);
         account.FailedLogins = 3;
@@ -170,7 +185,7 @@ public sealed class PasswordResetTests
             MemberHasher.VerifyHashedPassword(updatedAccount, updatedAccount.PasswordHash!, OldMemberPassword));
     }
 
-    /// <summary>Prüft neutrale Fehlerbehandlung, Token-Entfernung und maskierte Protokollierung bei SMTP-Fehlern.</summary>
+    /// <summary>Prüft, dass unerwartete Versandfehler keine Token zurücklassen und maskiert protokolliert werden.</summary>
     [Fact]
     public async Task PasswordResetMailFailuresRemoveTokensAndLogWithoutSecrets()
     {
@@ -180,11 +195,14 @@ public sealed class PasswordResetTests
         await db.Database.MigrateAsync();
         var userManager = CreateUserManager(db);
         await SeedAsync(db, userManager);
-        var sender = new RecordingEmailSender { Fail = true };
-        var service = CreateService(db, userManager, sender, new TestSmtpSettings());
+        var sender = new RecordingEmailSender { Failure = new InvalidDataException("Simulierter Fehler") };
+        var queue = new PasswordResetMailQueue();
+        var mailSender = CreateMailSender(db, sender, new TestSmtpSettings());
+        var service = CreateService(db, userManager, queue);
 
         await service.RequestMemberAsync("mitglied@example.invalid", default);
         await service.RequestAdministratorAsync("admin@example.invalid", default);
+        await DeliverAsync(queue, mailSender);
         Assert.Empty(sender.Messages);
         Assert.Empty(await db.PasswordResetTokens.AsNoTracking().ToListAsync());
         var logs = await db.EmailLogs.AsNoTracking().OrderBy(item => item.Module).ToListAsync();
@@ -197,6 +215,29 @@ public sealed class PasswordResetTests
             Assert.DoesNotContain("passwort-zuruecksetzen=", log.Body);
             Assert.DoesNotMatch(@"[A-Fa-f0-9]{64}", log.Body!);
         });
+    }
+
+    /// <summary>Prüft, dass eine volle Warteschlange die Antwort nicht verändert und den nicht versendbaren Token entfernt.</summary>
+    [Fact]
+    public async Task PasswordResetQueueOverflowKeepsRequestsNeutralAndDropsToken()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.MigrateAsync();
+        var userManager = CreateUserManager(db);
+        await SeedAsync(db, userManager);
+        var sender = new RecordingEmailSender();
+        var queue = new PasswordResetMailQueue(capacity: 1);
+        var mailSender = CreateMailSender(db, sender, new TestSmtpSettings());
+        var service = CreateService(db, userManager, queue);
+
+        await service.RequestMemberAsync("mitglied@example.invalid", default);
+        await service.RequestAdministratorAsync("admin@example.invalid", default);
+        var remaining = await db.PasswordResetTokens.AsNoTracking().ToListAsync();
+        Assert.Equal(["MemberAccount"], remaining.Select(item => item.AccountType));
+        await DeliverAsync(queue, mailSender);
+        Assert.Contains("mitgliederbereich=1", Assert.Single(sender.Messages).Body);
     }
 
     /// <summary>Legt Verein, aktives Administrationskonto und verifizierten Mitgliederzugang im Testschema an.</summary>
@@ -249,11 +290,21 @@ public sealed class PasswordResetTests
             new ServiceCollection().BuildServiceProvider(), NullLogger<UserManager<Administrator>>.Instance);
     }
 
-    /// <summary>Erstellt den Passwort-Reset-Dienst mit dem angegebenen Testversand.</summary>
+    /// <summary>Erstellt den Passwort-Reset-Dienst, der Versände nur einplant.</summary>
     private static PasswordResetService CreateService(
-        WeVereinDbContext db, UserManager<Administrator> userManager,
-        RecordingEmailSender sender, TestSmtpSettings settings) =>
-        new(db, userManager, sender, settings, new TestEnvironment(), NullLogger<PasswordResetService>.Instance);
+        WeVereinDbContext db, UserManager<Administrator> userManager, PasswordResetMailQueue queue) =>
+        new(db, userManager, queue, NullLogger<PasswordResetService>.Instance);
+
+    /// <summary>Erstellt den Versender, der eingeplante Reset-Links über den angegebenen Testversand verschickt.</summary>
+    private static PasswordResetMailSender CreateMailSender(
+        WeVereinDbContext db, RecordingEmailSender sender, TestSmtpSettings settings) =>
+        new(db, sender, settings, new TestEnvironment(), NullLogger<PasswordResetMailSender>.Instance);
+
+    /// <summary>Versendet alle eingeplanten Reset-Links, so wie es der Hintergrunddienst täte.</summary>
+    private static async Task DeliverAsync(PasswordResetMailQueue queue, PasswordResetMailSender mailSender)
+    {
+        while (queue.TryRead(out var job)) await mailSender.SendAsync(job, default);
+    }
 
     /// <summary>Liest den Klartext-Token aus dem Link im E-Mail-Text.</summary>
     private static string ExtractToken(string body)
@@ -265,16 +316,16 @@ public sealed class PasswordResetTests
 
     private sealed record SeedData(Guid OrganizationId, Guid AdministratorId, Guid MemberId, Guid MemberAccountId);
 
-    /// <summary>Erfasst versendete Testmails und kann einen SMTP-Fehler simulieren.</summary>
+    /// <summary>Erfasst versendete Testmails und kann einen Versandfehler simulieren.</summary>
     private sealed class RecordingEmailSender : IEmailSender
     {
         public List<UiTestEmailMessage> Messages { get; } = [];
-        public bool Fail { get; set; }
+        public Exception? Failure { get; set; }
 
-        /// <summary>Erfasst die Nachricht oder wirft einen simulierten SMTP-Konfigurationsfehler.</summary>
+        /// <summary>Erfasst die Nachricht oder wirft den hinterlegten Fehler.</summary>
         public Task SendAsync(Guid organizationId, string recipientEmail, string subject, string body, CancellationToken cancellationToken)
         {
-            if (Fail) throw new SmtpConfigurationException("SMTP ist nicht konfiguriert.");
+            if (Failure is not null) throw Failure;
             Messages.Add(new UiTestEmailMessage(organizationId, recipientEmail, subject, body));
             return Task.CompletedTask;
         }

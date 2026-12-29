@@ -53,10 +53,18 @@ public sealed class TestDataController(
     public async Task<IActionResult> PasswordReset([FromQuery] string email, CancellationToken cancellationToken)
     {
         if (!await IsDedicatedTestDatabaseAsync(cancellationToken)) return NotFound();
-        var message = services.GetRequiredService<UiTestEmailSender>().Snapshot()
-            .Where(item => string.Equals(item.Recipient, email, StringComparison.OrdinalIgnoreCase) &&
-                item.Subject.Contains("Passwort", StringComparison.OrdinalIgnoreCase))
-            .LastOrDefault();
+        var sender = services.GetRequiredService<UiTestEmailSender>();
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        UiTestEmailMessage? message;
+        do
+        {
+            message = sender.Snapshot()
+                .Where(item => string.Equals(item.Recipient, email, StringComparison.OrdinalIgnoreCase) &&
+                    item.Subject.Contains("Passwort", StringComparison.OrdinalIgnoreCase))
+                .LastOrDefault();
+            if (message is not null || DateTimeOffset.UtcNow >= deadline) break;
+            await Task.Delay(100, cancellationToken);
+        } while (true);
         if (message is null) return NotFound();
         var match = System.Text.RegularExpressions.Regex.Match(
             message.Body, @"https?://\S*passwort-zuruecksetzen=([A-Fa-f0-9]+)");

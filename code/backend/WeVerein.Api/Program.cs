@@ -144,6 +144,9 @@ builder.Services.AddHostedService<BackupBackgroundService>();
 builder.Services.AddScoped<IMemberAccessService, MemberAccessService>();
 builder.Services.AddScoped<IMemberInvitationBatchService, MemberInvitationBatchService>();
 builder.Services.AddHostedService<MemberInvitationBackgroundService>();
+builder.Services.AddSingleton<IPasswordResetMailQueue, PasswordResetMailQueue>();
+builder.Services.AddScoped<PasswordResetMailSender>();
+builder.Services.AddHostedService<PasswordResetMailWorker>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -232,6 +235,10 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("MemberLogin", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = memberLoginPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    var adminLoginPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 20;
+    options.AddPolicy("AdminLogin", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = adminLoginPermitLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     var publicFormsPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 5;
     options.AddPolicy("PublicForms", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",

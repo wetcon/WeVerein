@@ -4,6 +4,25 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.39 – 30.12.2026
+
+### Neue Funktionen
+
+- Kalender mit Wochen/Monat/Jahressicht
+- Version 1.3
+- Installer verhindert den Versuch eines Downgrades
+- Filter für Jubilare
+- Kompaktere Darstellung der Gruppen
+- Endedatum passt sich ans eingegebene Beginndatum bei Eingaben an
+- Lockout-DoS über die Mitglieder-Sperre
+- Uploads im Filesystem anstatt in der DB
+- größeres Icon fur App
+
+### Fehlerbehebungen
+
+- Notifiction für iOS
+- Menüleiste bei iOS
+
 ## 1.2.38 – 29.12.2026
 
 ### Neue Funktionen

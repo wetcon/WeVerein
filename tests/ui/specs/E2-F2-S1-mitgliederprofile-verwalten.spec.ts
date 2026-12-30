@@ -100,6 +100,20 @@ test.describe('S1 Mitgliederprofile verwalten', () => {
     await expect(profile.getByRole('tab', { name: 'Zahlungen/Forderungen' })).toHaveCount(0)
   })
 
+  /** Prüft, dass der Mitgliedstyp Organisation ohne Freigabe in Anlage und Filter ausgeblendet wird. */
+  test('Mitgliedstyp Organisation wird ohne Freigabe nicht angeboten', async ({ page }) => {
+    await page.route('**/api/members/options', (route) => route.fulfill({ json: { allowOrganizationMembers: false } }))
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await page.getByRole('button', { name: 'Mitglied anlegen' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByLabel('Mitgliedstyp')).toHaveCount(0)
+    await expect(dialog.getByLabel('Vorname')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await members.openFilters()
+    await expect(page.locator('#member-filter-panel-body').getByText('Mitgliedstyp')).toHaveCount(0)
+  })
+
   /** Prüft Bestätigung, Abbruch und endgültige Löschung eines Mitglieds. */
   test('Mitglied nach Bestätigung endgültig löschen', async ({ page }) => {
     const members = new MembersListPage(page)

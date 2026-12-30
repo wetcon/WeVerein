@@ -112,11 +112,3 @@ public sealed class CreateMemberMandateRequest
 {
     public Guid? MemberBankAccountId { get; init; }
 }
-
-/// <summary>Enthält die freigegebenen Felder und sichtbaren Mitglieder einer Portal-Mitgliederliste.</summary>
-public sealed record MemberDirectoryResponse(
-    IReadOnlyList<string> Fields,
-    IReadOnlyList<MemberDirectoryEntry> Items);
-
-/// <summary>Enthält ausschließlich die für das Mitglied freigegebenen Werte eines Eintrags.</summary>
-public sealed record MemberDirectoryEntry(IReadOnlyDictionary<string, string?> Values);

@@ -16,7 +16,7 @@ namespace WeVerein.Api.Controllers;
 [Route("api/organization/anniversary-stages")]
 public sealed class AnniversaryStagesController(WeVereinDbContext dbContext) : ControllerBase
 {
-    /// <summary>Liefert die Jubiläumsstufen der eigenen Organisation mit den abgeleiteten Stufenlisten.</summary>
+    /// <summary>Liefert die Jubiläumsstufen der eigenen Organisation als gepflegte Stufenlisten.</summary>
     [HttpGet]
     public async Task<ActionResult<AnniversaryStagesResponse>> Get(CancellationToken cancellationToken)
     {
@@ -25,17 +25,17 @@ public sealed class AnniversaryStagesController(WeVereinDbContext dbContext) : C
         return Ok(ToResponse(stages));
     }
 
-    /// <summary>Speichert die Jubiläumsstufen nach Prüfung der Mindestwerte und Schalter.</summary>
+    /// <summary>Speichert die Jubiläumsstufen nach Prüfung der Stufenlisten und Schalter.</summary>
     [HttpPut]
     [Authorize(Policy = "MembersWrite")]
     public async Task<ActionResult<AnniversaryStagesResponse>> Update(
         AnniversaryStagesRequest request, CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
-        if (request.AgeMinimum is < AnniversaryFilter.MinStage or > AnniversaryFilter.MaxAgeStage)
-            ModelState.AddModelError(nameof(request.AgeMinimum), "Das Mindestalter liegt außerhalb des zulässigen Bereichs.");
-        if (request.MembershipYearMinimum is < AnniversaryFilter.MinStage or > AnniversaryFilter.MaxMembershipStage)
-            ModelState.AddModelError(nameof(request.MembershipYearMinimum), "Die Mindestmitgliedsjahre liegen außerhalb des zulässigen Bereichs.");
+        if (request.AgeStages is not null && !AnniversaryFilter.IsValidStages(request.AgeStages, AnniversaryFilter.MaxAgeStage))
+            ModelState.AddModelError(nameof(request.AgeStages), "Die Altersjubiläen müssen mindestens einen Wert enthalten, aufsteigend und eindeutig sein und im zulässigen Bereich liegen.");
+        if (request.MembershipYearStages is not null && !AnniversaryFilter.IsValidStages(request.MembershipYearStages, AnniversaryFilter.MaxMembershipStage))
+            ModelState.AddModelError(nameof(request.MembershipYearStages), "Die Mitgliedsjahre müssen mindestens einen Wert enthalten, aufsteigend und eindeutig sein und im zulässigen Bereich liegen.");
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
         await using var transaction = await OrganizationWriteLock.BeginAsync(dbContext, organizationId, cancellationToken);
@@ -47,9 +47,9 @@ public sealed class AnniversaryStagesController(WeVereinDbContext dbContext) : C
             dbContext.AnniversaryStages.Add(created);
             stages = created;
         }
-        stages.AgeMinimum = request.AgeMinimum ?? stages.AgeMinimum;
+        if (request.AgeStages is not null) stages.AgeStages = AnniversaryFilter.SerializeStages(request.AgeStages);
         stages.AgeEnabled = request.AgeEnabled ?? stages.AgeEnabled;
-        stages.MembershipYearMinimum = request.MembershipYearMinimum ?? stages.MembershipYearMinimum;
+        if (request.MembershipYearStages is not null) stages.MembershipYearStages = AnniversaryFilter.SerializeStages(request.MembershipYearStages);
         stages.MembershipYearsEnabled = request.MembershipYearsEnabled ?? stages.MembershipYearsEnabled;
         dbContext.AuditEntries.Add(new AuditEntry
         {
@@ -67,12 +67,10 @@ public sealed class AnniversaryStagesController(WeVereinDbContext dbContext) : C
         return Ok(ToResponse(stages!));
     }
 
-    /// <summary>Bildet die Antwort aus den Stufen und den daraus abgeleiteten Stufenlisten.</summary>
+    /// <summary>Bildet die Antwort aus den gespeicherten Stufenlisten und Schaltern.</summary>
     private static AnniversaryStagesResponse ToResponse(AnniversaryStages stages) => new(
-        stages.AgeMinimum,
         stages.AgeEnabled,
-        AnniversaryFilter.DeriveStages(stages.AgeMinimum, AnniversaryFilter.MaxAgeStage),
-        stages.MembershipYearMinimum,
+        AnniversaryFilter.ParseStages(stages.AgeStages),
         stages.MembershipYearsEnabled,
-        AnniversaryFilter.DeriveStages(stages.MembershipYearMinimum, AnniversaryFilter.MaxMembershipStage));
+        AnniversaryFilter.ParseStages(stages.MembershipYearStages));
 }

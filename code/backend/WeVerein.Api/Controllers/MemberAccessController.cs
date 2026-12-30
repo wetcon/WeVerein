@@ -362,17 +362,6 @@ public sealed class MemberAccessController(
         return Ok(await portal.GetPaymentHistoryAsync(accountId, cancellationToken));
     }
 
-    /// <summary>Liefert die vom Verein freigegebene Mitgliederliste im Mitgliederbereich.</summary>
-    [Authorize(Policy = "MemberPortal")]
-    [HttpGet("member-directory")]
-    public async Task<ActionResult<MemberDirectoryResponse>> MemberDirectory(
-        [FromQuery] string? search, CancellationToken cancellationToken)
-    {
-        if (!TryGetAccountId(out var accountId)) return Forbid();
-        Response.Headers.CacheControl = "no-store";
-        return Ok(await portal.GetDirectoryAsync(accountId, search, cancellationToken));
-    }
-
     /// <summary>Liefert die Portal-Einstellungen eines Mitglieds für die Administration.</summary>
     [Authorize(Policy = "MembersRead")]
     [HttpGet("members/{memberId:guid}/portal-preferences")]

@@ -59,6 +59,16 @@ public sealed partial class AdministrationService(
             return null;
         }
 
+        if (request.Settings is { } requestedSettings &&
+            !OrganizationSettings.AllowsOrganizationMembers(requestedSettings.GetRawText()) &&
+            await db.Members.AnyAsync(
+                item => item.OrganizationId == organizationId && !item.IsDeleted && item.MemberType == "Company",
+                cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Die Option „Organisationen als Mitglieder zulassen“ kann nicht deaktiviert werden, solange Mitglieder vom Typ Organisation vorhanden sind.");
+        }
+
         if (request.Name is not null) organization.Name = request.Name.Trim();
         if (request.Abbreviation is not null)
         {

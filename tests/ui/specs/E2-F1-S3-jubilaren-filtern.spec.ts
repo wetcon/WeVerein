@@ -26,7 +26,7 @@ test.describe('S3 Jubilaren filtern', () => {
       data: { birthDate: '1967-03-12', entryDate: '2017-04-18' },
     })).ok()).toBeTruthy()
     expect((await page.request.put('/api/organization/anniversary-stages', {
-      data: { ageMinimum: 60, ageEnabled: true, membershipYearMinimum: 10, membershipYearsEnabled: true },
+      data: { ageStages: [60], ageEnabled: true, membershipYearStages: [10], membershipYearsEnabled: true },
     })).ok()).toBeTruthy()
 
     await page.reload()
@@ -57,15 +57,27 @@ test.describe('S3 Jubilaren filtern', () => {
     await expect(page.getByRole('heading', { name: 'Ehrungen.' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Jubiläumsstufen' })).toBeVisible()
     const ageToggle = page.getByRole('checkbox', { name: 'Altersjubiläen einbeziehen' })
+    const ageStagesInput = page.getByLabel('Altersjahre')
+    const membershipStagesInput = page.getByLabel('Mitgliedsjahre')
+    const initialAgeStages = await ageStagesInput.inputValue()
+    const initialMembershipStages = await membershipStagesInput.inputValue()
     const initiallyChecked = await ageToggle.isChecked()
     await ageToggle.setChecked(!initiallyChecked)
+    await ageStagesInput.fill('30 40 55')
+    await membershipStagesInput.fill('10 12 20')
     await page.getByRole('button', { name: 'Jubiläumsstufen speichern' }).click()
     await expect(page.getByText('Die Jubiläumsstufen wurden gespeichert.')).toBeVisible()
     const response = await page.request.get('/api/organization/anniversary-stages')
     expect(response.ok()).toBeTruthy()
-    const saved = await response.json() as { ageEnabled: boolean; membershipYearsEnabled: boolean }
+    const saved = await response.json() as {
+      ageEnabled: boolean; ageStages: number[]; membershipYearsEnabled: boolean; membershipYearStages: number[]
+    }
     expect(saved.ageEnabled).toBe(!initiallyChecked)
+    expect(saved.ageStages).toEqual([30, 40, 55])
+    expect(saved.membershipYearStages).toEqual([10, 12, 20])
     await ageToggle.setChecked(initiallyChecked)
+    await ageStagesInput.fill(initialAgeStages)
+    await membershipStagesInput.fill(initialMembershipStages)
     await page.getByRole('button', { name: 'Jubiläumsstufen speichern' }).click()
   })
 })

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type PortalTab = 'start' | 'events' | 'contributions' | 'community' | 'profile'
 export type CommunitySection = 'chat' | 'forum' | 'polls' | 'files'
-export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'directory' | 'notifications' | 'folder'
+export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'notifications' | 'folder'
 export type PortalRoute = { tab: PortalTab; section?: CommunitySection; view?: PortalView; id?: string; title?: string }
 type RouteState = { memberRoute?: PortalRoute; memberDepth?: number } | null
 
 /** Liest das Ziel aus dem Verlaufseintrag oder ersatzweise aus einem Terminlink. */
 function currentRoute(): PortalRoute {
   const stored = (window.history.state as RouteState)?.memberRoute
-  if (stored) return stored
+  if (stored) return (stored.view as string | undefined) === 'directory' ? { tab: 'profile' } : stored
   const eventId = new URLSearchParams(window.location.hash.slice(1)).get('termin')
   return eventId ? { tab: 'events', view: 'event', id: eventId } : { tab: 'start' }
 }

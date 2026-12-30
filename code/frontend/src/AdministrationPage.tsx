@@ -144,6 +144,7 @@ type OrganizationDraft = {
   contactEmail: string
   timeZone: string
   language: string
+  allowOrganizationMembers: boolean
   sepaCreditorIdentifier: string
   sepaCreditorIban: string
   sepaCreditorName: string
@@ -334,6 +335,7 @@ function organizationDraftFrom(item: Organization): OrganizationDraft {
     contactEmail: item.contactEmail ?? '',
     timeZone: item.timeZone,
     language: item.language,
+    allowOrganizationMembers: item.settings.allowOrganizationMembers === true,
     sepaCreditorIdentifier: settingText(item.settings, 'sepaCreditorIdentifier'),
     sepaCreditorIban: settingText(item.settings, 'sepaCreditorIban'),
     sepaCreditorName: settingText(item.settings, 'sepaCreditorName'),
@@ -387,6 +389,7 @@ function AdministrationPage({
     contactEmail: '',
     timeZone: 'Europe/Berlin',
     language: 'de',
+    allowOrganizationMembers: false,
     sepaCreditorIdentifier: '',
     sepaCreditorIban: '',
     sepaCreditorName: '',
@@ -670,6 +673,8 @@ function AdministrationPage({
     applySetting('sepaCreditorName', organizationDraft.sepaCreditorName.trim())
     applySetting('sepaCreditorBic', creditorBic)
     applySetting('sepaPreNotificationLeadDays', leadDays)
+    if (organizationDraft.allowOrganizationMembers) settings.allowOrganizationMembers = true
+    else delete settings.allowOrganizationMembers
     setSaving(true)
     setError('')
     try {
@@ -690,6 +695,10 @@ function AdministrationPage({
       setNotice('Die Vereinsdaten wurden gespeichert.')
       await reloadData()
     } catch (requestError) {
+      setOrganizationDraft((current) => ({
+        ...current,
+        allowOrganizationMembers: organization?.settings.allowOrganizationMembers === true,
+      }))
       showError(requestError, 'Die Vereinsdaten konnten nicht gespeichert werden.')
     } finally {
       setSaving(false)
@@ -1281,6 +1290,14 @@ function AdministrationPage({
                 <label className="dt-field"><span className="dt-field__label">Adresse</span><textarea className="dt-input" maxLength={1000} rows={3} value={organizationDraft.address} onChange={(event) => setOrganizationDraft({ ...organizationDraft, address: event.target.value })} disabled={!canWrite} /></label>
                 <label className="dt-field"><span className="dt-field__label">Zeitzone</span><input className="dt-input" required value={organizationDraft.timeZone} onChange={(event) => setOrganizationDraft({ ...organizationDraft, timeZone: event.target.value })} disabled={!canWrite} /></label>
                 <label className="dt-field"><span className="dt-field__label">Sprache</span><input className="dt-input" required maxLength={10} value={organizationDraft.language} onChange={(event) => setOrganizationDraft({ ...organizationDraft, language: event.target.value })} disabled={!canWrite} /></label>
+                <div className="admin-field-wide">
+                  <label className="dt-check">
+                    <input type="checkbox" checked={organizationDraft.allowOrganizationMembers} disabled={!canWrite}
+                      onChange={(event) => setOrganizationDraft({ ...organizationDraft, allowOrganizationMembers: event.target.checked })} />
+                    Organisationen als Mitglieder zulassen
+                  </label>
+                  <p className="dt-field__note" style={{ margin: '4px 0 0' }}>Wenn nicht aktiviert, wird der Mitgliedstyp „Organisation“ bei der Anlage und in Filtern nicht angeboten.</p>
+                </div>
                 <div className="admin-field-wide">
                   <h3>SEPA-Lastschriften</h3>
                   <p className="dt-muted">Diese Gläubigerangaben werden für die Erzeugung von SEPA-Lastschriftdateien in Beitragsläufen verwendet.</p>

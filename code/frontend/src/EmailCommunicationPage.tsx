@@ -147,6 +147,7 @@ export default function EmailCommunicationPage({
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [rules, setRules] = useState<Rule[]>([])
   const [members, setMembers] = useState<MemberOption[]>([])
+  const [allowOrganizationMembers, setAllowOrganizationMembers] = useState(false)
   const [contacts, setContacts] = useState<ContactOption[]>([])
   const [groups, setGroups] = useState<GroupOption[]>([])
   const [loading, setLoading] = useState(true)
@@ -174,12 +175,13 @@ export default function EmailCommunicationPage({
       api<Campaign[]>('/api/email-campaigns'),
       api<Rule[]>('/api/automated-email-rules'),
       canReadMembers ? loadAllPages<MemberOption>('/api/members').catch(() => []) : Promise.resolve([]),
+      canReadMembers ? api<{ allowOrganizationMembers: boolean }>('/api/members/options').catch(() => ({ allowOrganizationMembers: false })) : Promise.resolve({ allowOrganizationMembers: false }),
       canReadContacts ? loadAllPages<ContactOption>('/api/contacts').catch(() => []) : Promise.resolve([]),
       canReadMembers ? api<GroupOption[]>('/api/member-groups').catch(() => []) : Promise.resolve([]),
-    ]).then(([nextTemplates, nextNotifications, nextCampaigns, nextRules, nextMembers, nextContacts, nextGroups]) => {
+    ]).then(([nextTemplates, nextNotifications, nextCampaigns, nextRules, nextMembers, nextMemberOptions, nextContacts, nextGroups]) => {
       if (!active) return
       setTemplates(nextTemplates); setNotificationTemplates(nextNotifications); setCampaigns(nextCampaigns); setRules(nextRules)
-      setMembers(nextMembers); setContacts(nextContacts); setGroups(nextGroups)
+      setMembers(nextMembers); setAllowOrganizationMembers(nextMemberOptions.allowOrganizationMembers); setContacts(nextContacts); setGroups(nextGroups)
     }).catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : 'Daten konnten nicht geladen werden.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -540,7 +542,7 @@ export default function EmailCommunicationPage({
         <label className="dt-field"><span className="dt-field__label">Personen suchen</span><input className="dt-input" type="search" maxLength={200} placeholder="Name, Firma oder E-Mail-Adresse" value={campaignDraft.search ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, search: event.target.value })} /></label>
         {(campaignDraft.mode === 'members-filter' || campaignDraft.mode === 'both-filter') && <>
           <label className="dt-field"><span className="dt-field__label">Mitgliedsstatus</span><select className="dt-input" value={campaignDraft.memberStatus ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, memberStatus: event.target.value })}><option value="">Alle</option><option value="Active">Aktiv</option><option value="Former">Ausgetreten</option></select></label>
-          <label className="dt-field"><span className="dt-field__label">Mitgliedstyp</span><select className="dt-input" value={campaignDraft.memberType ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, memberType: event.target.value })}><option value="">Alle</option><option value="Person">Person</option><option value="Company">Organisation</option></select></label>
+          {allowOrganizationMembers && <label className="dt-field"><span className="dt-field__label">Mitgliedstyp</span><select className="dt-input" value={campaignDraft.memberType ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, memberType: event.target.value })}><option value="">Alle</option><option value="Person">Person</option><option value="Company">Organisation</option></select></label>}
           <label className="dt-field"><span className="dt-field__label">Gruppe</span><select className="dt-input" value={campaignDraft.groupId ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, groupId: event.target.value })}><option value="">Alle</option>{groups.map((group) => <option key={group.groupId} value={group.groupId}>{group.name}</option>)}</select></label>
         </>}
         {(campaignDraft.mode === 'contacts-filter' || campaignDraft.mode === 'both-filter') &&

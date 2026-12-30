@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230144024_AddMemberCalendarSubscription";
+    public override string LastMigrationId => "20261230172239_StoreAnniversaryStageLists";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -429,15 +429,17 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(true);
 
-                b.Property<int>("AgeMinimum")
+                b.Property<string>("AgeStages")
+                    .IsRequired()
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(30);
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("[30,35,40,45,50,55,60,65,70,75,80,85,90,95,100,105,110,115,120,125,130,135,140,145,150]");
 
-                b.Property<int>("MembershipYearMinimum")
+                b.Property<string>("MembershipYearStages")
+                    .IsRequired()
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(10);
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("[10,15,20,25,30,35,40,45,50,55,60,65,70,75,80,85,90,95,100]");
 
                 b.Property<bool>("MembershipYearsEnabled")
                     .ValueGeneratedOnAdd()

@@ -41,6 +41,24 @@ test.describe('S1 Vereins- und Systemeinstellungen', () => {
     await expect(page.getByLabel('Vorabfrist in Kalendertagen')).toHaveValue('21')
   })
 
+  test('Organisationen als Mitglieder nur ohne bestehende Organisationsmitglieder abschaltbar', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await page.getByRole('button', { name: 'Administration', exact: true }).click()
+    await page.getByRole('button', { name: 'Vereinsdaten', exact: true }).click()
+
+    const toggle = page.getByRole('checkbox', { name: 'Organisationen als Mitglieder zulassen' })
+    await expect(toggle).toBeChecked()
+    await toggle.uncheck()
+    await page.getByRole('button', { name: 'Änderungen speichern' }).click()
+
+    await expect(page.getByRole('alert')).toContainText('nicht deaktiviert werden')
+    await expect(toggle).toBeChecked()
+    const response = await page.request.get('/api/organization')
+    const organization = await response.json() as { settings: { allowOrganizationMembers?: boolean } }
+    expect(organization.settings.allowOrganizationMembers).toBe(true)
+  })
+
   test('Konto ohne Administrationsschreibrecht sieht keine Änderungsaktion', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn('reader@example.invalid')

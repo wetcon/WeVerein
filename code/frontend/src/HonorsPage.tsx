@@ -6,10 +6,8 @@ import type { CommunicationSection } from './CommunicationNavigation'
 
 type FeeExemptionScope = 'None' | 'Main' | 'All'
 type AnniversaryStages = {
-  ageMinimum: number
   ageEnabled: boolean
   ageStages: number[]
-  membershipYearMinimum: number
   membershipYearsEnabled: boolean
   membershipYearStages: number[]
 }
@@ -70,6 +68,19 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return await response.json() as T
 }
 
+/** Zerlegt eine durch Leerzeichen getrennte Jahresliste in Zahlen; ungültige Eingaben liefern null. */
+function parseStageList(value: string): number[] | null {
+  const tokens = value.trim().split(/\s+/).filter(Boolean)
+  const stages: number[] = []
+  for (const token of tokens) {
+    if (!/^\d+$/.test(token)) return null
+    const stage = Number(token)
+    if (!Number.isSafeInteger(stage)) return null
+    stages.push(stage)
+  }
+  return stages
+}
+
 /** Verwaltet den organisationsgebundenen Katalog der Ehrungen einschließlich Beitragsbefreiung und Aktivstatus. */
 function HonorsPage({
   email, organizationName, organizationLogoUrl, organizationLogoError, canWrite, permissions, busy, onLogout,
@@ -90,6 +101,8 @@ function HonorsPage({
   const [modalError, setModalError] = useState('')
   const [version, setVersion] = useState(0)
   const [stages, setStages] = useState<AnniversaryStages | null>(null)
+  const [ageStagesInput, setAgeStagesInput] = useState('')
+  const [membershipYearStagesInput, setMembershipYearStagesInput] = useState('')
   const [stagesSaving, setStagesSaving] = useState(false)
   const [stagesError, setStagesError] = useState('')
   const [stagesNotice, setStagesNotice] = useState('')
@@ -107,7 +120,12 @@ function HonorsPage({
       })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     requestJson<AnniversaryStages>('/api/organization/anniversary-stages', { signal: abort.signal })
-      .then((items) => { if (!abort.signal.aborted) setStages(items) })
+      .then((items) => {
+        if (abort.signal.aborted) return
+        setStages(items)
+        setAgeStagesInput(items.ageStages.join(' '))
+        setMembershipYearStagesInput(items.membershipYearStages.join(' '))
+      })
       .catch((cause: unknown) => {
         if (!abort.signal.aborted) setStagesError(cause instanceof Error ? cause.message : 'Jubiläumsstufen konnten nicht geladen werden.')
       })
@@ -197,17 +215,25 @@ function HonorsPage({
     setStagesError('')
     setStagesNotice('')
     try {
+      const ageStages = parseStageList(ageStagesInput)
+      const membershipYearStages = parseStageList(membershipYearStagesInput)
+      if (!ageStages || !membershipYearStages) {
+        setStagesError('Bitte geben Sie die Jubiläumsjahre als ganze Zahlen durch Leerzeichen getrennt ein.')
+        return
+      }
       const saved = await requestJson<AnniversaryStages>('/api/organization/anniversary-stages', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ageMinimum: stages.ageMinimum,
+          ageStages,
           ageEnabled: stages.ageEnabled,
-          membershipYearMinimum: stages.membershipYearMinimum,
+          membershipYearStages,
           membershipYearsEnabled: stages.membershipYearsEnabled,
         }),
       })
       setStages(saved)
+      setAgeStagesInput(saved.ageStages.join(' '))
+      setMembershipYearStagesInput(saved.membershipYearStages.join(' '))
       setStagesNotice('Die Jubiläumsstufen wurden gespeichert.')
     } catch (cause) {
       setStagesError(cause instanceof Error ? cause.message : 'Die Jubiläumsstufen konnten nicht gespeichert werden.')
@@ -305,7 +331,7 @@ function HonorsPage({
             <h2>Jubiläumsstufen</h2>
             <span className="dt-badge dt-badge--neutral">Für den Jubilarenfilter</span>
           </div>
-          <p className="dt-muted">Legt fest, welche Jubiläumsjahre der Jubilarenfilter der Mitgliederliste berücksichtigt. Weitere Stufen folgen jeweils im Abstand von fünf Jahren; die Basisarten lassen sich einzeln ein- und ausschalten.</p>
+          <p className="dt-muted">Legt fest, welche Jubiläumsjahre der Jubilarenfilter der Mitgliederliste berücksichtigt. Geben Sie die Jahre jeweils durch Leerzeichen getrennt ein; die Basisarten lassen sich einzeln ein- und ausschalten.</p>
           {stagesError && <p className="dt-error" role="alert">{stagesError}</p>}
           {stagesNotice && <p className="dt-success" role="status">{stagesNotice}</p>}
           {!stages && !stagesError && <p role="status">Jubiläumsstufen werden geladen.</p>}
@@ -318,12 +344,13 @@ function HonorsPage({
                 Altersjubiläen einbeziehen
               </label>
               <label className="dt-field">
-                <span className="dt-field__label">Mindestalter</span>
-                <input className="dt-input" type="number" min={1} max={150} value={stages.ageMinimum}
+                <span className="dt-field__label">Altersjahre</span>
+                <input className="dt-input" type="text" inputMode="numeric" placeholder="z. B. 30 35 40"
+                  value={ageStagesInput}
                   disabled={!canWrite || stagesSaving}
-                  onChange={(event) => updateStages({ ageMinimum: Number(event.target.value) })} />
+                  onChange={(event) => setAgeStagesInput(event.target.value)} />
               </label>
-              <span className="dt-muted">Stufen: {stages.ageStages.join(', ')} …</span>
+              <span className="dt-muted">Mehrere Jahre mit Leerzeichen trennen, z. B. 30 35 40.</span>
             </fieldset>
             <fieldset className="member-filter-group">
               <legend>Mitgliedschaftsjubiläen (Mitgliedsjahre)</legend>
@@ -333,12 +360,13 @@ function HonorsPage({
                 Mitgliedschaftsjubiläen einbeziehen
               </label>
               <label className="dt-field">
-                <span className="dt-field__label">Mindestmitgliedsjahre</span>
-                <input className="dt-input" type="number" min={1} max={100} value={stages.membershipYearMinimum}
+                <span className="dt-field__label">Mitgliedsjahre</span>
+                <input className="dt-input" type="text" inputMode="numeric" placeholder="z. B. 10 15 20"
+                  value={membershipYearStagesInput}
                   disabled={!canWrite || stagesSaving}
-                  onChange={(event) => updateStages({ membershipYearMinimum: Number(event.target.value) })} />
+                  onChange={(event) => setMembershipYearStagesInput(event.target.value)} />
               </label>
-              <span className="dt-muted">Stufen: {stages.membershipYearStages.join(', ')} …</span>
+              <span className="dt-muted">Mehrere Jahre mit Leerzeichen trennen, z. B. 10 15 20.</span>
             </fieldset>
           </div>}
           {canWrite && stages && <div className="dt-form__actions" style={{ marginTop: 16 }}>

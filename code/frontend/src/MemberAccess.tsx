@@ -98,7 +98,6 @@ type PortalRequest = {
 type BankAccount = { memberBankAccountId: string; iban: string | null; accountHolder: string | null; bic: string | null; bankName: string | null }
 type Mandate = { directDebitMandateId: string; memberBankAccountId: string | null; mandateReference: string; grantedAt: string | null; validFrom: string | null; status: string; hasAuthorizationEvidence: boolean; requiresReview: boolean }
 type PaymentDetails = { accounts: BankAccount[]; mandates: Mandate[] }
-type MemberDirectory = { fields: string[]; items: { values: Record<string, string | null> }[] }
 type MemberPollOption = { pollOptionId: string; text: string; sortOrder: number }
 type MemberPoll = {
   pollId: string; title: string; description: string | null; selectionMode: string; status: string
@@ -146,7 +145,6 @@ const viewTitles: Partial<Record<PortalView, string>> = {
   contact: 'Kontaktdaten',
   requests: 'Anträge',
   request: 'Anträge',
-  directory: 'Mitgliederliste',
   notifications: 'Benachrichtigungen',
 }
 
@@ -212,18 +210,6 @@ const portalFieldLabels: Record<string, string> = {
   phone: 'Telefon',
   mobile: 'Mobil',
   address: 'Adresse',
-}
-const directoryFieldLabels: Record<string, string> = {
-  firstName: 'Vorname',
-  lastName: 'Nachname',
-  memberNumber: 'Mitgliedsnummer',
-  companyName: 'Firma',
-  primaryEmail: 'E-Mail',
-  phone: 'Telefon',
-  mobile: 'Mobil',
-  street: 'Straße',
-  city: 'Ort',
-  postalCode: 'Postleitzahl',
 }
 const requestStatusLabels: Record<string, string> = {
   Open: 'Offen',
@@ -522,8 +508,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [bookingAnswers, setBookingAnswers] = useState<Record<string, string>>({})
   const [cancelCourseTarget, setCancelCourseTarget] = useState<MemberCourseEnrollment | null>(null)
   const [detailsStatus, setDetailsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [directory, setDirectory] = useState<MemberDirectory | null>(null)
-  const [directorySearch, setDirectorySearch] = useState('')
   const [emailNotifications, setEmailNotifications] = useState(true)
   const [requestType, setRequestType] = useState('DataChange')
   const [requestNote, setRequestNote] = useState('')
@@ -639,13 +623,12 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         fetch('/api/member-access/profile', { cache: 'no-store', signal }),
         fetch('/api/member-access/requests', { cache: 'no-store', signal }),
         fetch('/api/member-access/payment-details', { cache: 'no-store', signal }),
-        fetch('/api/member-access/member-directory', { cache: 'no-store', signal }),
         fetch('/api/member-access/polls', { cache: 'no-store', signal }),
       ])
       if (signal.aborted) return
       if (responses.some((response) => response.status === 401)) { resetPortal(); return }
       if (responses.some((response) => !response.ok)) throw new Error()
-      const [meetingResult, profileResult, requestResult, paymentResult, directoryResult,
+      const [meetingResult, profileResult, requestResult, paymentResult,
         pollResult] = await Promise.all(responses.map((response) => response.json()))
       if (signal.aborted) return
       setMeetings(meetingResult)
@@ -655,7 +638,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       setRequests(requestResult)
       setPaymentDetails(paymentResult)
       setSelectedAccountId(paymentResult.accounts[0]?.memberBankAccountId ?? '')
-      setDirectory(directoryResult)
       setPolls(pollResult)
       setDetailsStatus('ready')
     } catch {
@@ -668,7 +650,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     sessionLoad.current?.abort(); paymentLoad.current?.abort(); eventLoad.current?.abort()
     resetRoute(); setRooms(null); setMessage('')
     setOverview(null); setEventList({ status: 'loading' }); setDetailsStatus('loading'); setMeetings([]); setProfile(null); setProfileForm(null)
-    setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setDirectory(null); setSelectedAccountId('')
+    setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setSelectedAccountId('')
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
     setMemberCourses({ status: 'loading' }); setMyCourses({ status: 'loading' }); setEventsTab('overview')
     setCalendarView('month'); setCalendarDay(null); setCalendarSearch(''); setAppliedCalendarSearch(''); setCalendarVisibility('')
@@ -1017,17 +999,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       await Promise.all([refreshMemberCourses(), loadEvents()])
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Die Buchung konnte nicht storniert werden.') }
     finally { setBusy(false) }
-  }
-
-  /** Lädt die freigegebene Mitgliederliste mit optionalem Suchbegriff neu. */
-  async function searchDirectory(search: string) {
-    setError('')
-    try {
-      const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
-      const response = await fetch(`/api/member-access/member-directory${query}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('Die Mitgliederliste konnte nicht geladen werden.')
-      setDirectory(await response.json() as MemberDirectory)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Die Mitgliederliste konnte nicht geladen werden.') }
   }
 
   /** Speichert die eigene Bankverbindung nach IBAN-Prüfung. */
@@ -1383,10 +1354,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
               detail={<>{honor.description}{honor.description && honor.awardedAt && <br />}{honor.awardedAt && <>Verliehen am {contributionDate(honor.awardedAt)}</>}</>} />)}
           </ul>
         </section>}
-        <section className="member-group" aria-labelledby="member-club">
-          <h2 id="member-club">Verein</h2>
-          <ul className="member-group__card"><MemberRow icon="members" title="Mitgliederliste" onClick={() => navigate({ tab: 'profile', view: 'directory' })} /></ul>
-        </section>
         <section className="member-group" aria-labelledby="member-app-settings">
           <h2 id="member-app-settings">App</h2>
           <ul className="member-group__card">
@@ -1526,22 +1493,6 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           </select></label>
           <button className="dt-btn dt-btn--secondary" type="button" disabled={busy || !selectedAccountId} onClick={() => void createMandate()}><NavigationIcon name="check" />SEPA-Mandat erteilen</button>
         </div>}
-      </section>}
-
-      {view === 'directory' && detailsStatus === 'ready' && <section className="member-portal-section" aria-label="Freigegebene Mitgliederliste">
-        {directory && directory.fields.length === 0 ? <p>Die Mitgliederliste ist nicht freigegeben.</p> : directory && <>
-          <form className="dt-form member-search" onSubmit={(event) => { event.preventDefault(); void searchDirectory(directorySearch) }}>
-            <label className="dt-field"><span className="dt-field__label">Mitglieder durchsuchen</span><input className="dt-input" value={directorySearch} onChange={(event) => setDirectorySearch(event.target.value)} /></label>
-            <button className="dt-btn dt-btn--secondary" type="submit"><NavigationIcon name="search" />Suchen</button>
-          </form>
-          <div className="dt-table-scroll"><table className="dt-table">
-            <thead><tr>{directory.fields.map((field) => <th key={field}>{directoryFieldLabels[field] ?? field}</th>)}</tr></thead>
-            <tbody>
-              {directory.items.length === 0 && <tr><td colSpan={directory.fields.length}>Keine Mitglieder gefunden.</td></tr>}
-              {directory.items.map((item, index) => <tr key={index}>{directory.fields.map((field) => <td key={field}>{item.values[field] ?? '–'}</td>)}</tr>)}
-            </tbody>
-          </table></div>
-        </>}
       </section>}
 
       {activeTab === 'events' && <>

@@ -6,6 +6,7 @@ using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
 using WeVerein.Api.Security;
+using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,15 @@ namespace WeVerein.Api.Controllers;
 [Route("api/members")]
 public sealed class MemberProfilesController(WeVereinDbContext dbContext) : ControllerBase
 {
+    /// <summary>Liefert die organisationsgebundenen Optionen für die Mitgliedsanlage und Filter.</summary>
+    [HttpGet("options")]
+    public async Task<ActionResult<MemberOptionsResponse>> GetOptions(CancellationToken cancellationToken)
+    {
+        if (!TryGetScope(out var organizationId, out _)) return Forbid();
+        return Ok(new MemberOptionsResponse(
+            await OrganizationSettings.AllowsOrganizationMembersAsync(dbContext, organizationId, cancellationToken)));
+    }
+
     /// <summary>Liefert das nicht gelöschte Mitgliederprofil samt vollständiger Mitgliedschaftshistorie.</summary>
     [HttpGet("{memberId:guid}")]
     public async Task<ActionResult<MemberProfileResponse>> GetMember(
@@ -54,6 +64,8 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
         }
 
         ValidateRequest(request, creating: true);
+        await ValidateOrganizationMemberPolicyAsync(
+            organizationId, request.MemberType, existingMemberType: null, cancellationToken);
         if (!ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -156,6 +168,8 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
 
         var mergedRequest = MergeRequest(member, request);
         ValidateRequest(mergedRequest, creating: false);
+        await ValidateOrganizationMemberPolicyAsync(
+            organizationId, mergedRequest.MemberType, member.MemberType, cancellationToken);
         var mergedCustomFieldValues = request.CustomFieldValues is null
             ? JsonSerializer.Deserialize<Dictionary<Guid, string?>>(member.CustomFieldValues) ?? []
             : request.CustomFieldValues.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -435,6 +449,18 @@ public sealed class MemberProfilesController(WeVereinDbContext dbContext) : Cont
             {
                 ModelState.AddModelError($"Memberships[{index}].Status", "Membership Status is required and cannot exceed 40 characters.");
             }
+        }
+    }
+
+    /// <summary>Prüft, ob die Organisation den Wechsel oder die Anlage eines Organisationsmitglieds zulässt.</summary>
+    private async Task ValidateOrganizationMemberPolicyAsync(
+        Guid organizationId, string? memberType, string? existingMemberType, CancellationToken cancellationToken)
+    {
+        if (memberType != "Company" || existingMemberType == "Company") return;
+        if (!await OrganizationSettings.AllowsOrganizationMembersAsync(dbContext, organizationId, cancellationToken))
+        {
+            ModelState.AddModelError(
+                nameof(MemberProfileRequest.MemberType), "Organisationen sind als Mitglieder nicht zugelassen.");
         }
     }
 

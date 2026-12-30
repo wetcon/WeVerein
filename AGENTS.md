@@ -27,7 +27,7 @@ Bei Änderungen an Funktionen, Technik, Start oder Struktur README.md aktualisie
 - Änderungen an `main` erfolgen über Pull Requests. Vor dem Merge müssen Backend, Frontend und UI-Tests auf dem aktuellen Stand erfolgreich sein und alle Diskussionen geklärt sein.
 - `CHANGELOG.md` wird **nicht von Hand bearbeitet**. Der [Versionsworkflow](.github/workflows/version.yml) schlägt die nächste Patchversion und das aus den PR-Zusammenfassungen erzeugte Protokoll in einem gemeinsamen Pull Request vor. Den Branch `automation/version` ausschließlich dem Workflow überlassen.
 - Die Marker und Gruppen werden im Skript [scripts/generate-changelog.py](scripts/generate-changelog.py) gepflegt.
-- Eine Version entsteht durch einen Tag `v<Anwendungsversion>` auf dem Stand von `AppVersionInfo.Version` in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs). PRs nach dem letzten Tag erscheinen unter „Unveröffentlicht“, bis der nächste Tag gesetzt ist.
+- Ein Release-Tag `v<Anwendungsversion>` muss zum Stand von `AppVersionInfo.Version` in [AssemblyInfo.cs](code/backend/WeVerein.Api/Properties/AssemblyInfo.cs) passen. Der Versionsworkflow wählt PRs anhand ihrer Merge-Commits seit dem im vorherigen Abschnitt gespeicherten Quell-Commit aus; ältere Abschnitte ohne Quell-Commit verwenden den letzten Änderungs-Commit von `CHANGELOG.md` als Ausgangspunkt.
 
 # Zeichensatz
 - Alle Dateien werden als **UTF-8 ohne BOM** gespeichert: Quellcode, Konfiguration, Specs, Ideen, Dokumentation, Testdaten und Commits.

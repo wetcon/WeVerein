@@ -47,21 +47,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Letzten Tag ermitteln, falls vorhanden
-          last_tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
-          if [ -z "$last_tag" ]; then
-            since="2020-01-01"
-          else
-            since=$(git log -1 --format=%ad --date=format:%Y-%m-%d "$last_tag")
-          fi
-          # Gemergte PRs seit dem letzten Tag abrufen und an das Skript übergeben
-          gh pr list \
-            --repo "$GITHUB_REPOSITORY" \
-            --state merged \
-            --base main \
-            --json body \
-            --search "merged:>=$since" \
-            | python3 scripts/generate-changelog.py "${{ steps.version.outputs.next }}" CHANGELOG.md
+          source_commit=$(git rev-parse HEAD)
+          python3 scripts/collect-changelog-prs.py "$source_commit" CHANGELOG.md \
+            | python3 scripts/generate-changelog.py "${{ steps.version.outputs.next }}" CHANGELOG.md "$source_commit"
       - name: Versions-PR erstellen oder aktualisieren
         if: steps.version.outputs.next != ''
         id: pr

@@ -47,7 +47,9 @@ public sealed class OrganizationController(AdministrationService administration)
         }
         catch (InvalidOperationException exception)
         {
-            ModelState.AddModelError(nameof(request.Abbreviation), exception.Message);
+            ModelState.AddModelError(
+                exception.Message == "The abbreviation is already in use." ? nameof(request.Abbreviation) : nameof(request.Settings),
+                exception.Message);
             return ValidationProblem(ModelState);
         }
     }

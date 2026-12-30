@@ -356,6 +356,52 @@ public sealed class AdministrationTests
         Assert.Contains(db.AuditEntries, entry => entry.Action == "OrganizationUpdated");
     }
 
+    /// <summary>Verhindert das Ausschalten der Organisationsmitglieder-Freigabe, solange Organisationsmitglieder vorhanden sind.</summary>
+    [Fact]
+    public async Task OrganizationCannotDisableOrganizationMembersWhileCompanyExists()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        var organization = await db.Organizations.SingleAsync(item => item.OrganizationId == organizationId);
+        organization.Settings = """{"allowOrganizationMembers":true}""";
+        db.Members.Add(new Member
+        {
+            MemberId = Guid.NewGuid(), OrganizationId = organizationId, MemberType = "Company",
+            CompanyName = "Firma", Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var service = CreateAdministrationService(db);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdateOrganizationAsync(
+            organizationId, actorId,
+            new OrganizationUpdateRequest
+            {
+                Settings = JsonDocument.Parse("""{"allowOrganizationMembers":false}""").RootElement.Clone()
+            }, CancellationToken.None));
+
+        Assert.Contains("Organisationen", exception.Message);
+        Assert.Equal("""{"allowOrganizationMembers":true}""", organization.Settings);
+    }
+
+    /// <summary>Erlaubt das Ausschalten der Organisationsmitglieder-Freigabe, wenn keine Organisationsmitglieder vorhanden sind.</summary>
+    [Fact]
+    public async Task OrganizationCanDisableOrganizationMembersWithoutCompany()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        var organization = await db.Organizations.SingleAsync(item => item.OrganizationId == organizationId);
+        organization.Settings = """{"allowOrganizationMembers":true}""";
+        await db.SaveChangesAsync();
+        var service = CreateAdministrationService(db);
+
+        var updated = await service.UpdateOrganizationAsync(
+            organizationId, actorId,
+            new OrganizationUpdateRequest { Settings = JsonDocument.Parse("{}").RootElement.Clone() },
+            CancellationToken.None);
+
+        Assert.False(updated!.Settings.TryGetProperty("allowOrganizationMembers", out _));
+    }
+
     [Fact]
     public async Task GroupAssignmentRejectsInactiveAndForeignOrganizationMembers()
     {

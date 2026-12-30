@@ -29,6 +29,9 @@ public sealed class MemberProfileRequest
     public bool ResolveOldNumberConflict { get; init; }
 }
 
+/// <summary>Beschreibt die verfügbaren Mitgliedstyp-Optionen der Organisation.</summary>
+public sealed record MemberOptionsResponse(bool AllowOrganizationMembers);
+
 /// <summary>Beschreibt die Pflichtbestandteile einer Mitgliederadresse.</summary>
 public sealed class MemberAddressRequest
 {

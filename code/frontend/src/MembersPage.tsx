@@ -362,6 +362,7 @@ function MembersPage({
   const [appliedSearch, setAppliedSearch] = useState('')
   const [statuses, setStatuses] = useState<string[]>([])
   const [memberTypes, setMemberTypes] = useState<string[]>([])
+  const [allowOrganizationMembers, setAllowOrganizationMembers] = useState(false)
   const [accessStatus, setAccessStatus] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
   const [honorFilter, setHonorFilter] = useState<string[]>([])
@@ -473,6 +474,9 @@ function MembersPage({
     requestJson<AnniversaryStages>('/api/organization/anniversary-stages')
       .then((stages) => { if (active) setAnniversaryStages(stages) })
       .catch(() => { if (active) setAnniversaryStages(null) })
+    requestJson<{ allowOrganizationMembers: boolean }>('/api/members/options')
+      .then((options) => { if (active) setAllowOrganizationMembers(options.allowOrganizationMembers) })
+      .catch(() => { if (active) setAllowOrganizationMembers(false) })
     return () => { active = false }
   }, [canRead])
   const [saving, setSaving] = useState(false)
@@ -1276,13 +1280,13 @@ function MembersPage({
   /** Rendert das Mitgliedsformular für die Anlage oder eingebettet im Stammdaten-Tab. */
   function renderMemberForm(embedded: boolean) {
     return <form className={embedded ? 'dt-form member-form' : 'dt-modal__body dt-form'} onSubmit={(event) => void saveMember(event)}>
-      <label className="dt-field">
+      {(allowOrganizationMembers || draft.memberType === 'Company') && <label className="dt-field">
         <span className="dt-field__label">Mitgliedstyp</span>
         <select className="dt-input" value={draft.memberType} onChange={(event) => setDraft({ ...draft, memberType: event.target.value as MemberDraft['memberType'] })}>
           <option value="Person">Person</option>
           <option value="Company">Organisation</option>
         </select>
-      </label>
+      </label>}
       {draft.memberType === 'Person' ? (
         <>
           <label className="dt-field"><span className="dt-field__label">Vorname</span><input className="dt-input" aria-label="Vorname" required maxLength={100} value={draft.firstName} onChange={(event) => setDraft({ ...draft, firstName: event.target.value })} /></label>
@@ -1700,7 +1704,7 @@ function MembersPage({
                     </label>
                   ))}
                 </fieldset>
-                <fieldset className="member-filter-group">
+                {allowOrganizationMembers && <fieldset className="member-filter-group">
                   <legend>Mitgliedstyp</legend>
                   {(['Person', 'Company'] as const).map((type) => (
                     <label className="dt-check" key={type}>
@@ -1708,7 +1712,7 @@ function MembersPage({
                       {type === 'Person' ? 'Person' : 'Organisation'}
                     </label>
                   ))}
-                </fieldset>
+                </fieldset>}
                 <fieldset className="member-filter-group">
                   <legend>Bankverbindung</legend>
                   <label className="dt-check">

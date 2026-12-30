@@ -367,6 +367,11 @@ public sealed class AdmissionService(
         var companyName = Value(data, "companyName");
         var memberType = !string.IsNullOrWhiteSpace(companyName) && string.IsNullOrWhiteSpace(firstName) && string.IsNullOrWhiteSpace(lastName)
             ? "Company" : "Person";
+        if (memberType == "Company" &&
+            !await OrganizationSettings.AllowsOrganizationMembersAsync(db, organizationId, cancellationToken))
+        {
+            throw new InvalidOperationException("Organisationen sind als Mitglieder nicht zugelassen.");
+        }
         var entryDate = request.EntryDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var member = new Member
         {

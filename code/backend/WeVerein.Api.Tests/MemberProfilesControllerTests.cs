@@ -55,7 +55,9 @@ public sealed class MemberProfilesControllerTests
             await using (var setup = new WeVereinDbContext(options))
             {
                 await setup.Database.MigrateAsync();
-                setup.Organizations.AddRange(new Organization { OrganizationId = org, Name = "A" }, new Organization { OrganizationId = otherOrg, Name = "B" });
+                setup.Organizations.AddRange(
+                    new Organization { OrganizationId = org, Name = "A", Settings = """{"allowOrganizationMembers":true}""" },
+                    new Organization { OrganizationId = otherOrg, Name = "B", Settings = """{"allowOrganizationMembers":true}""" });
                 setup.Users.AddRange(new Administrator { Id = actor, OrganizationId = org, UserName = "a" },
                     new Administrator { Id = otherActor, OrganizationId = otherOrg, UserName = "b" });
                 await setup.SaveChangesAsync();
@@ -121,6 +123,60 @@ public sealed class MemberProfilesControllerTests
             CancellationToken.None);
 
         Assert.Contains(nameof(MemberProfileRequest.CompanyName), ReadValidationErrors(result.Result).Keys);
+    }
+
+    /// <summary>Prüft, dass die Mitgliedstyp-Optionen die Freigabe der Organisation widerspiegeln.</summary>
+    [Fact]
+    public async Task MemberOptionsReflectOrganizationSetting()
+    {
+        var (controller, dbContext) = CreateController();
+        await using var disposableDb = dbContext;
+        var enabled = Assert.IsType<MemberOptionsResponse>(Assert.IsType<OkObjectResult>((await controller.GetOptions(default)).Result).Value);
+        Assert.True(enabled.AllowOrganizationMembers);
+
+        (await dbContext.Organizations.SingleAsync()).Settings = "{}";
+        await dbContext.SaveChangesAsync();
+
+        var disabled = Assert.IsType<MemberOptionsResponse>(Assert.IsType<OkObjectResult>((await controller.GetOptions(default)).Result).Value);
+        Assert.False(disabled.AllowOrganizationMembers);
+    }
+
+    /// <summary>Verweigert die Anlage eines Organisationsprofils ohne Freigabe in den Vereinsdaten.</summary>
+    [Fact]
+    public async Task CompanyProfileRequiresOrganizationSetting()
+    {
+        var (controller, dbContext) = CreateController();
+        await using var disposableDb = dbContext;
+        (await dbContext.Organizations.SingleAsync()).Settings = "{}";
+        await dbContext.SaveChangesAsync();
+
+        var result = await controller.CreateMember(
+            new MemberProfileRequest
+            {
+                MemberType = "Company", CompanyName = "Verein", Address = ValidAddress(), Status = "Active"
+            },
+            CancellationToken.None);
+
+        Assert.Contains(nameof(MemberProfileRequest.MemberType), ReadValidationErrors(result.Result).Keys);
+    }
+
+    /// <summary>Erlaubt die Pflege eines bestehenden Organisationsprofils auch nach dem Ausschalten der Freigabe.</summary>
+    [Fact]
+    public async Task ExistingCompanyProfileRemainsEditableAfterSettingIsDisabled()
+    {
+        var (controller, dbContext) = CreateController();
+        await using var disposableDb = dbContext;
+        var created = Assert.IsType<MemberProfileResponse>(Assert.IsType<CreatedAtActionResult>((await controller.CreateMember(
+            new MemberProfileRequest { MemberType = "Company", CompanyName = "Verein", Address = ValidAddress(), Status = "Active" },
+            CancellationToken.None)).Result).Value);
+        (await dbContext.Organizations.SingleAsync()).Settings = "{}";
+        await dbContext.SaveChangesAsync();
+
+        var updated = await controller.UpdateMember(
+            created.MemberId, new MemberProfileRequest { CompanyName = "Neuer Vereinsname" }, CancellationToken.None);
+
+        var saved = Assert.IsType<MemberProfileResponse>(Assert.IsType<OkObjectResult>(updated.Result).Value);
+        Assert.Equal("Neuer Vereinsname", saved.CompanyName);
     }
 
     /// <summary>Prüft, dass ein angegebenes Geburtsdatum für Personenprofile verpflichtend ist.</summary>
@@ -558,7 +614,10 @@ public sealed class MemberProfilesControllerTests
             .Options;
         var dbContext = new WeVereinDbContext(options);
         var organizationId = Guid.NewGuid();
-        dbContext.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Verein" });
+        dbContext.Organizations.Add(new Organization
+        {
+            OrganizationId = organizationId, Name = "Verein", Settings = """{"allowOrganizationMembers":true}"""
+        });
         dbContext.SaveChanges();
         var administratorId = Guid.NewGuid();
         var identity = new ClaimsIdentity(

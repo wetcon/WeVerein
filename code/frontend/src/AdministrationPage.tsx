@@ -695,6 +695,10 @@ function AdministrationPage({
       setNotice('Die Vereinsdaten wurden gespeichert.')
       await reloadData()
     } catch (requestError) {
+      setOrganizationDraft((current) => ({
+        ...current,
+        allowOrganizationMembers: organization?.settings.allowOrganizationMembers === true,
+      }))
       showError(requestError, 'Die Vereinsdaten konnten nicht gespeichert werden.')
     } finally {
       setSaving(false)

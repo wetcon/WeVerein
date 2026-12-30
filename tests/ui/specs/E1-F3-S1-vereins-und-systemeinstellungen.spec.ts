@@ -53,6 +53,7 @@ test.describe('S1 Vereins- und Systemeinstellungen', () => {
     await page.getByRole('button', { name: 'Änderungen speichern' }).click()
 
     await expect(page.getByRole('alert')).toContainText('nicht deaktiviert werden')
+    await expect(toggle).toBeChecked()
     const response = await page.request.get('/api/organization')
     const organization = await response.json() as { settings: { allowOrganizationMembers?: boolean } }
     expect(organization.settings.allowOrganizationMembers).toBe(true)

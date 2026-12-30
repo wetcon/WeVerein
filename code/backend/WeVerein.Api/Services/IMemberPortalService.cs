@@ -56,10 +56,6 @@ public interface IMemberPortalService
     Task<MemberMandateResponse> CreateMandateAsync(
         Guid memberAccountId, CreateMemberMandateRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Liefert die vom Verein freigegebene Mitgliederliste mit suchbaren freigegebenen Feldern.</summary>
-    Task<MemberDirectoryResponse> GetDirectoryAsync(
-        Guid memberAccountId, string? search, CancellationToken cancellationToken);
-
     /// <summary>Liefert die eigenen Beitragsforderungen sowie SEPA-Abbuchungen und Stornierungen des Mitglieds.</summary>
     Task<MemberPaymentHistoryResponse> GetPaymentHistoryAsync(
         Guid memberAccountId, CancellationToken cancellationToken);

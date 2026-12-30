@@ -1,11 +1,11 @@
-// Stories: E8 Dateien, Mitgliederbereich und App/F2 S2 Eigene Daten und Mitgliedsanträge bearbeiten, S4 SEPA-Mandat online erteilen; F3 S2 Mitgliederlisten im Portal anzeigen
+// Stories: E8 Dateien, Mitgliederbereich und App/F2 S2 Eigene Daten und Mitgliedsanträge bearbeiten, S4 SEPA-Mandat online erteilen; F3 S2 Mitgliederliste im Portal ausschließen
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
 import { openMemberPortal, submitMemberRequest } from '../pages/MemberPortalPage'
 
 test.describe('E8 Mitgliederbereich', () => {
-  /** Deckt eigene Daten, Einwilligung, Anträge, Freigabe, Mitgliederliste und Online-Mandat ab. */
-  test('Eigene Daten pflegen, Antrag genehmigen, Mitgliederliste und SEPA-Mandat nutzen', async ({ page, browser }) => {
+  /** Deckt eigene Daten, Anträge, Datenschutz und Online-Mandat ab. */
+  test('Eigene Daten pflegen, Antrag genehmigen und SEPA-Mandat nutzen', async ({ page, browser }) => {
     const members = new MembersListPage(page)
     await members.signIn()
     const settingsResponse = await page.request.patch('/api/organization', {
@@ -23,6 +23,9 @@ test.describe('E8 Mitgliederbereich', () => {
       const portal = ada.page
       const back = portal.getByRole('button', { name: 'Zurück', exact: true })
       const contactRow = portal.getByRole('button', { name: /^Kontaktdaten/ })
+      await portal.evaluate(() => history.replaceState({ memberRoute: { tab: 'profile', view: 'directory' }, memberDepth: 0 }, ''))
+      await portal.reload()
+      await expect(contactRow).toBeVisible()
       await contactRow.click()
       const profileRegion = portal.getByRole('region', { name: 'Kontaktdaten' })
       await expect(profileRegion.getByLabel('Vorname')).toBeDisabled()
@@ -52,17 +55,8 @@ test.describe('E8 Mitgliederbereich', () => {
       await contactRow.click()
       await expect(profileRegion.getByLabel('Mobil', { exact: true })).toHaveValue('')
       await back.click()
-      await portal.getByRole('button', { name: 'Mitgliederliste', exact: true }).click()
-
-      const directoryRegion = portal.getByRole('region', { name: 'Freigegebene Mitgliederliste' })
-      await expect(directoryRegion).toContainText('Grace')
-      await directoryRegion.getByLabel('Mitglieder durchsuchen').fill('hopper')
-      await directoryRegion.getByRole('button', { name: 'Suchen' }).click()
-      await expect(directoryRegion).toContainText('Grace')
-      await expect(directoryRegion).not.toContainText('Ada')
-      await directoryRegion.getByLabel('Mitglieder durchsuchen').fill('grace@example.invalid')
-      await directoryRegion.getByRole('button', { name: 'Suchen' }).click()
-      await expect(directoryRegion).toContainText('Keine Mitglieder gefunden.')
+      await expect(portal.getByRole('button', { name: 'Mitgliederliste', exact: true })).toHaveCount(0)
+      expect((await portal.request.get('/api/member-access/member-directory')).status()).toBe(404)
 
       await portal.getByRole('button', { name: 'Beiträge', exact: true }).click()
       const paymentRegion = portal.getByRole('region', { name: 'Bankverbindung und SEPA-Mandat' })

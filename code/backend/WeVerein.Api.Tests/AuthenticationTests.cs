@@ -223,6 +223,8 @@ public sealed class AuthenticationTests
             var db = scope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
             var manager = scope.ServiceProvider.GetRequiredService<UserManager<Administrator>>();
             var actor = await db.Users.SingleAsync(item => item.Id == administratorId);
+            var organization = await db.Organizations.SingleAsync(item => item.OrganizationId == actor.OrganizationId);
+            organization.Settings = """{"portalMemberDirectoryEnabled":true,"portalMemberDirectoryFields":["firstName","lastName"]}""";
             var other = new Organization { OrganizationId = Guid.NewGuid(), Name = "Fremd" };
             db.Organizations.Add(other);
             db.Members.AddRange(
@@ -261,6 +263,7 @@ public sealed class AuthenticationTests
             new AcceptMemberInvitationRequest(sender.Token!, Password))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await memberClient.PostAsJsonAsync("/api/member-access/login",
             new MemberLoginRequest("mitglied@example.invalid", Password))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await memberClient.GetAsync("/api/member-access/member-directory")).StatusCode);
         var response = await memberClient.GetAsync("/api/member-access/payer-members");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());

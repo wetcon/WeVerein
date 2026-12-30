@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
 import LocationInput from './LocationInput'
-import { applyEndTimeChange, applyStartTimeChange, isValidLocalInput, toLocalInput } from './localDateTime'
+import { applyEndTimeChange } from './localDateTime'
+import EventsCalendar from './EventsCalendar'
+import type { CalendarView } from './eventCalendarTime'
+import { addCalendarDays, calendarMonthDays, calendarPeriod, startOfZonedDay, zonedCandidates, zonedInput, zoneOffset } from './eventCalendarTime'
 import type { AdministrationSection } from './AdministrationNavigation'
 import type { CommunicationSection } from './CommunicationNavigation'
 
@@ -123,7 +126,14 @@ export default function EventsPage({
 }: Props) {
   const [events, setEvents] = useState<EventItem[]>([])
   const [total, setTotal] = useState(0)
-  const [timeZone, setTimeZone] = useState('UTC')
+  const [timeZone, setTimeZone] = useState('')
+  const [calendarView, setCalendarView] = useState<CalendarView>('month')
+  const [selectedDay, setSelectedDay] = useState(() => new Date().toISOString().slice(0, 10))
+  const [calendarDateOnly, setCalendarDateOnly] = useState<string | null>(null)
+  const [detailsEvent, setDetailsEvent] = useState<EventItem | null>(null)
+  const detailsTrigger = useRef<HTMLElement | null>(null)
+  const [startChoice, setStartChoice] = useState('')
+  const [endChoice, setEndChoice] = useState('')
   const [locations, setLocations] = useState<LocationItem[]>([])
   const [groups, setGroups] = useState<GroupOption[]>([])
   const [search, setSearch] = useState('')
@@ -140,19 +150,30 @@ export default function EventsPage({
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [loadedAt, setLoadedAt] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   /** Übernimmt einen Wert des Beginn-Felds; Zwischenwerte der Segment-Eingabe bleiben unbeachtet, Leeren setzt beide Felder zurück. */
   function applyStartValue(raw: string) {
     if (!draft) return
     if (raw === '') setDraft({ ...draft, startsAtLocal: '', endsAtLocal: '' })
-    else if (isValidLocalInput(raw)) setDraft(applyStartTimeChange(draft, raw))
+    else if (raw !== draft.startsAtLocal && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw) && Number.isFinite(Date.parse(`${raw}:00Z`))) {
+      const suggested = new Date(Date.parse(`${raw}:00Z`) + 3_600_000).toISOString().slice(0, 16)
+      const keepManual = Boolean(draft.endsAtLocal) && draft.endsAtLocal !== draft.suggestedEndsAtLocal
+      setDraft({ ...draft, startsAtLocal: raw, endsAtLocal: keepManual ? draft.endsAtLocal : suggested, suggestedEndsAtLocal: suggested })
+      setStartChoice(''); setEndChoice('')
+    }
   }
 
   /** Übernimmt einen gültigen Wert des Ende-Felds; Zwischenwerte der Segment-Eingabe bleiben unbeachtet. */
   function applyEndValue(raw: string) {
     if (!draft) return
     if (raw === '') setDraft({ ...draft, endsAtLocal: '' })
-    else if (isValidLocalInput(raw)) setDraft(applyEndTimeChange(draft, raw))
+    else if (raw !== draft.endsAtLocal && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) { setDraft(applyEndTimeChange(draft, raw)); setEndChoice('') }
   }
 
   /** Sagt ausschließlich den im Dialog bestätigten Termin ab. */
@@ -192,6 +213,7 @@ export default function EventsPage({
   const [participationStatus, setParticipationStatus] = useState('')
   const [participations, setParticipations] = useState<ParticipationList | null>(null)
   const [loadingParticipations, setLoadingParticipations] = useState(false)
+  const [calendarError, setCalendarError] = useState('')
   const [participationError, setParticipationError] = useState('')
   const [handledInitialEventId, setHandledInitialEventId] = useState<string | null>(null)
   const [invitationEvent, setInvitationEvent] = useState<EventItem | null>(null)
@@ -202,7 +224,7 @@ export default function EventsPage({
   const [invitationSending, setInvitationSending] = useState(false)
 
   useEffect(() => {
-    if (!canRead || !initialEventId || handledInitialEventId === initialEventId) return
+    if (!canRead || !timeZone || !initialEventId || handledInitialEventId === initialEventId) return
     let active = true
     api<EventItem>(`/api/events/${encodeURIComponent(initialEventId)}`)
       .then((item) => {
@@ -217,21 +239,46 @@ export default function EventsPage({
         setHandledInitialEventId(initialEventId)
       })
     return () => { active = false }
-  }, [canRead, canWrite, initialEventId, handledInitialEventId])
+  }, [canRead, canWrite, initialEventId, handledInitialEventId, timeZone])
 
   useEffect(() => {
     if (!canRead) return
     const abort = new AbortController()
-    const query = new URLSearchParams({ page: '1', pageSize: '100' })
-    if (appliedSearch.trim()) query.set('search', appliedSearch.trim())
-    if (visibilityFilter) query.set('visibility', visibilityFilter)
-    setLoading(true)
-    api<EventList>(`/api/events?${query}`, { signal: abort.signal })
-      .then((result) => { setLoadedAt(Date.now()); setEvents(result.items); setTotal(result.totalCount); setTimeZone(result.timeZone); setError('') })
-      .catch((cause: unknown) => { if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Termine konnten nicht geladen werden.') })
+    api<EventList>('/api/events?page=1&pageSize=1', { signal: abort.signal })
+      .then((result) => { setTimeZone(result.timeZone); setSelectedDay(zonedInput(Date.now(), result.timeZone).slice(0, 10)) })
+      .catch((cause: unknown) => { if (!abort.signal.aborted) { setError(cause instanceof Error ? cause.message : 'Die Zeitzone konnte nicht geladen werden.'); setLoading(false) } })
+    return () => abort.abort()
+  }, [canRead])
+
+  const calendarRange = calendarPeriod(selectedDay, calendarView)
+  const monthDays = calendarView === 'month' ? calendarMonthDays(selectedDay) : []
+  const rangeStart = monthDays[0] ?? calendarRange.start
+  const rangeEnd = monthDays.length ? addCalendarDays(monthDays[monthDays.length - 1], 1) : calendarRange.end
+
+  useEffect(() => {
+    if (!canRead || !timeZone) return
+    const abort = new AbortController()
+    setLoading(true); setEvents([]); setCalendarError('')
+    /** Lädt alle Seiten des gewünschten Zeitraums, bevor ein vollständiges Ergebnis angezeigt wird. */
+    async function load() {
+      const query = new URLSearchParams({ page: '1', pageSize: '100', overlapsFrom: new Date(startOfZonedDay(rangeStart, timeZone)).toISOString(), overlapsUntil: new Date(startOfZonedDay(rangeEnd, timeZone)).toISOString() })
+      if (appliedSearch.trim()) query.set('search', appliedSearch.trim())
+      if (visibilityFilter) query.set('visibility', visibilityFilter)
+      const first = await api<EventList>(`/api/events?${query}`, { signal: abort.signal })
+      const items = [...first.items]
+      for (let page = 2; items.length < first.totalCount; page++) {
+        query.set('page', String(page))
+        const next = await api<EventList>(`/api/events?${query}`, { signal: abort.signal })
+        if (!next.items.length) throw new Error('Die Terminliste konnte nicht vollständig geladen werden.')
+        items.push(...next.items)
+      }
+      if (!abort.signal.aborted) { setLoadedAt(Date.now()); setEvents(items); setTotal(first.totalCount) }
+    }
+    load()
+      .catch((cause: unknown) => { if (!abort.signal.aborted) { setEvents([]); setCalendarError(cause instanceof Error ? cause.message : 'Termine konnten nicht geladen werden.') } })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     return () => abort.abort()
-  }, [canRead, appliedSearch, visibilityFilter, refresh])
+  }, [canRead, timeZone, rangeStart, rangeEnd, appliedSearch, visibilityFilter, refresh])
 
   useEffect(() => {
     if (!canRead) return
@@ -269,12 +316,34 @@ export default function EventsPage({
   /** Öffnet einen neuen oder vorhandenen Termin zur Bearbeitung. */
   function editEvent(item?: EventItem) {
     setError(''); setNotice('')
+    setCalendarDateOnly(null); setStartChoice(item ? new Date(item.startsAt).toISOString() : ''); setEndChoice(item ? new Date(item.endsAt).toISOString() : '')
     setDraft(item ? {
       eventId: item.eventId, title: item.title, description: item.description ?? '',
-      startsAtLocal: toLocalInput(item.startsAt), endsAtLocal: toLocalInput(item.endsAt),
+      startsAtLocal: zonedInput(item.startsAt, timeZone), endsAtLocal: zonedInput(item.endsAt, timeZone),
       locationName: item.locationName ?? '', visibility: item.visibility,
       targetGroupIds: item.targetGroupIds, capacity: item.capacity?.toString() ?? '',
     } : emptyDraft())
+  }
+
+  /** Öffnet die Terminanlage mit dem ausgewählten Tag und gegebenenfalls einer Beginnzeit. */
+  function createFromCalendar(day: string, time?: string) {
+    setError(''); setNotice(''); setStartChoice(''); setEndChoice(''); setCalendarDateOnly(time ? null : day)
+    if (!time) { setDraft(emptyDraft()); return }
+    const startsAtLocal = `${day}T${time}`
+    const suggested = new Date(Date.parse(`${startsAtLocal}:00Z`) + 3_600_000).toISOString().slice(0, 16)
+    setDraft({ ...emptyDraft(), startsAtLocal, endsAtLocal: suggested, suggestedEndsAtLocal: suggested })
+  }
+
+  /** Öffnet die Details und merkt sich das auslösende Bedienelement für die Fokusrückgabe. */
+  function showDetails(item: EventItem) {
+    detailsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setDetailsEvent(item)
+  }
+
+  /** Schließt die Details und führt den Tastaturfokus zum auslösenden Element zurück. */
+  function closeDetails() {
+    setDetailsEvent(null)
+    requestAnimationFrame(() => { if (detailsTrigger.current?.isConnected) detailsTrigger.current.focus() })
   }
 
   /** Speichert einen Termin nach serverseitiger Prüfung. */
@@ -283,11 +352,17 @@ export default function EventsPage({
     if (!draft) return
     setSaving(true); setError('')
     try {
+      const starts = zonedCandidates(draft.startsAtLocal, timeZone), ends = zonedCandidates(draft.endsAtLocal, timeZone)
+      if (!starts.length || !ends.length) throw new Error('Beginn oder Ende ist in der Organisationszeitzone ungültig. Bitte wählen Sie eine gültige Uhrzeit.')
+      if ((starts.length > 1 && !startChoice) || (ends.length > 1 && !endChoice)) throw new Error('Bitte wählen Sie den UTC-Versatz für die doppelt vorkommende Uhrzeit.')
+      const start = starts.length === 1 ? starts[0] : starts.find(value => value === Date.parse(startChoice))
+      const end = ends.length === 1 ? ends[0] : ends.find(value => value === Date.parse(endChoice))
+      if (start === undefined || end === undefined) throw new Error('Bitte wählen Sie den gültigen UTC-Versatz.')
       const payload = {
         title: draft.title,
         description: draft.description || null,
-        startsAt: draft.startsAtLocal ? new Date(draft.startsAtLocal).toISOString() : null,
-        endsAt: draft.endsAtLocal ? new Date(draft.endsAtLocal).toISOString() : null,
+        startsAt: new Date(start).toISOString(),
+        endsAt: new Date(end).toISOString(),
         locationName: draft.locationName.trim(),
         visibility: draft.visibility,
         targetGroupIds: draft.visibility === 'Group' ? draft.targetGroupIds : [],
@@ -299,6 +374,7 @@ export default function EventsPage({
         body: JSON.stringify(payload),
       })
       setDraft(null)
+      setSelectedDay(draft.startsAtLocal.slice(0, 10))
       setNotice('Der Termin wurde gespeichert.')
       setRefresh((value) => value + 1)
     } catch (cause) {
@@ -373,7 +449,7 @@ export default function EventsPage({
     <main className="dt-main">
       <header className="dt-topbar">
         <div><p className="dt-kicker">Termine</p><h1>Termine<span className="dt-dot">.</span></h1></div>
-        {canWrite && <button className="dt-btn dt-btn--primary" type="button" onClick={() => editEvent()}>Termin anlegen</button>}
+        {canWrite && timeZone && <button className="dt-btn dt-btn--primary" type="button" onClick={() => editEvent()}>Termin anlegen</button>}
       </header>
       <div className="dt-content">
         {notice && !draft && !invitationEvent && <p className="dt-success" role="status">{notice}</p>}
@@ -387,12 +463,15 @@ export default function EventsPage({
             <button className="dt-btn dt-btn--secondary" type="submit">Suchen</button>
           </form>
         </section>
-        <section className="dt-tablecard" aria-label="Terminliste">
+        {timeZone && <EventsCalendar events={events} selected={selectedDay} today={zonedInput(now, timeZone).slice(0, 10)} view={calendarView} zone={timeZone} canWrite={canWrite} available={!loading && !calendarError} onSelect={setSelectedDay} onToday={() => { const current = Date.now(); setNow(current); setSelectedDay(zonedInput(current, timeZone).slice(0, 10)) }} onView={setCalendarView} onCreate={createFromCalendar} onOpen={item => showDetails(item as EventItem)} />}
+        {loading && <p role="status">Termine werden geladen.</p>}
+        {calendarError && <p className="dt-error" role="alert">{calendarError}</p>}
+        {calendarView === 'list' && !loading && !calendarError && <section className="dt-tablecard" aria-label="Terminliste">
           <div className="dt-tablecard__head"><span>{total} Termine</span></div>
-          {loading ? <p role="status">Termine werden geladen.</p> : events.length === 0 ? <p className="dt-muted">Keine Termine gefunden.</p> : <div className="dt-table-scroll"><table className="dt-table">
+          {events.length === 0 ? <p className="dt-muted">Keine Termine gefunden.</p> : <div className="dt-table-scroll"><table className="dt-table">
             <thead><tr><th>Titel</th><th>Beginn</th><th>Ende</th><th>Ort</th><th>Sichtbarkeit</th><th>Kapazität</th><th>Teilnahmen</th><th>Aktionen</th></tr></thead>
             <tbody>{events.map((item) => <tr key={item.eventId}>
-              <td className="dt-cell-strong">{item.title}{item.cancelledAt && <p>Abgesagt{item.cancellationReason && `: ${item.cancellationReason}`}</p>}</td>
+              <td className="dt-cell-strong"><button className="event-calendar__title" type="button" onClick={() => showDetails(item)}>{item.title}</button>{item.cancelledAt && <p>Abgesagt{item.cancellationReason && `: ${item.cancellationReason}`}</p>}</td>
               <td>{formatDateTime(item.startsAt, timeZone)}</td>
               <td>{formatDateTime(item.endsAt, timeZone)}</td>
               <td>{item.locationName ?? '–'}</td>
@@ -408,9 +487,14 @@ export default function EventsPage({
               </td>
             </tr>)}</tbody>
           </table></div>}
-        </section>
+        </section>}
       </div>
     </main>
+    {detailsEvent && <dialog className="dt-modal" aria-labelledby="event-detail-title" ref={element => { if (element && !element.open) element.showModal() }} onCancel={event => { event.preventDefault(); closeDetails() }}>
+      <div className="dt-modal__head"><div><p className="dt-kicker">Termin</p><h2 id="event-detail-title">{detailsEvent.title}<span className="dt-dot">.</span></h2></div><button className="dt-modal__close" type="button" aria-label="Details schließen" onClick={closeDetails}>×</button></div>
+      <div className="dt-modal__body event-calendar__details"><dl><dt>Beginn</dt><dd>{formatDateTime(detailsEvent.startsAt, timeZone)}</dd><dt>Ende</dt><dd>{formatDateTime(detailsEvent.endsAt, timeZone)}</dd><dt>Ort</dt><dd>{detailsEvent.locationName ?? 'Nicht angegeben'}</dd><dt>Sichtbarkeit</dt><dd>{visibilityLabel(detailsEvent.visibility)}</dd><dt>Kapazität</dt><dd>{detailsEvent.capacity ?? 'Unbegrenzt'}</dd><dt>Teilnahmen</dt><dd>{detailsEvent.confirmedCount} bestätigt · {detailsEvent.declinedCount} abgesagt</dd>{detailsEvent.cancelledAt && <><dt>Status</dt><dd>Abgesagt{detailsEvent.cancellationReason && `: ${detailsEvent.cancellationReason}`}</dd></>}</dl>{detailsEvent.description && <p>{detailsEvent.description}</p>}</div>
+      <div className="dt-modal__foot event-calendar__detail-actions"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setDetailsEvent(null); openParticipations(detailsEvent) }}>Teilnahmen</button>{canWrite && !detailsEvent.cancelledAt && <><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setDetailsEvent(null); void openInvitation(detailsEvent) }}>Einladen</button><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setDetailsEvent(null); editEvent(detailsEvent) }}>Bearbeiten</button>{Date.parse(detailsEvent.endsAt) > loadedAt && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setDetailsEvent(null); setCancelTarget(detailsEvent) }}>Termin absagen</button>}</>}{canWrite && <button className="dt-btn dt-btn--danger" type="button" onClick={() => { setDetailsEvent(null); openDelete(detailsEvent) }}>Löschen</button>}<button className="dt-btn dt-btn--secondary" type="button" onClick={closeDetails}>Schließen</button></div>
+    </dialog>}
     {cancelTarget && <dialog className="dt-modal dt-modal--sm" aria-labelledby="cancel-title" ref={element => { if (element && !element.open) element.showModal() }} onCancel={event => { if (saving) event.preventDefault(); else setCancelTarget(null) }}>
       <form onSubmit={event => { event.preventDefault(); void cancelEvent(String(new FormData(event.currentTarget).get('reason'))) }}>
         <div className="dt-modal__head"><h2 id="cancel-title">Termin absagen<span className="dt-dot">.</span></h2></div>
@@ -453,9 +537,11 @@ export default function EventsPage({
               <label className="dt-field"><span className="dt-field__label">Titel</span><input className="dt-input" required maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
               <label className="dt-field"><span className="dt-field__label">Beschreibung</span><textarea className="dt-input" maxLength={5000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
               <div className="event-form-grid">
-                <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => applyStartValue(event.target.value)} onBlur={(event) => applyStartValue(event.target.value)} /></label>
+                {calendarDateOnly !== null ? <><label className="dt-field"><span className="dt-field__label">Datum des Termins</span><input className="dt-input" type="date" required value={calendarDateOnly} onChange={event => { const day = event.target.value; setCalendarDateOnly(day); if (day && draft.startsAtLocal) applyStartValue(`${day}T${draft.startsAtLocal.slice(11)}`) }} /></label><label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="time" required value={draft.startsAtLocal.slice(11)} onChange={event => applyStartValue(event.target.value && calendarDateOnly ? `${calendarDateOnly}T${event.target.value}` : '')} /></label></> : <label className="dt-field"><span className="dt-field__label">Beginn</span><input className="dt-input" type="datetime-local" required value={draft.startsAtLocal} onChange={(event) => applyStartValue(event.target.value)} onBlur={(event) => applyStartValue(event.target.value)} /></label>}
                 <label className="dt-field"><span className="dt-field__label">Ende</span><input className="dt-input" type="datetime-local" required value={draft.endsAtLocal} onChange={(event) => applyEndValue(event.target.value)} onBlur={(event) => applyEndValue(event.target.value)} /></label>
               </div>
+              {zonedCandidates(draft.startsAtLocal, timeZone).length > 1 && <label className="dt-field"><span className="dt-field__label">UTC-Versatz Beginn</span><select className="dt-select" value={startChoice} onChange={event => setStartChoice(event.target.value)} required><option value="">Bitte auswählen</option>{zonedCandidates(draft.startsAtLocal, timeZone).map(value => <option key={value} value={new Date(value).toISOString()}>{zoneOffset(value, timeZone)}</option>)}</select></label>}
+              {zonedCandidates(draft.endsAtLocal, timeZone).length > 1 && <label className="dt-field"><span className="dt-field__label">UTC-Versatz Ende</span><select className="dt-select" value={endChoice} onChange={event => setEndChoice(event.target.value)} required><option value="">Bitte auswählen</option>{zonedCandidates(draft.endsAtLocal, timeZone).map(value => <option key={value} value={new Date(value).toISOString()}>{zoneOffset(value, timeZone)}</option>)}</select></label>}
               <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value })}>
                 <option value="Internal">Vereinsintern</option><option value="Public">Öffentlich</option><option value="Group">Gruppenbezogen</option>
               </select></label>

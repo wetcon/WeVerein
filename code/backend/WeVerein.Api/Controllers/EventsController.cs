@@ -24,6 +24,9 @@ public sealed class EventsController(IEventService events) : ControllerBase
             ModelState.AddModelError(nameof(query.Visibility), "Visibility must be Public, Internal or Group.");
         if (query.StartsAfter is { } after && query.StartsBefore is { } before && after > before)
             ModelState.AddModelError(nameof(query.StartsBefore), "StartsBefore must not be earlier than StartsAfter.");
+        if ((query.OverlapsFrom is null) != (query.OverlapsUntil is null) ||
+            (query.OverlapsFrom is { } from && query.OverlapsUntil is { } until && from >= until))
+            ModelState.AddModelError(nameof(query.OverlapsUntil), "OverlapsFrom and OverlapsUntil must define a non-empty range.");
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
         return Ok(await events.GetEventsAsync(organizationId, query, cancellationToken));
     }

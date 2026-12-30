@@ -45,6 +45,10 @@ public sealed class EventQuery
     public string? Search { get; init; }
     public DateTimeOffset? StartsAfter { get; init; }
     public DateTimeOffset? StartsBefore { get; init; }
+    /// <summary>Beginn des gesuchten Zeitraums einschließlich.</summary>
+    public DateTimeOffset? OverlapsFrom { get; init; }
+    /// <summary>Ende des gesuchten Zeitraums ausschließlich.</summary>
+    public DateTimeOffset? OverlapsUntil { get; init; }
     public string? Visibility { get; init; }
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 25;

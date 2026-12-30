@@ -16,18 +16,36 @@ public sealed class EventService(WeVereinDbContext db, PushTransport? push = nul
     public async Task<EventListResponse> GetEventsAsync(Guid organizationId, EventQuery query, CancellationToken cancellationToken)
     {
         var events = db.Events.AsNoTracking().Where(item => item.OrganizationId == organizationId);
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToLowerInvariant();
-            events = events.Where(item => item.Title.ToLower().Contains(term) ||
-                (item.Description != null && item.Description.ToLower().Contains(term)));
-        }
         if (query.StartsAfter is { } startsAfter)
             events = events.Where(item => item.StartsAt >= startsAfter.ToUniversalTime());
         if (query.StartsBefore is { } startsBefore)
             events = events.Where(item => item.StartsAt <= startsBefore.ToUniversalTime());
+        if (query.OverlapsFrom is { } overlapFrom && query.OverlapsUntil is { } overlapUntil)
+        {
+            var from = overlapFrom.ToUniversalTime();
+            var until = overlapUntil.ToUniversalTime();
+            events = events.Where(item => item.StartsAt < until &&
+                (item.EndsAt > from || (item.StartsAt == item.EndsAt && item.StartsAt >= from)));
+        }
         if (!string.IsNullOrWhiteSpace(query.Visibility))
             events = events.Where(item => item.Visibility == query.Visibility);
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            // SQLite lower() behandelt Umlaute nicht; der Vergleich erfolgt daher nach den
+            // Zeitraum- und Organisationsfiltern mit .NETs Unicode-fähigem Vergleich.
+            var term = query.Search.Trim();
+            var candidates = await events.Select(item => new
+            {
+                item.EventId, item.Title, item.Description,
+                Place = item.Location != null ? item.Location.Name : item.LocationText
+            }).ToListAsync(cancellationToken);
+            var matchingIds = candidates.Where(item => item.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (item.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (item.Place?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false))
+                .Select(item => item.EventId).ToArray();
+            events = events.Where(item => matchingIds.Contains(item.EventId));
+        }
 
         var total = await events.CountAsync(cancellationToken);
         var items = await events.Include(item => item.Location)

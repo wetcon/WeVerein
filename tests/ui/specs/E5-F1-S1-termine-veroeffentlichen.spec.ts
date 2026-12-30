@@ -41,6 +41,7 @@ test.describe('S1 Termine veröffentlichen', () => {
     await dialog.getByLabel('Kapazität').fill('50')
     await dialog.getByRole('button', { name: 'Termin speichern' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Der Termin wurde gespeichert.' })).toBeVisible()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Jahresempfang/ })
     await expect(row).toContainText('Vereinsheim')
     await expect(row.getByRole('cell', { name: '50', exact: true })).toBeVisible()
@@ -78,7 +79,9 @@ test.describe('S1 Termine veröffentlichen', () => {
     } })
     expect(created.ok()).toBeTruthy()
     const event = await created.json() as { eventId: string }
+    await page.clock.setFixedTime(new Date('2027-08-01T12:00:00Z'))
     await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Sommerfest/ })
     await expect(row).toBeVisible()
     await row.getByRole('button', { name: 'Löschen' }).click()

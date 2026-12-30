@@ -8,6 +8,7 @@ using WeVerein.Api.Domain;
 using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace WeVerein.Api.Tests;
@@ -480,6 +481,67 @@ public sealed class EventsTests
         var start = new DateTimeOffset(2027, 5, 1, 10, 0, 0, TimeSpan.Zero);
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateEventAsync(foreignOrganization, Guid.NewGuid(),
             new EventRequest("Fremder Ort", start, start.AddHours(1)) { LocationId = created.LocationId }, CancellationToken.None));
+    }
+
+    /// <summary>Berücksichtigt Zeitraumüberschneidungen, Punkttermine, Ortsnamen und Organisationsgrenzen.</summary>
+    [Fact]
+    public async Task CalendarQueryIncludesOverlapsAndSearchesLocations()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid(); var actorId = Guid.NewGuid();
+        var service = new EventService(db);
+        var from = new DateTimeOffset(2027, 5, 1, 0, 0, 0, TimeSpan.Zero);
+        var until = from.AddDays(1);
+        var location = await service.CreateLocationAsync(organizationId, actorId,
+            new LocationRequest { Name = "Vereinsheim" }, CancellationToken.None);
+        var spanning = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Begann früher", from.AddHours(-1), from.AddHours(1)) { LocationId = location.LocationId }, CancellationToken.None);
+        var point = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Punkttermin", from, from) { LocationName = "Vereinsplatz" }, CancellationToken.None);
+        var umlaut = await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Übung", from.AddHours(2), from.AddHours(3)) { LocationName = "Übungsraum" }, CancellationToken.None);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Endet an Grenze", from.AddHours(-2), from), CancellationToken.None);
+        await service.CreateEventAsync(organizationId, actorId,
+            new EventRequest("Beginnt an Grenze", until, until.AddHours(1)), CancellationToken.None);
+        await service.CreateEventAsync(Guid.NewGuid(), actorId,
+            new EventRequest("Fremd", from, from.AddHours(1)) { LocationName = "Vereinsplatz" }, CancellationToken.None);
+        var result = await service.GetEventsAsync(organizationId, new EventQuery
+        {
+            OverlapsFrom = from, OverlapsUntil = until, Search = "verein"
+        }, CancellationToken.None);
+        Assert.Equal(2, result.TotalCount);
+        Assert.Contains(result.Items, item => item.EventId == spanning.EventId);
+        Assert.Contains(result.Items, item => item.EventId == point.EventId);
+        var oldFilter = await service.GetEventsAsync(organizationId, new EventQuery
+        {
+            StartsAfter = from, StartsBefore = from
+        }, CancellationToken.None);
+        Assert.Single(oldFilter.Items);
+        Assert.Equal(point.EventId, oldFilter.Items[0].EventId);
+        var umlautSearch = await service.GetEventsAsync(organizationId, new EventQuery { Search = "übungsraum" }, CancellationToken.None);
+        Assert.Single(umlautSearch.Items);
+        Assert.Equal(umlaut.EventId, umlautSearch.Items[0].EventId);
+    }
+
+    /// <summary>Prüft Unicode-Suche und Zeitraumfilter mit dem SQLite-Datenbanktreiber.</summary>
+    [Fact]
+    public async Task CalendarSearchHandlesUmlautsInSqlite()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        await using var db = new WeVereinDbContext(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var organizationId = Guid.NewGuid();
+        var start = new DateTimeOffset(2027, 5, 1, 10, 0, 0, TimeSpan.Zero);
+        db.Events.Add(new Event { EventId = Guid.NewGuid(), OrganizationId = organizationId, Title = "Training", LocationText = "Übungsraum", StartsAt = start, EndsAt = start.AddHours(1) });
+        await db.SaveChangesAsync();
+        var result = await new EventService(db).GetEventsAsync(organizationId, new EventQuery
+        {
+            Search = "übungsraum", OverlapsFrom = start.AddMinutes(-1), OverlapsUntil = start.AddHours(2)
+        }, CancellationToken.None);
+        Assert.Single(result.Items);
+        Assert.Equal("Training", result.Items[0].Title);
     }
 
     private static WeVereinDbContext CreateDatabase() =>

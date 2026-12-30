@@ -44,7 +44,9 @@ test.describe('S2 Teilnahmen verwalten', () => {
     await expect(ada.page.getByRole('status')).toContainText('Die Teilnahme wurde bestätigt.')
     await expect(term).toContainText('Ihr Status: Bestätigt')
 
+    await page.clock.setFixedTime(new Date('2027-09-01T12:00:00Z'))
     await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Sommerfest/ })
     await row.getByRole('button', { name: 'Teilnahmen' }).click()
     const dialog = page.getByRole('dialog')
@@ -97,7 +99,9 @@ test.describe('S2 Teilnahmen verwalten', () => {
     expect((await page.request.post(`/api/events/${created.eventId}/participations`, {
       data: { memberId: graceId, status: 'Declined' },
     })).ok()).toBeTruthy()
+    await page.clock.setFixedTime(new Date('2027-09-01T12:00:00Z'))
     await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     await page.getByRole('row', { name: /Filtertermin/ }).getByRole('button', { name: 'Teilnahmen' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('combobox', { name: 'Status', exact: true }).selectOption('Declined')

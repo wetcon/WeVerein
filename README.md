@@ -96,7 +96,7 @@ Vite zeigt nach dem Start die lokale Adresse der Anwendung an. Die Entwicklungsu
 
 Alternativ starten die Skripte im Repository-Stamm das Frontend direkt:
 
-- `.\Start-Npm-Debug.ps1` startet den Vite-Entwicklungsserver im Debug-Modus (Standard `http://localhost:5253`) und installiert bei Bedarf die npm-Pakete.
+- `.\Start-Npm-Debug.ps1` startet den Vite-Entwicklungsserver im Debug-Modus (Standard `http://localhost:5173`) und installiert bei Bedarf die npm-Pakete.
 - `.\Start-Npm-Release.ps1` erstellt den Produktions-Build (`npm run build`) und startet den Vorschau-Server im Release-Modus (Standard `http://localhost:4173`).
 
 Beide Skripte leiten `/api` an `http://localhost:5246` weiter; mit `-ApiProxyTarget` und `-Port` lassen sich Backend-Adresse und Port anpassen. Für einen produktiven Betrieb wird `dist` über einen Reverse Proxy ausgeliefert; der Vorschau-Server dient dem lokalen Prüfen des Release-Builds.

@@ -109,10 +109,8 @@ type MemberHonor = {
 }
 
 type AnniversaryStages = {
-  ageMinimum: number
   ageEnabled: boolean
   ageStages: number[]
-  membershipYearMinimum: number
   membershipYearsEnabled: boolean
   membershipYearStages: number[]
 }

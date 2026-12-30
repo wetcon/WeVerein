@@ -1,26 +1,42 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace WeVerein.Api.Services;
 
-/// <summary>Liest und prüft die schwellenwertbasierte Jubiläumsstufen-Konfiguration einer Organisation und leitet die Stufenlisten ab.</summary>
+/// <summary>Liest und prüft die Jubiläumsstufen-Konfiguration einer Organisation und zerlegt die gespeicherten Stufenlisten.</summary>
 internal static class AnniversaryFilter
 {
-    /// <summary>Grenzt die zulässigen Mindestwerte der Jubiläumsstufen ab.</summary>
+    /// <summary>Grenzt die zulässigen Jubiläumsstufen ab.</summary>
     public const int MinStage = 1;
     public const int MaxAgeStage = 150;
     public const int MaxMembershipStage = 100;
-    public const int StageStep = 5;
 
-    /// <summary>Leitet aus einem Mindestwert die Jubiläumsstufen im Abstand von fünf Jahren ab.</summary>
-    public static IReadOnlyList<int> DeriveStages(int minimum, int maximum)
+    /// <summary>Prüft, ob eine Stufenliste nicht leer, aufsteigend, eindeutig und im zulässigen Bereich ist.</summary>
+    public static bool IsValidStages(IReadOnlyList<int>? stages, int maximum)
     {
-        var stages = new List<int>();
-        for (var stage = minimum; stage <= maximum; stage += StageStep) stages.Add(stage);
-        return stages;
+        if (stages is null || stages.Count == 0) return false;
+        var previous = 0;
+        foreach (var stage in stages)
+        {
+            if (stage < MinStage || stage > maximum || stage <= previous) return false;
+            previous = stage;
+        }
+        return true;
     }
+
+    /// <summary>Zerlegt eine gespeicherte JSON-Liste in Jubiläumsstufen; ungültige Inhalte liefern eine leere Liste.</summary>
+    public static IReadOnlyList<int> ParseStages(string? stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored)) return [];
+        try { return JsonSerializer.Deserialize<List<int>>(stored) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>Serialisiert geprüfte Jubiläumsstufen als JSON-Liste für die Speicherung.</summary>
+    public static string SerializeStages(IReadOnlyList<int> stages) => JsonSerializer.Serialize(stages);
 
     /// <summary>Liefert die gespeicherte oder die Standardkonfiguration einer Organisation.</summary>
     public static async Task<AnniversaryStages> ReadAsync(
@@ -51,12 +67,12 @@ internal static class AnniversaryFilter
         return ApplyStages(members, stages, year, birthdayActive, membershipActive);
     }
 
-    /// <summary>Filtert die Mitglieder nach Jahr, Basisart und vollendeten Jahren anhand der abgeleiteten Stufen.</summary>
+    /// <summary>Filtert die Mitglieder nach Jahr, Basisart und vollendeten Jahren anhand der gespeicherten Stufenlisten.</summary>
     private static IQueryable<Member> ApplyStages(
         IQueryable<Member> members, AnniversaryStages stages, int year, bool birthdayActive, bool membershipActive)
     {
-        var birthdayStages = DeriveStages(stages.AgeMinimum, MaxAgeStage).ToList();
-        var membershipStages = DeriveStages(stages.MembershipYearMinimum, MaxMembershipStage).ToList();
+        var birthdayStages = ParseStages(stages.AgeStages).ToList();
+        var membershipStages = ParseStages(stages.MembershipYearStages).ToList();
         Expression<Func<Member, bool>> matchBirthday = member => member.MemberType == "Person" &&
             member.BirthDate != null &&
             year - member.BirthDate.Value.Year >= 0 &&

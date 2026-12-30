@@ -24,9 +24,13 @@ test.describe('S6 Termine im Mitgliederkalender überblicken', () => {
       return await response.json() as { eventId: string }
     }
     const visible = await create({ title: 'Vereinsabend', description: 'Einladung zum Abend', locationName: 'Übungsraum', startsAt: '2027-05-09T23:00:00Z', endsAt: '2027-05-10T12:00:00Z', visibility: 'Internal' })
-    await create({ title: 'Geheimer Termin', startsAt: '2027-05-10T10:00:00Z', endsAt: '2027-05-10T11:00:00Z', visibility: 'Group', targetGroupIds: [group.groupId] })
+    const hidden = await create({ title: 'Geheimer Termin', startsAt: '2027-05-10T10:00:00Z', endsAt: '2027-05-10T11:00:00Z', visibility: 'Group', targetGroupIds: [group.groupId] })
     const member = await openMemberPortal(browser, page, 'ada@example.invalid')
     try {
+      const visibleResponse = await member.page.request.get('/api/member-access/events')
+      const visibleItems = await visibleResponse.json() as { title: string }[]
+      expect(visibleItems.map(item => item.title)).toContain('Vereinsabend')
+      expect(visibleItems.map(item => item.title)).not.toContain('Geheimer Termin')
       await openCalendarAt(member.page, '2027-05-10T10:00:00Z')
       const calendar = member.page.getByRole('region', { name: 'Terminkalender' })
       await expect(calendar.getByRole('button', { name: 'Monat', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -56,6 +60,9 @@ test.describe('S6 Termine im Mitgliederkalender überblicken', () => {
       await member.page.goto(`/?mitgliederbereich=1#termin=${visible.eventId}`)
       await expect(member.page.getByRole('region', { name: 'Ausgewählter Termin' })).toContainText('Vereinsabend')
       await expect(member.page.getByRole('button', { name: /Termin anlegen|Bearbeiten|Einladen|Löschen/ })).toHaveCount(0)
+      await member.page.goto(`/?mitgliederbereich=1#termin=${hidden.eventId}`)
+      await expect(member.page.getByRole('alert')).toContainText('nicht verfügbar oder für Sie nicht freigegeben')
+      await expect(member.page.getByText('Geheimer Termin')).toHaveCount(0)
     } finally { await member.context.close() }
   })
 
@@ -75,6 +82,9 @@ test.describe('S6 Termine im Mitgliederkalender überblicken', () => {
       const day = calendar.getByRole('region', { name: 'Termine am ausgewählten Tag' })
       await expect(day).toContainText('Training')
       await expect(day.getByRole('button', { name: 'Zusagen' })).toBeVisible()
+      await expect.poll(() => member.page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+      await calendar.getByRole('button', { name: 'Jahr', exact: true }).click()
+      await expect(calendar.getByRole('heading', { name: '2027', exact: true })).toBeVisible()
       await expect.poll(() => member.page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     } finally { await member.context.close() }
   })
@@ -97,6 +107,36 @@ test.describe('S6 Termine im Mitgliederkalender überblicken', () => {
       failing = false
       await region.getByRole('button', { name: 'Erneut laden' }).click()
       await expect(region.getByRole('region', { name: 'Terminkalender' })).toBeVisible()
+    } finally { await member.context.close() }
+  })
+
+  /** Prüft vollständige Daten, Absagestatus und exklusive Tagesgrenzen am Sommerzeitwechsel. */
+  test('Viele Termine und Sommerzeitgrenze bleiben vollständig sichtbar', async ({ page, browser }) => {
+    await new MembersListPage(page).signIn()
+    const member = await openMemberPortal(browser, page, 'ada@example.invalid')
+    try {
+      const items = Array.from({ length: 101 }, (_, index) => ({
+        eventId: `event-${index}`, title: `Termin ${index + 1}`, description: null,
+        startsAt: '2027-03-28T00:30:00Z', endsAt: '2027-03-28T01:30:00Z',
+        locationName: null, locationAddress: null, visibility: 'Internal', source: 'Event', myStatus: null,
+        capacity: null, confirmedCount: 0, declinedCount: 0, cancelledAt: index === 0 ? '2027-03-01T12:00:00Z' : null,
+      }))
+      items.push({ ...items[1], eventId: 'spanning', title: 'Bis Mitternacht', startsAt: '2027-03-27T23:30:00Z', endsAt: '2027-03-28T22:00:00Z' })
+      await member.page.route('**/api/member-access/contribution-overview', async route => {
+        const response = await route.fetch()
+        const body = await response.json() as Record<string, unknown>
+        await route.fulfill({ response, json: { ...body, timeZone: 'Europe/Berlin' } })
+      })
+      await member.page.route('**/api/member-access/events', route => route.fulfill({ json: items }))
+      await openCalendarAt(member.page, '2027-03-28T10:00:00Z')
+      const calendar = member.page.getByRole('region', { name: 'Terminkalender' })
+      await expect(calendar.getByText('102 Termine im angezeigten Zeitraum')).toBeVisible()
+      const day = calendar.getByRole('region', { name: 'Termine am ausgewählten Tag' })
+      await expect(day.getByRole('listitem').filter({ hasText: 'Termin 1' }).first()).toContainText('Abgesagt')
+      await calendar.getByRole('button', { name: /Montag, 29\. März 2027/ }).click()
+      await expect(calendar.getByText('Keine Termine an diesem Tag.')).toBeVisible()
+      await calendar.getByRole('button', { name: 'Liste', exact: true }).click()
+      await expect(member.page.getByRole('listitem').filter({ hasText: 'Termin 101' })).toBeVisible()
     } finally { await member.context.close() }
   })
 })

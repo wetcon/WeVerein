@@ -31,7 +31,9 @@ test.describe('S3 Termineinladungen versenden', () => {
     const event = await eventResponse.json() as { eventId: string }
 
     const meetings = new MeetingsAdminPage(page)
+    await page.clock.setFixedTime(new Date('2027-06-01T12:00:00Z'))
     await meetings.openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Jahresempfang/ })
     await row.getByRole('button', { name: 'Einladen' }).click()
     const dialog = page.getByRole('dialog')

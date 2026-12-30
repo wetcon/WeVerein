@@ -19,7 +19,7 @@ Port des Vite-Entwicklungsservers. Standard: 5173.
 #>
 param(
     [string]$ApiProxyTarget = "http://localhost:5246",
-    [int]$Port = 5253
+    [int]$Port = 5173
 )
 
 $ErrorActionPreference = "Stop"

@@ -19,6 +19,7 @@ test('Terminabsage erscheint einmal und öffnet den abgesagten Termin', async ({
     await member.getByRole('listitem').filter({ hasText: 'Abendtraining' }).getByRole('button', { name: 'Zusagen' }).click()
     await expect(member.getByRole('status')).toContainText('Die Teilnahme wurde bestätigt.')
     await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Abendtraining/ })
     await row.getByRole('button', { name: 'Termin absagen' }).click()
     await page.getByLabel('Grund (optional)').fill('Platz gesperrt')

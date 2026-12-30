@@ -6,7 +6,7 @@
 import { expect, test } from '../fixtures/test'
 import { MeetingsAdminPage } from '../pages/MeetingsPage'
 import { MembersListPage } from '../pages/MembersListPage'
-import { openMemberPortal } from '../pages/MemberPortalPage'
+import { openMemberPortal, selectMemberCalendarDay } from '../pages/MemberPortalPage'
 
 test.describe('S1 Termine veröffentlichen', () => {
   /**
@@ -41,6 +41,7 @@ test.describe('S1 Termine veröffentlichen', () => {
     await dialog.getByLabel('Kapazität').fill('50')
     await dialog.getByRole('button', { name: 'Termin speichern' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Der Termin wurde gespeichert.' })).toBeVisible()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Jahresempfang/ })
     await expect(row).toContainText('Vereinsheim')
     await expect(row.getByRole('cell', { name: '50', exact: true })).toBeVisible()
@@ -78,7 +79,9 @@ test.describe('S1 Termine veröffentlichen', () => {
     } })
     expect(created.ok()).toBeTruthy()
     const event = await created.json() as { eventId: string }
+    await page.clock.setFixedTime(new Date('2027-08-01T12:00:00Z'))
     await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
     const row = page.getByRole('row', { name: /Sommerfest/ })
     await expect(row).toBeVisible()
     await row.getByRole('button', { name: 'Löschen' }).click()
@@ -181,12 +184,14 @@ test.describe('S1 Termine veröffentlichen', () => {
     } })).ok()).toBeTruthy()
 
     const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+    await selectMemberCalendarDay(ada.page, new Date('2027-07-01T12:00:00Z'))
     const adaEvents = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
     await expect(adaEvents).toContainText('Interner Termin')
     await expect(adaEvents).not.toContainText('Exklusiver Termin')
     await ada.context.close()
 
     const grace = await openMemberPortal(browser, page, 'grace@example.invalid', 'Termine')
+    await selectMemberCalendarDay(grace.page, new Date('2027-07-01T12:00:00Z'))
     const graceEvents = grace.page.getByRole('region', { name: 'Termine im Mitgliederbereich' })
     await expect(graceEvents).toContainText('Exklusiver Termin')
     await grace.context.close()

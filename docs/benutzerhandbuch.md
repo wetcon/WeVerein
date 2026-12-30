@@ -1,7 +1,7 @@
 # Benutzerhandbuch
 
 ## Meta
-- **Stand:** 2026-12-28
+- **Stand:** 2026-12-30
 - **Bezug:** `code/frontend/src/App.tsx`, `AdministrationPage.tsx`, `ContributionsPage.tsx`, `FamilyGroupsPanel.tsx`, `BlsvAssignmentPage.tsx`, `MemberStatisticsPage.tsx`, `MemberAccess.tsx`, `CoursesPage.tsx`, `PublicCoursesPage.tsx`, `README.md`
 
 ## Worum geht es hier?
@@ -22,7 +22,7 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 - **Mitgliederstatistiken:** Unter **Verbände → Mitgliederstatistiken** Statistikvorlagen mit Altersstufen, Altersberechnung und optionaler Geschlechteraufschlüsselung pflegen; Auswertungen für einen Stichtag und den Gesamtverein oder ausgewählte Gruppen erstellen, als Tabelle und Balkendiagramm ansehen, als CSV exportieren und bestätigt löschen. Gespeicherte Auswertungen bleiben unverändert. Reguläre Gruppenzugehörigkeiten werden in **Administration → Gruppen → Zuordnungen** mit „Beenden“ samt Zeitraum erhalten; „Zuordnung entfernen“ bleibt die ausdrückliche Korrektur einer irrtümlichen Erfassung.
 - **Online-Aufnahme:** Aufnahmeformular konfigurieren und veröffentlichen, Link und iframe-Einbettungscode kopieren, Aufnahmeanträge prüfen und als Mitglied übernehmen.
 - **Adressen und Kommunikation:** Kontakte pflegen, E-Mail-Vorlagen, Serien-E-Mails, automatisierte Geburtstags- und Jubiläumsnachrichten sowie Email Logs.
-- **Termine, Sitzungen und Aufgaben:** Termine mit Zu- und Absage, bestätigtem Löschen, Einladungen mit Kalenderanhang, Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Anlagen (Entwürfe mit Schreibrecht bestätigt löschbar), Aufgaben mit Zuständigkeit und Kommentaren (erledigte und abgebrochene Aufgaben mit Schreibrecht bestätigt löschbar), Videomeeting-Verweise und Email Logs.
+- **Termine, Sitzungen und Aufgaben:** Vereinskalender mit Wochen-, Monats-, Jahres- und Listenansicht, Suche und Sichtbarkeitsfilter; Terminanlage direkt aus dem Kalender mit Schreibrecht, Teilnahmen, bestätigtes Löschen und Einladungen mit Kalenderanhang. Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Anlagen (Entwürfe mit Schreibrecht bestätigt löschbar), Aufgaben mit Zuständigkeit und Kommentaren (erledigte und abgebrochene Aufgaben mit Schreibrecht bestätigt löschbar), Videomeeting-Verweise und Email Logs.
 - **Kurse:** Kursprogramm mit Terminen inklusive Terminwiederholung, Preisen, Zusatzfragen, Kursleitung und Einbettungscode, Teilnehmerdatenbank, gebündelte Kursläufe mit SEPA-Datei sowie Email Logs.
 - **Mitglieder App:** Dateiverwaltung mit Gruppenfreigaben, Chat-Moderation und Abstimmungen.
 - **Gruppen/Abteilungen:** Gruppen anlegen, Mitglieder zuordnen und Beitragsgruppen festlegen.
@@ -33,7 +33,7 @@ Die dunkle Navigation auf der linken Seite gliedert die Verwaltung in Module. We
 ## Mitglieder-App
 Die Mitglieder-App ist eine installierbare Web-App. Sie zeigt auf **Start** den nächsten Termin, die Abschnitte **Meine Kurse** und **Verfügbare Kurse** sowie **Für Sie** mit Abstimmungen, ungelesenen Chats und eigenen Beiträgen. Die Navigation enthält fünf Tabs: **Start**, **Termine**, **Beiträge**, **Austausch** und **Profil**.
 
-- **Termine:** Terminübersicht mit Zu- und Absage sowie Aktion **In Kalender übertragen** für Termine und bestätigte Kurstermine (iCalendar-Datei `.ics`, bei unterstützten Browsern zusätzlich **Teilen**) und der Untertab **Kurse** für Kursliste, Anmeldung, Storno und Platzbestätigung.
+- **Termine:** Persönlicher Kalender mit Wochen-, Monats-, Jahres- und Listenansicht, Suche und Sichtbarkeitsfilter für freigegebene Vereinstermine und bestätigte Kurstermine. Vereinstermine bieten Zu- und Absage; nicht abgesagte Termine die Aktion **In Kalender übertragen** (iCalendar-Datei `.ics`, bei unterstützten Browsern zusätzlich **Teilen**). Der Untertab **Kurse** enthält Kursliste, Anmeldung, Storno und Platzbestätigung.
 - **Beiträge:** Zahlungen und Forderungen, Beitragsgruppen, Zahlerübersicht sowie Bankverbindung und SEPA-Mandat.
 - **Austausch:** Chat, Forum, Abstimmungen und Dateien.
 - **Profil:** Kontaktdaten, Anträge, Mitgliederliste, Benachrichtigungen, Installation als App, Bereichswechsel und Abmeldung.

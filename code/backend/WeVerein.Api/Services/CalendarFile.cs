@@ -2,9 +2,45 @@ using System.Text;
 
 namespace WeVerein.Api.Services;
 
+/// <summary>Beschreibt einen Termin ohne persönliche Teilnahmeinformationen für einen Kalenderfeed.</summary>
+public sealed record CalendarFeedEntry(Guid Id, string Title, string? Description, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string? Location);
+
 /// <summary>Erzeugt iCalendar-Dateien für Termineinladungen und Mitglieder-Downloads.</summary>
 public static class CalendarFile
 {
+    /// <summary>Erzeugt einen lesbaren Kalender mit mehreren stabil identifizierten Terminen.</summary>
+    public static byte[] BuildFeed(IEnumerable<CalendarFeedEntry> entries)
+    {
+        var builder = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//WeVerein//Kalender//DE\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n");
+        foreach (var entry in entries)
+        {
+            var single = Encoding.UTF8.GetString(Build(entry.Id, entry.Title, entry.Description, entry.StartsAt, entry.EndsAt, entry.Location));
+            var start = single.IndexOf("BEGIN:VEVENT\r\n", StringComparison.Ordinal);
+            var end = single.IndexOf("END:VEVENT\r\n", start, StringComparison.Ordinal) + "END:VEVENT\r\n".Length;
+            builder.Append(single.AsSpan(start, end - start));
+        }
+        builder.Append("END:VCALENDAR\r\n");
+        return Encoding.UTF8.GetBytes(FoldLines(builder.ToString()));
+    }
+
+    /// <summary>Faltet lange iCalendar-Zeilen nach höchstens 75 UTF-8-Oktetten ohne Zeichen zu zerteilen.</summary>
+    private static string FoldLines(string content)
+    {
+        var result = new StringBuilder();
+        foreach (var line in content.Split("\r\n", StringSplitOptions.None).SkipLast(1))
+        {
+            var length = 0;
+            foreach (var rune in line.EnumerateRunes())
+            {
+                if (length + rune.Utf8SequenceLength > 75) { result.Append("\r\n "); length = 1; }
+                result.Append(rune.ToString());
+                length += rune.Utf8SequenceLength;
+            }
+            result.Append("\r\n");
+        }
+        return result.ToString();
+    }
+
     /// <summary>Erzeugt einen iCalendar-Inhalt mit einem Termin und der angegebenen Methode.</summary>
     public static byte[] Build(
         Guid uid, string title, string? description, DateTimeOffset startsAt, DateTimeOffset endsAt,

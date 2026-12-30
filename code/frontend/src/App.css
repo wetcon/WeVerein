@@ -373,8 +373,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .event-calendar__day h3 { margin: 0 0 12px; font-size: 18px; line-height: 26px; }
 .event-calendar__day ul { list-style: none; margin: 12px 0 0; padding: 0; }
 .event-calendar__day li { border-bottom: 1px solid var(--dt-line); }
-.event-calendar__day li button { width: 100%; border: 0; padding: 12px 0; background: transparent; text-align: left; font: inherit; cursor: pointer; }
-.event-calendar__day li button span { display: block; color: var(--dt-muted); margin-top: 4px; }
+.event-calendar__day li > button { width: 100%; border: 0; padding: 12px 0; background: transparent; text-align: left; font: inherit; cursor: pointer; }
+.event-calendar__day li > button span { display: block; color: var(--dt-muted); margin-top: 4px; }
 .event-calendar__year { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 .event-calendar__mini h3 { margin: 0 0 8px; font-size: 16px; }
 .event-calendar__mini h3 button { background: transparent; border: 0; padding: 4px 0; font: inherit; font-weight: 700; cursor: pointer; }
@@ -618,6 +618,10 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .member-calendar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .member-calendar-actions .dt-iconbtn { border: 1px solid var(--dt-line); }
 .member-calendar-actions .dt-iconbtn .dt-nav__icon { width: 18px; height: 18px; }
+.member-calendar-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.member-calendar-filter .dt-field { flex: 1 1 180px; }
+.member-app .event-calendar__day .member-portal-list { margin-top: 12px; }
+.member-app .event-calendar__day .member-portal-item { padding: 12px 0; }
 .member-product { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 24px 0 0; color: var(--dt-muted); font-size: 14px; font-weight: 700; }
 .member-product > img { width: 24px; height: 24px; border-radius: 6px; }
 .member-toast { position: fixed; inset: auto 16px 24px; z-index: 12; display: grid; justify-items: center; pointer-events: none; }
@@ -655,6 +659,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .member-payment-list dt { font-weight: 700; }
 .member-payment-list dd { margin: 0; }
 @media (max-width: 699px) {
+  .member-app .event-calendar__date { min-width: 0; width: 100%; }
+  .member-calendar-filter .dt-field, .member-calendar-filter > .dt-btn { flex-basis: 100%; }
   .app-header__inner { padding-inline: 16px; }
   .app-header__actions .dt-btn { padding-inline: 8px; }
   .app-header--administration .app-header__actions { margin-inline-start: 0; }

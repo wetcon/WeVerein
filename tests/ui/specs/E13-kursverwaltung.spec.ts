@@ -1,7 +1,7 @@
 // Story: E13 Kursverwaltung / Kursprogramm, öffentliche Buchung, Mitglieder-App und Kursläufe
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
-import { openMemberPortal } from '../pages/MemberPortalPage'
+import { openMemberPortal, selectMemberCalendarDay } from '../pages/MemberPortalPage'
 
 const organizationId = '10000000-0000-0000-0000-000000000001'
 
@@ -198,6 +198,7 @@ test.describe('Kursverwaltung', () => {
       await expect(courseItem).toContainText('Bestätigt')
       await expect(courseItem).toContainText('Offene Kursgebühr')
       await subnav.getByRole('button', { name: 'Übersicht' }).click()
+      await selectMemberCalendarDay(ada.page, new Date(Date.now() + 10 * 86_400_000))
       const courseTerm = eventRegion.getByRole('listitem').filter({ hasText: 'Sommerkurs' })
       await expect(courseTerm).toContainText('Kursbuchung')
       await expect(courseTerm).not.toContainText('Zusagen')
@@ -342,6 +343,7 @@ test.describe('Kursverwaltung', () => {
       await expect(grace.page.getByRole('status').filter({ hasText: 'Der Platz wurde bestätigt.' })).toBeVisible()
       await expect(graceCourses).toContainText('Bestätigt')
       await grace.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await selectMemberCalendarDay(grace.page, new Date(Date.now() + 10 * 86_400_000))
       await expect(graceEvents.getByRole('listitem').filter({ hasText: 'Wartekurs' })).toContainText('Kursbuchung')
     } finally {
       await ada.context.close()

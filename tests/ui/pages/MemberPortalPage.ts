@@ -39,6 +39,12 @@ export async function openMemberPortal(
   return { page, context }
 }
 
+/** Wählt im geöffneten Mitgliederkalender den Tag des angegebenen Zeitpunkts. */
+export async function selectMemberCalendarDay(page: Page, instant: Date) {
+  await page.clock.setFixedTime(instant)
+  await page.getByRole('region', { name: 'Terminkalender' }).getByRole('button', { name: 'Heute', exact: true }).click()
+}
+
 /** Stellt über den zweistufigen Dialog einen Antrag aus der geöffneten Antragsliste. */
 export async function submitMemberRequest(page: Page, label: string, note: string, mobile?: string) {
   await page.getByRole('button', { name: 'Neuer Antrag' }).click()

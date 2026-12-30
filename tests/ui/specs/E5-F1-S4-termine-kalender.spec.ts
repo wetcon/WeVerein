@@ -1,7 +1,7 @@
 // Story: E5 Termine, Sitzungen und Abstimmungen/F1 Kalender und Veranstaltungen/S4 Termine in Kalender übertragen.md
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '../fixtures/test'
-import { openMemberPortal } from '../pages/MemberPortalPage'
+import { openMemberPortal, selectMemberCalendarDay } from '../pages/MemberPortalPage'
 
 /** Meldet die Administration an und öffnet die Mitgliederliste als Startpunkt. */
 async function signInAdmin(page: import('@playwright/test').Page) {
@@ -43,6 +43,7 @@ test.describe('S4 Termine in Kalender übertragen', () => {
       })
     })
     try {
+      await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
       const term = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Kalendertermin' })
       await expect(term.getByRole('button', { name: 'In Kalender übertragen' })).toBeVisible()
       await expect(term.getByRole('button', { name: 'Teilen' })).toHaveCount(0)
@@ -86,6 +87,7 @@ test.describe('S4 Termine in Kalender übertragen', () => {
       })
     })
     try {
+      await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
       const term = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Teiltermin' })
       await term.getByRole('button', { name: 'Teilen' }).click()
       await expect.poll(async () => await ada.page.evaluate(() =>
@@ -119,6 +121,7 @@ test.describe('S4 Termine in Kalender übertragen', () => {
       })
     })
     try {
+      await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
       await ada.page.route('**/api/member-access/events/*/calendar.ics', async (route) => {
         const response = await route.fetch()
         await route.fulfill({ response })
@@ -143,6 +146,7 @@ test.describe('S4 Termine in Kalender übertragen', () => {
     await createEvent(page, 'Fehlertermin')
     const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
     try {
+      await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
       let downloaded = false
       ada.page.on('download', () => { downloaded = true })
       await ada.page.route('**/api/member-access/events/*/calendar.ics', (route) => route.fulfill({

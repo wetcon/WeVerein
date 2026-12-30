@@ -5,7 +5,7 @@
 // Nicht über die UI prüfbar: AK 2 (Eindeutigkeit je Mitglied und Termin) → Backend-Test
 import { expect, test } from '../fixtures/test'
 import { MeetingsAdminPage } from '../pages/MeetingsPage'
-import { openMemberPortal } from '../pages/MemberPortalPage'
+import { openMemberPortal, selectMemberCalendarDay } from '../pages/MemberPortalPage'
 
 /** Meldet die Administration an und öffnet die Mitgliederliste als Startpunkt. */
 async function signInAdmin(page: import('@playwright/test').Page) {
@@ -38,6 +38,7 @@ test.describe('S2 Teilnahmen verwalten', () => {
     await signInAdmin(page)
     await createEvent(page, 'Sommerfest', 10)
     const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+    await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
     const term = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Sommerfest' })
     await expect(term).toBeVisible()
     await term.getByRole('button', { name: 'Zusagen' }).click()
@@ -71,11 +72,13 @@ test.describe('S2 Teilnahmen verwalten', () => {
     await signInAdmin(page)
     await createEvent(page, 'Kleiner Kurs', 1)
     const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+    await selectMemberCalendarDay(ada.page, new Date('2027-09-01T12:00:00Z'))
     const adaTerm = ada.page.getByRole('region', { name: 'Termine im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Kleiner Kurs' })
     await adaTerm.getByRole('button', { name: 'Zusagen' }).click()
     await expect(ada.page.getByRole('status')).toContainText('Die Teilnahme wurde bestätigt.')
 
     const grace = await openMemberPortal(browser, page, 'grace@example.invalid', 'Termine')
+    await selectMemberCalendarDay(grace.page, new Date('2027-09-01T12:00:00Z'))
     const graceTerm = grace.page.getByRole('region', { name: 'Termine im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Kleiner Kurs' })
     await graceTerm.getByRole('button', { name: 'Zusagen' }).click()
     await expect(grace.page.getByRole('alert')).toContainText('Kapazität')

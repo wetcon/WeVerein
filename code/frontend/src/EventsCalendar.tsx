@@ -1,7 +1,8 @@
 import { addCalendarDays, addCalendarMonths, calendarMonthDays, calendarPeriod, mondayOf, overlaps, startOfZonedDay, zonedInput } from './eventCalendarTime'
 import type { CalendarView } from './eventCalendarTime'
+import type { ReactNode } from 'react'
 
-/** Daten eines in der Verwaltung angezeigten Vereinstermins. */
+/** Gemeinsame Daten eines im Kalender angezeigten Termins. */
 export type CalendarEvent = {
   eventId: string
   title: string
@@ -12,8 +13,8 @@ export type CalendarEvent = {
   cancelledAt?: string | null
 }
 
-type Props = {
-  events: CalendarEvent[]
+type Props<T extends CalendarEvent> = {
+  events: T[]
   selected: string
   today: string
   view: CalendarView
@@ -23,8 +24,9 @@ type Props = {
   onSelect: (day: string) => void
   onToday: () => void
   onView: (view: CalendarView) => void
-  onOpen: (item: CalendarEvent) => void
+  onOpen: (item: T) => void
   onCreate: (day: string, time?: string) => void
+  renderDayEvents?: (items: T[]) => ReactNode
 }
 
 const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -35,7 +37,7 @@ function dateLabel(day: string, options: Intl.DateTimeFormatOptions) {
 }
 
 /** Zeigt einen bedienbaren Kalender mit Tagesliste und periodischer Navigation. */
-export default function EventsCalendar({ events, selected, today, view, zone, canWrite, available, onSelect, onToday, onView, onOpen, onCreate }: Props) {
+export default function EventsCalendar<T extends CalendarEvent>({ events, selected, today, view, zone, canWrite, available, onSelect, onToday, onView, onOpen, onCreate, renderDayEvents }: Props<T>) {
   const cache = new Map<string, number>()
   /** Bestimmt und merkt sich die Organisationszeit einer Tagesgrenze. */
   function boundary(day: string) {
@@ -53,7 +55,7 @@ export default function EventsCalendar({ events, selected, today, view, zone, ca
     return <button type="button" className={`event-calendar__date${day === today ? ' is-today' : ''}${day.slice(0, 7) !== selected.slice(0, 7) ? ' is-outside' : ''}${count ? ' has-events' : ''}`} aria-pressed={day === selected} aria-label={`${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${day === today ? ', heute' : ''}, ${count} ${count === 1 ? 'Termin' : 'Termine'}`} onClick={event => { event.stopPropagation(); onSelect(day); if (compact) onView('month') }}>{Number(day.slice(8))}</button>
   }
   /** Zeigt einen Termin als zugängliche Aktion mit Beginnzeit und Absagestatus. */
-  function eventButton(item: CalendarEvent) {
+  function eventButton(item: T) {
     return <button key={item.eventId} type="button" className={`event-calendar__event${item.cancelledAt ? ' is-cancelled' : ''}`} onClick={event => { event.stopPropagation(); onOpen(item) }}><span>{zonedInput(item.startsAt, zone).slice(11)}{item.cancelledAt && ' · Abgesagt'}</span><strong>{item.title}</strong></button>
   }
   /** Wechselt entsprechend der aktuellen Darstellung um einen Zeitraum. */
@@ -104,6 +106,6 @@ export default function EventsCalendar({ events, selected, today, view, zone, ca
       const days = Array.from({ length: Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${month}T00:00:00Z`)) / 86_400_000) }, (_, i) => addCalendarDays(month, i))
       return <section className="event-calendar__mini" key={month}><h3><button type="button" onClick={() => { onSelect(month); onView('month') }}>{dateLabel(month, { month: 'long' })}</button></h3><div className="event-calendar__mini-grid">{weekdays.map(day => <span key={day}>{day}</span>)}{Array.from({ length: blanks }, (_, i) => <span key={`blank-${i}`} />)}{days.map(day => <div key={day}>{dayButton(day, true)}</div>)}</div></section>
     })}</div>}
-    {(view === 'month' || view === 'week') && <section className="event-calendar__day" aria-label="Termine am ausgewählten Tag"><h3>{dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>{canWrite && <button type="button" className="dt-btn dt-btn--secondary" onClick={() => onCreate(selected)}>Termin an diesem Tag anlegen</button>}{selectedEvents.length === 0 ? <p className="dt-muted">Keine Termine an diesem Tag.</p> : <ul>{selectedEvents.map(item => <li key={item.eventId}><button type="button" onClick={() => onOpen(item)}><strong>{item.title}</strong><span>{zonedInput(item.startsAt, zone).replace('T', ' ')} · {item.locationName ?? 'Kein Ort'}{item.cancelledAt && ' · Abgesagt'}</span></button></li>)}</ul>}</section>}</>}
+    {(view === 'month' || view === 'week') && <section className="event-calendar__day" aria-label="Termine am ausgewählten Tag"><h3>{dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>{canWrite && <button type="button" className="dt-btn dt-btn--secondary" onClick={() => onCreate(selected)}>Termin an diesem Tag anlegen</button>}{selectedEvents.length === 0 ? <p className="dt-muted">Keine Termine an diesem Tag.</p> : renderDayEvents ? renderDayEvents(selectedEvents) : <ul>{selectedEvents.map(item => <li key={item.eventId}><button type="button" onClick={() => onOpen(item)}><strong>{item.title}</strong><span>{zonedInput(item.startsAt, zone).replace('T', ' ')} · {item.locationName ?? 'Kein Ort'}{item.cancelledAt && ' · Abgesagt'}</span></button></li>)}</ul>}</section>}</>}
   </section>
 }

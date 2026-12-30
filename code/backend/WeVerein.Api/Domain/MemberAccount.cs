@@ -14,6 +14,7 @@ public sealed class MemberAccount
     public DateTimeOffset? VerifiedAt { get; set; }
     public bool IsBlocked { get; set; }
     public Guid SecurityStamp { get; set; } = Guid.NewGuid();
+    public string? EncryptedCalendarToken { get; set; }
 }
 
 /// <summary>Hält einen Anmeldeversuch im Mitgliederbereich ohne Zugangsdaten fest.</summary>

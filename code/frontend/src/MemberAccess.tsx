@@ -19,6 +19,7 @@ import { type PortalTab, type PortalView, useMemberRoute } from './memberRoute'
 import { requestTypeLabels } from './memberRequestLabels'
 import PollResults, { type PollResult } from './PollResults'
 import EventsCalendar from './EventsCalendar'
+import CalendarSubscriptions from './CalendarSubscriptions'
 import { calendarPeriod, overlaps, startOfZonedDay, zonedInput } from './eventCalendarTime'
 import type { CalendarView } from './eventCalendarTime'
 
@@ -1571,6 +1572,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         </>}
       </section>
 
+      <CalendarSubscriptions />
       {detailsStatus === 'ready' && <section className="member-portal-section" aria-label="Sitzungen im Mitgliederbereich">
         <h2>Sitzungen &amp; Protokolle</h2>
         {meetings.length === 0 ? <p>Es sind keine Sitzungen für Sie freigegeben.</p> : <ul className="member-portal-list">

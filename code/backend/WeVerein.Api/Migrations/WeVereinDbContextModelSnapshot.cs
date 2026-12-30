@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229134426_AddAnniversaryStages";
+    public override string LastMigrationId => "20261230144024_AddMemberCalendarSubscription";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3319,6 +3319,9 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Email")
                     .IsRequired()
                     .HasMaxLength(320)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EncryptedCalendarToken")
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("InvitationExpiresAt")

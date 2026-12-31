@@ -4,6 +4,14 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.40 – 31.12.2026
+
+<!-- changelog-source: 2f3045b859c115f1b45f3f5bfb33e80fa2c8e993 -->
+
+### Neue Funktionen
+
+- Organisation als Mitglied als Optioen
+
 ## 1.3.39 – 30.12.2026
 
 ### Neue Funktionen

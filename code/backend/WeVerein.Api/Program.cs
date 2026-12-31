@@ -149,6 +149,7 @@ builder.Services.AddScoped<PasswordResetMailSender>();
 builder.Services.AddHostedService<PasswordResetMailWorker>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
+builder.Services.AddScoped<MembershipCardService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PushTransport>();
 builder.Services.AddSingleton<IWebPushSettingsProtector, DataProtectionWebPushSettingsProtector>();
@@ -246,6 +247,10 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("PublicForms", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = publicFormsPermitLimit, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
+    var membershipCardPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 60;
+    options.AddPolicy("MembershipCard", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = membershipCardPermitLimit, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
     var passwordResetPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 10;
     options.AddPolicy("PasswordReset", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",

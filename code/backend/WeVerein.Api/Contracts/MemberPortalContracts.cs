@@ -25,7 +25,8 @@ public sealed record MemberPortalProfileResponse(
     string? Mobile,
     IReadOnlyList<string> EditableFields,
     IReadOnlyDictionary<string, bool> NotificationSettings,
-    IReadOnlyList<MemberPortalHonorResponse>? Honors = null);
+    IReadOnlyList<MemberPortalHonorResponse>? Honors = null,
+    long? MemberNumber = null);
 
 /// <summary>Beschreibt eine dem angemeldeten Mitglied zugeordnete Ehrung schreibgeschützt.</summary>
 public sealed record MemberPortalHonorResponse(

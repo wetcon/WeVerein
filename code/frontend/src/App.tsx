@@ -31,6 +31,7 @@ import PublicCoursesPage from './PublicCoursesPage'
 import LoginOrganization from './LoginOrganization'
 import PasswordReset from './PasswordReset'
 import { MemberPortal } from './MemberAccess'
+import MembershipCardVerificationPage from './MembershipCard'
 import AppHeader from './AppHeader'
 import BrandWordmark from './BrandWordmark'
 
@@ -917,6 +918,8 @@ export default function App() {
     category={search.get('kategorie')} courseId={search.get('kurs')} />
   if (search.has('mitgliederbereich') || memberInvitation !== null) return <MemberPortal token={memberInvitation}
     resetToken={passwordResetToken} resetRequested={passwordResetRequested} />
+  const cardVerification = /^\/ausweis\/([^/]+)\/?$/.exec(url.pathname)
+  if (cardVerification) return <MembershipCardVerificationPage token={decodeURIComponent(cardVerification[1])} />
 
   return <div className="administration-app">
     <AppHeader area="administration" />

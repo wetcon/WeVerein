@@ -1,4 +1,4 @@
-// Stories: E8 Dateien, Mitgliederbereich und App/F2 S2 Eigene Daten und Mitgliedsanträge bearbeiten, S4 SEPA-Mandat online erteilen; F3 S2 Mitgliederliste im Portal ausschließen
+// Stories: E8 Dateien, Mitgliederbereich und App/F2 S2 Eigene Daten und Mitgliedsanträge bearbeiten, S4 SEPA-Mandat online erteilen, S11 Mitgliedsausweis anzeigen; F3 S2 Mitgliederliste im Portal ausschließen
 import { expect, test } from '../fixtures/test'
 import { MembersListPage } from '../pages/MembersListPage'
 import { openMemberPortal, submitMemberRequest } from '../pages/MemberPortalPage'
@@ -27,6 +27,18 @@ test.describe('E8 Mitgliederbereich', () => {
       await portal.evaluate(() => history.replaceState({ memberRoute: { tab: 'profile', view: 'directory' }, memberDepth: 0 }, ''))
       await portal.reload()
       await expect(contactRow).toBeVisible()
+      await expect(portal.getByText(/^Mitgliedsnummer/)).toBeVisible()
+      const cardRow = portal.getByRole('button', { name: /^Mitgliedsausweis/ })
+      await expect(cardRow).toBeVisible()
+      await cardRow.click()
+      const cardRegion = portal.getByRole('region', { name: 'Mitgliedsausweis' })
+      await expect(cardRegion.getByRole('img', { name: 'QR-Code zur Prüfung des Ausweises' })).toBeVisible()
+      await cardRegion.getByRole('button', { name: 'Zur Prüfung anzeigen' }).click()
+      const checkRegion = portal.getByRole('region', { name: 'Prüfansicht' })
+      await expect(checkRegion.getByRole('img', { name: 'QR-Code zur Prüfung des Ausweises' })).toBeVisible()
+      await checkRegion.getByRole('button', { name: 'Schließen' }).click()
+      await expect(cardRegion).toBeVisible()
+      await back.click()
       await contactRow.click()
       const profileRegion = portal.getByRole('region', { name: 'Kontaktdaten' })
       await expect(profileRegion.getByLabel('Vorname')).toBeDisabled()

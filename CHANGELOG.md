@@ -4,6 +4,15 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.42 – 31.12.2026
+
+<!-- changelog-source: 8185761d4432b43cd1a9040999e7de849677a0ce -->
+
+### Neue Funktionen
+
+- Digitaler Mitgliedsausweis
+- Script zur Datenbereinigung von Mitgliedern hinzugefügt
+
 ## 1.3.41 – 31.12.2026
 
 <!-- changelog-source: 1b2722f33468730cebba2c24db21a23d5889246d -->

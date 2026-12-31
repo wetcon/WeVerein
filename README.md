@@ -221,6 +221,17 @@ Als `Backup:TargetPath` tragen Sie dann `/backup` ein. Der Zielordner muss besch
 
 Ausführliche Hinweise zu Konfiguration, Datenbanksicherung und Tests stehen in der [Frontend-README](code/frontend/README.md).
 
+### Mitgliederdaten aus einer Datenbank entfernen
+
+Das Skript [scripts/purge-member-data.py](scripts/purge-member-data.py) entfernt aus einer SQLite-Datenbank Mitglieder mit allen abhängigen Daten, Logs, Termine, Sitzungen mit Tagesordnung und Beschlüssen, Chats, Foren, Aufgaben, Dateien, Kontakte, Kurse, Anträge und Einladungen. Gruppen, Administratoren und Rollen, Beitragsmodelle, Beitragsgruppen, Beitragsläufe, Ehrungen, Vorlagen und Einstellungen bleiben erhalten. Ohne Zusatzoption zeigt es nur eine Vorschau:
+
+```powershell
+python scripts\purge-member-data.py C:\WeVerein\data\weverein.db
+python scripts\purge-member-data.py C:\WeVerein\data\weverein.db --ausfuehren --vacuum
+```
+
+Vor dem Ausführen die API stoppen. Mit `--ausfuehren` legt das Skript zuerst eine Sicherungskopie `*.vor-bereinigung-<Zeitstempel>.db` neben der Datenbank an und führt die Bereinigung in einer Transaktion aus; bei Fehlern wird nichts verändert.
+
 ## Repository-Aufbau
 
 | Pfad | Inhalt |

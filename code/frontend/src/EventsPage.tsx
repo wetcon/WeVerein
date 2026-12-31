@@ -127,7 +127,7 @@ export default function EventsPage({
   const [events, setEvents] = useState<EventItem[]>([])
   const [total, setTotal] = useState(0)
   const [timeZone, setTimeZone] = useState('')
-  const [calendarView, setCalendarView] = useState<CalendarView>('month')
+  const [calendarView, setCalendarView] = useState<CalendarView>('list')
   const [selectedDay, setSelectedDay] = useState(() => new Date().toISOString().slice(0, 10))
   const [calendarDateOnly, setCalendarDateOnly] = useState<string | null>(null)
   const [detailsEvent, setDetailsEvent] = useState<EventItem | null>(null)
@@ -137,7 +137,8 @@ export default function EventsPage({
   const [locations, setLocations] = useState<LocationItem[]>([])
   const [groups, setGroups] = useState<GroupOption[]>([])
   const [search, setSearch] = useState('')
-  const [appliedSearch, setAppliedSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInput = useRef<HTMLInputElement | null>(null)
   const [visibilityFilter, setVisibilityFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -156,6 +157,10 @@ export default function EventsPage({
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus()
+  }, [searchOpen])
 
   /** Übernimmt einen Wert des Beginn-Felds; Zwischenwerte der Segment-Eingabe bleiben unbeachtet, Leeren setzt beide Felder zurück. */
   function applyStartValue(raw: string) {
@@ -262,7 +267,7 @@ export default function EventsPage({
     /** Lädt alle Seiten des gewünschten Zeitraums, bevor ein vollständiges Ergebnis angezeigt wird. */
     async function load() {
       const query = new URLSearchParams({ page: '1', pageSize: '100', overlapsFrom: new Date(startOfZonedDay(rangeStart, timeZone)).toISOString(), overlapsUntil: new Date(startOfZonedDay(rangeEnd, timeZone)).toISOString() })
-      if (appliedSearch.trim()) query.set('search', appliedSearch.trim())
+      if (search.trim()) query.set('search', search.trim())
       if (visibilityFilter) query.set('visibility', visibilityFilter)
       const first = await api<EventList>(`/api/events?${query}`, { signal: abort.signal })
       const items = [...first.items]
@@ -278,7 +283,7 @@ export default function EventsPage({
       .catch((cause: unknown) => { if (!abort.signal.aborted) { setEvents([]); setCalendarError(cause instanceof Error ? cause.message : 'Termine konnten nicht geladen werden.') } })
       .finally(() => { if (!abort.signal.aborted) setLoading(false) })
     return () => abort.abort()
-  }, [canRead, timeZone, rangeStart, rangeEnd, appliedSearch, visibilityFilter, refresh])
+  }, [canRead, timeZone, rangeStart, rangeEnd, search, visibilityFilter, refresh])
 
   useEffect(() => {
     if (!canRead) return
@@ -454,16 +459,13 @@ export default function EventsPage({
       <div className="dt-content">
         {notice && !draft && !invitationEvent && <p className="dt-success" role="status">{notice}</p>}
         {error && !draft && !invitationEvent && <p className="dt-error" role="alert">{error}</p>}
-        <section className="dt-card" aria-label="Termine filtern">
-          <form className="dt-form member-search" onSubmit={(event) => { event.preventDefault(); setAppliedSearch(search) }}>
-            <label className="dt-field"><span className="dt-field__label">Termine durchsuchen</span><input className="dt-input" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-            <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={visibilityFilter} onChange={(event) => setVisibilityFilter(event.target.value)}>
-              <option value="">Alle</option><option value="Public">Öffentlich</option><option value="Internal">Vereinsintern</option><option value="Group">Gruppenbezogen</option>
-            </select></label>
-            <button className="dt-btn dt-btn--secondary" type="submit">Suchen</button>
-          </form>
-        </section>
-        {timeZone && <EventsCalendar events={events} selected={selectedDay} today={zonedInput(now, timeZone).slice(0, 10)} view={calendarView} zone={timeZone} canWrite={canWrite} available={!loading && !calendarError} onSelect={setSelectedDay} onToday={() => { const current = Date.now(); setNow(current); setSelectedDay(zonedInput(current, timeZone).slice(0, 10)) }} onView={setCalendarView} onCreate={createFromCalendar} onOpen={item => showDetails(item as EventItem)} />}
+        {timeZone && <EventsCalendar events={events} selected={selectedDay} today={zonedInput(now, timeZone).slice(0, 10)} view={calendarView} zone={timeZone} canWrite={canWrite} available={!loading && !calendarError} onSelect={setSelectedDay} onToday={() => { const current = Date.now(); setNow(current); setSelectedDay(zonedInput(current, timeZone).slice(0, 10)) }} onView={setCalendarView} onCreate={createFromCalendar} onOpen={item => showDetails(item as EventItem)} filtersOpen={searchOpen} onToggleFilters={() => setSearchOpen(value => !value)} activeFilterCount={(search.trim() ? 1 : 0) + (visibilityFilter ? 1 : 0)} filters={<>
+          <label className="dt-field"><span className="dt-field__label">Termine durchsuchen</span><input ref={searchInput} className="dt-input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={visibilityFilter} onChange={(event) => setVisibilityFilter(event.target.value)}>
+            <option value="">Alle</option><option value="Public">Öffentlich</option><option value="Internal">Vereinsintern</option><option value="Group">Gruppenbezogen</option>
+          </select></label>
+          {(search.trim() || visibilityFilter) && <button className="event-calendar__reset" type="button" onClick={() => { setSearch(''); setVisibilityFilter('') }}>Filter zurücksetzen</button>}
+        </>} />}
         {loading && <p role="status">Termine werden geladen.</p>}
         {calendarError && <p className="dt-error" role="alert">{calendarError}</p>}
         {calendarView === 'list' && !loading && !calendarError && <section className="dt-tablecard" aria-label="Terminliste">

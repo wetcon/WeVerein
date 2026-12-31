@@ -1,5 +1,6 @@
 import { addCalendarDays, addCalendarMonths, calendarMonthDays, calendarPeriod, mondayOf, overlaps, startOfZonedDay, zonedInput } from './eventCalendarTime'
 import type { CalendarView } from './eventCalendarTime'
+import NavigationIcon from './NavigationIcon'
 import type { ReactNode } from 'react'
 
 /** Gemeinsame Daten eines im Kalender angezeigten Termins. */
@@ -27,6 +28,10 @@ type Props<T extends CalendarEvent> = {
   onOpen: (item: T) => void
   onCreate: (day: string, time?: string) => void
   renderDayEvents?: (items: T[]) => ReactNode
+  filters?: ReactNode
+  filtersOpen?: boolean
+  onToggleFilters?: () => void
+  activeFilterCount?: number
 }
 
 const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -37,7 +42,7 @@ function dateLabel(day: string, options: Intl.DateTimeFormatOptions) {
 }
 
 /** Zeigt einen bedienbaren Kalender mit Tagesliste und periodischer Navigation. */
-export default function EventsCalendar<T extends CalendarEvent>({ events, selected, today, view, zone, canWrite, available, onSelect, onToday, onView, onOpen, onCreate, renderDayEvents }: Props<T>) {
+export default function EventsCalendar<T extends CalendarEvent>({ events, selected, today, view, zone, canWrite, available, onSelect, onToday, onView, onOpen, onCreate, renderDayEvents, filters, filtersOpen = false, onToggleFilters, activeFilterCount = 0 }: Props<T>) {
   const cache = new Map<string, number>()
   /** Bestimmt und merkt sich die Organisationszeit einer Tagesgrenze. */
   function boundary(day: string) {
@@ -83,7 +88,9 @@ export default function EventsCalendar<T extends CalendarEvent>({ events, select
       <div className="event-calendar__views" role="group" aria-label="Ansicht wählen">
         {([['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr'], ['list', 'Liste']] as const).map(([value, text]) => <button key={value} type="button" className="dt-btn dt-btn--secondary" aria-pressed={view === value} onClick={() => onView(value)}>{text}</button>)}
       </div>
+      {onToggleFilters && <button type="button" className={`dt-btn dt-btn--secondary event-calendar__search-toggle${filtersOpen ? ' is-open' : ''}`} aria-expanded={filtersOpen} aria-controls="event-calendar-filters" aria-label={`Termine suchen${activeFilterCount ? `, ${activeFilterCount} Filter aktiv` : ''}`} onClick={onToggleFilters}><NavigationIcon name="search" /><span>Termine suchen</span>{activeFilterCount > 0 && <span className="event-calendar__filter-count" aria-hidden="true">{activeFilterCount}</span>}</button>}
     </div>
+    {filters && <div id="event-calendar-filters" className="event-calendar__filters" role="search" hidden={!filtersOpen}>{filters}</div>}
     {available && <><p className="dt-muted event-calendar__count" aria-live="polite">{periodCount} {periodCount === 1 ? 'Termin' : 'Termine'} im angezeigten Zeitraum</p>
     {view === 'month' && <div className="event-calendar__month">
       <div className="event-calendar__weekdays">{weekdays.map(day => <div key={day}>{day}</div>)}</div>

@@ -499,10 +499,11 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [memberCourses, setMemberCourses] = useState<LoadState<MemberCourse[]>>({ status: 'loading' })
   const [myCourses, setMyCourses] = useState<LoadState<MemberCourseEnrollment[]>>({ status: 'loading' })
   const [eventsTab, setEventsTab] = useState<'overview' | 'courses'>('overview')
-  const [calendarView, setCalendarView] = useState<CalendarView>('month')
+  const [calendarView, setCalendarView] = useState<CalendarView>('list')
   const [calendarDay, setCalendarDay] = useState<string | null>(null)
   const [calendarSearch, setCalendarSearch] = useState('')
-  const [appliedCalendarSearch, setAppliedCalendarSearch] = useState('')
+  const [calendarSearchOpen, setCalendarSearchOpen] = useState(false)
+  const calendarSearchInput = useRef<HTMLInputElement | null>(null)
   const [calendarVisibility, setCalendarVisibility] = useState('')
   const [bookingCourse, setBookingCourse] = useState<MemberCourse | null>(null)
   const [bookingAnswers, setBookingAnswers] = useState<Record<string, string>>({})
@@ -529,6 +530,10 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const sessionLoad = useRef<AbortController | null>(null)
   const paymentLoad = useRef<AbortController | null>(null)
   const eventLoad = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (calendarSearchOpen) calendarSearchInput.current?.focus()
+  }, [calendarSearchOpen])
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -653,7 +658,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setSelectedAccountId('')
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
     setMemberCourses({ status: 'loading' }); setMyCourses({ status: 'loading' }); setEventsTab('overview')
-    setCalendarView('month'); setCalendarDay(null); setCalendarSearch(''); setAppliedCalendarSearch(''); setCalendarVisibility('')
+    setCalendarView('list'); setCalendarDay(null); setCalendarSearch(''); setCalendarSearchOpen(false); setCalendarVisibility('')
     setBookingCourse(null); setBookingAnswers({}); setCancelCourseTarget(null)
   }
 
@@ -1183,7 +1188,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const calendarZone = timeZone || 'UTC'
   const today = zonedInput(now, calendarZone).slice(0, 10)
   const selectedCalendarDay = calendarDay ?? today
-  const searchTerm = appliedCalendarSearch.trim().toLocaleLowerCase('de-DE')
+  const searchTerm = calendarSearch.trim().toLocaleLowerCase('de-DE')
   const filteredEvents = events.filter(item => (!calendarVisibility || item.visibility === calendarVisibility) &&
     (!searchTerm || [item.title, item.description, item.locationName].some(value => value?.toLocaleLowerCase('de-DE').includes(searchTerm))))
   const listPeriod = calendarPeriod(selectedCalendarDay, 'list')
@@ -1513,12 +1518,11 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
             <button className="dt-btn dt-btn--secondary" type="button" onClick={() => { setEventsTab('overview'); openTab('events') }}><NavigationIcon name="back" />Alle Termine anzeigen</button>
           </section>
         </> : <>
-          <form className="member-calendar-filter" onSubmit={event => { event.preventDefault(); setAppliedCalendarSearch(calendarSearch) }}>
-            <label className="dt-field"><span className="dt-field__label">Termine durchsuchen</span><input className="dt-input" value={calendarSearch} onChange={event => setCalendarSearch(event.target.value)} /></label>
+          <EventsCalendar events={filteredEvents} selected={selectedCalendarDay} today={today} view={calendarView} zone={calendarZone} canWrite={false} available onSelect={setCalendarDay} onToday={() => { const current = Date.now(); setNow(current); setCalendarDay(zonedInput(current, calendarZone).slice(0, 10)) }} onView={setCalendarView} onCreate={() => {}} onOpen={item => navigate({ tab: 'events', view: 'event', id: item.eventId })} renderDayEvents={items => <ul className="member-portal-list">{items.map(item => renderEventCard(item))}</ul>} filtersOpen={calendarSearchOpen} onToggleFilters={() => setCalendarSearchOpen(value => !value)} activeFilterCount={(calendarSearch.trim() ? 1 : 0) + (calendarVisibility ? 1 : 0)} filters={<>
+            <label className="dt-field"><span className="dt-field__label">Termine durchsuchen</span><input ref={calendarSearchInput} className="dt-input" type="search" value={calendarSearch} onChange={event => setCalendarSearch(event.target.value)} /></label>
             <label className="dt-field"><span className="dt-field__label">Sichtbarkeit</span><select className="dt-select" value={calendarVisibility} onChange={event => setCalendarVisibility(event.target.value)}><option value="">Alle</option><option value="Public">Öffentlich</option><option value="Internal">Vereinsintern</option><option value="Group">Gruppenbezogen</option></select></label>
-            <button className="dt-btn dt-btn--secondary" type="submit"><NavigationIcon name="search" />Suchen</button>
-          </form>
-          <EventsCalendar events={filteredEvents} selected={selectedCalendarDay} today={today} view={calendarView} zone={calendarZone} canWrite={false} available onSelect={setCalendarDay} onToday={() => { const current = Date.now(); setNow(current); setCalendarDay(zonedInput(current, calendarZone).slice(0, 10)) }} onView={setCalendarView} onCreate={() => {}} onOpen={item => navigate({ tab: 'events', view: 'event', id: item.eventId })} renderDayEvents={items => <ul className="member-portal-list">{items.map(item => renderEventCard(item))}</ul>} />
+            {(calendarSearch.trim() || calendarVisibility) && <button className="event-calendar__reset" type="button" onClick={() => { setCalendarSearch(''); setCalendarVisibility('') }}>Filter zurücksetzen</button>}
+          </>} />
           {calendarView === 'list' && (listEvents.length === 0 ? <p>Keine Termine im angezeigten Zeitraum gefunden.</p> : <ul className="member-portal-list">{listEvents.map(item => renderEventCard(item))}</ul>)}
         </>}
       </section>

@@ -55,13 +55,13 @@ function Card({ card, large = false }: { card: MemberCard; large?: boolean }) {
   }, [card.active, card.verificationUrl])
 
   const showQr = card.active && !!card.verificationUrl
-  return <article className={`member-card${large ? ' member-card--large' : ''}`} aria-label="Mitgliedsausweis">
+  return <div className={`member-card${large ? ' member-card--large' : ''}`}>
     <div className="member-card__head">
       {card.logoDataUrl
         ? <img className="member-card__logo" src={card.logoDataUrl} alt="Vereinslogo" />
         : <span className="member-card__logo member-card__logo--empty" aria-hidden="true" />}
       <div>
-        <span className="member-card__kicker">MITGLIEDSAUSWEIS</span>
+        <h3 className="member-card__kicker">MITGLIEDSAUSWEIS</h3>
         <p className="member-card__org">{card.organizationName ?? 'Mein Verein'}</p>
       </div>
     </div>
@@ -79,7 +79,7 @@ function Card({ card, large = false }: { card: MemberCard; large?: boolean }) {
           : <p role="status">QR-Code wird erstellt.</p>
         : <p>Dieser Ausweis ist nicht mehr gültig.</p>}
     </div>
-  </article>
+  </div>
 }
 
 /** Meldet den Ausweisstatus an die Profilzeile zurück. */
@@ -102,7 +102,7 @@ export function MemberMembershipCard({ onShowCheck, onRetry, onStatus }: { onSho
       <NavigationIcon name="refresh" />Erneut laden</button></div>
   </section>
 
-  return <section className="member-portal-section member-card-view" aria-label="Mitgliedsausweis">
+  return <section className="member-portal-section member-card-view" aria-label="Mitgliedsausweis und QR-Code">
     <Card card={card} />
     {card.active && <button className="dt-btn dt-btn--primary member-card__action" type="button" onClick={onShowCheck}>Zur Prüfung anzeigen</button>}
     {!card.active && <p className="member-card-view__note">Bei Fragen wenden Sie sich an die Geschäftsstelle.</p>}

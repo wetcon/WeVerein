@@ -494,6 +494,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [canShareCalendar] = useState(supportsCalendarSharing)
   const [meetings, setMeetings] = useState<PortalMeeting[]>([])
   const [profile, setProfile] = useState<PortalProfile | null>(null)
+  const [cardStatus, setCardStatus] = useState<{ status: 'loading' | 'ready' | 'error'; active: boolean }>({ status: 'loading', active: false })
   const [profileForm, setProfileForm] = useState<PortalProfileForm | null>(null)
   const [requests, setRequests] = useState<PortalRequest[]>([])
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetails>({ accounts: [], mandates: [] })
@@ -633,13 +634,15 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         fetch('/api/member-access/requests', { cache: 'no-store', signal }),
         fetch('/api/member-access/payment-details', { cache: 'no-store', signal }),
         fetch('/api/member-access/polls', { cache: 'no-store', signal }),
+        fetch('/api/member-access/membership-card', { cache: 'no-store', signal }),
       ])
       if (signal.aborted) return
       if (responses.some((response) => response.status === 401)) { resetPortal(); return }
       if (responses.some((response) => !response.ok)) throw new Error()
       const [meetingResult, profileResult, requestResult, paymentResult,
-        pollResult] = await Promise.all(responses.map((response) => response.json()))
+        pollResult, cardResult] = await Promise.all(responses.map((response) => response.json()))
       if (signal.aborted) return
+      setCardStatus({ status: 'ready', active: Boolean(cardResult.active) })
       setMeetings(meetingResult)
       setProfile(profileResult)
       setProfileForm(profileFormFrom(profileResult))
@@ -659,6 +662,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     sessionLoad.current?.abort(); paymentLoad.current?.abort(); eventLoad.current?.abort()
     resetRoute(); setRooms(null); setMessage('')
     setOverview(null); setEventList({ status: 'loading' }); setDetailsStatus('loading'); setMeetings([]); setProfile(null); setProfileForm(null)
+    setCardStatus({ status: 'loading', active: false })
     setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setSelectedAccountId('')
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
     setMemberCourses({ status: 'loading' }); setMyCourses({ status: 'loading' }); setEventsTab('overview')
@@ -1352,7 +1356,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           <h2 id="member-own-data">Meine Daten</h2>
           <ul className="member-group__card">
             <MemberRow icon="administrators" title="Kontaktdaten" detail="Name, Telefon, Mobil, Adresse" onClick={() => navigate({ tab: 'profile', view: 'contact' })} />
-            <MemberRow icon="card" title="Mitgliedsausweis" detail="Zur Prüfung am Eingang" onClick={() => navigate({ tab: 'profile', view: 'membershipCard' })} />
+            <MemberRow icon="card" title="Mitgliedsausweis" detail="Zur Prüfung am Eingang" extra={cardStatus.status === 'ready' && <span className={`dt-badge ${cardStatus.active ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{cardStatus.active ? 'Aktiv' : 'Ausgetreten'}</span>} onClick={() => navigate({ tab: 'profile', view: 'membershipCard' })} />
             <MemberRow icon="audit" title="Anträge" extra={openRequests > 0 && <span className="dt-badge dt-badge--orange">{openRequests} offen</span>}
               onClick={() => navigate({ tab: 'profile', view: 'requests' })} />
           </ul>
@@ -1396,7 +1400,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         </form>
       </section>}
 
-      {view === 'membershipCard' && <MemberMembershipCard onShowCheck={() => navigate({ tab: 'profile', view: 'membershipCardCheck' })} />}
+      {view === 'membershipCard' && <MemberMembershipCard onShowCheck={() => navigate({ tab: 'profile', view: 'membershipCardCheck' })} onStatus={(next) => setCardStatus({ status: next === 'error' ? 'error' : 'ready', active: next === 'active' })} />}
       {view === 'membershipCardCheck' && <MemberMembershipCardCheck onClose={() => closeView('membershipCardCheck')} />}
       {view === 'notifications' && <MemberNotifications timeZone={timeZone} open={id => void openNotice(id)} />}
       {view === 'notifications' && profile && <section className="member-portal-section" aria-label="Benachrichtigungen">

@@ -12,9 +12,11 @@ test.describe('E8 Mitgliedsausweis', () => {
     const ada = await openMemberPortal(browser, page, 'ada@example.invalid', 'Profil')
     try {
       const portal = ada.page
+      const back = portal.getByRole('button', { name: 'Zurück', exact: true })
       await portal.getByRole('button', { name: /^Mitgliedsausweis/ }).click()
       const card = portal.getByRole('region', { name: 'Mitgliedsausweis' })
-      await expect(card.getByRole('heading', { name: 'Mitgliedsausweis' })).toBeVisible()
+      await expect(portal.getByRole('heading', { name: 'Mitgliedsausweis' })).toBeVisible()
+      await expect(back).toBeVisible()
       await expect(card.getByText('GÜLTIG BIS')).toBeVisible()
       const qr = card.getByRole('img', { name: 'QR-Code zur Prüfung des Ausweises' })
       await expect(qr).toBeVisible()
@@ -42,13 +44,17 @@ test.describe('E8 Mitgliedsausweis', () => {
 
       await card.getByRole('button', { name: 'Zur Prüfung anzeigen' }).click()
       const check = portal.getByRole('region', { name: 'Prüfansicht' })
+      await expect(portal.getByRole('heading', { name: 'Prüfansicht' })).toBeVisible()
       const large = check.getByRole('img', { name: 'QR-Code zur Prüfung des Ausweises' })
       await expect(large).toBeVisible()
       const box = await large.boundingBox()
       expect(box?.width ?? 0).toBeGreaterThanOrEqual(240)
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(240)
       await check.getByRole('button', { name: 'Schließen' }).click()
-      await expect(card).toBeVisible()
+      await expect(portal.getByRole('heading', { name: 'Mitgliedsausweis' })).toBeVisible()
+      await expect(card.getByRole('img', { name: 'QR-Code zur Prüfung des Ausweises' })).toBeVisible()
+      await back.click()
+      await expect(portal.getByRole('button', { name: /^Mitgliedsausweis/ })).toBeVisible()
 
       const unknown = await browser.newPage()
       try {

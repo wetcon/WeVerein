@@ -82,15 +82,23 @@ function Card({ card, large = false }: { card: MemberCard; large?: boolean }) {
   </article>
 }
 
+/** Meldet den Ausweisstatus an die Profilzeile zurück. */
+export type MemberCardStatus = 'active' | 'ended' | 'error'
+
 /** Lädt den eigenen Mitgliedsausweis und zeigt ihn mit der Aktion zur Prüfung an. */
-export function MemberMembershipCard({ onShowCheck, onUnauthorized }: { onShowCheck: () => void; onUnauthorized?: () => void }) {
+export function MemberMembershipCard({ onShowCheck, onRetry, onStatus }: { onShowCheck: () => void; onRetry?: () => void; onStatus?: (status: MemberCardStatus) => void }) {
   const { card, status, retry } = useOwnCard()
+
+  useEffect(() => {
+    if (status === 'error') onStatus?.('error')
+    else if (status === 'ready' && card) onStatus?.(card.active ? 'active' : 'ended')
+  }, [status, card, onStatus])
 
   if (status === 'loading') return <p role="status" className="member-app__feedback">Mitgliedsausweis wird geladen.</p>
 
   if (status === 'error' || !card) return <section className="member-portal-section" aria-label="Mitgliedsausweis">
     <p role="alert">Der Mitgliedsausweis konnte nicht geladen werden.</p>
-    <div className="profile-actions"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { onUnauthorized?.(); retry() }}>
+    <div className="profile-actions"><button className="dt-btn dt-btn--secondary" type="button" onClick={() => { onRetry?.(); retry() }}>
       <NavigationIcon name="refresh" />Erneut laden</button></div>
   </section>
 
@@ -145,7 +153,7 @@ export default function MembershipCardVerificationPage({ token }: { token: strin
     {status === 'unavailable' && <p className="member-card-verify__error">Dieser Ausweis konnte nicht geprüft werden. Bitte prüfen Sie den QR-Code erneut.</p>}
     {status === 'ready' && result && <article className="member-card-verify__result" aria-label="Prüfergebnis">
       <span className={`dt-badge ${result.active ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{result.active ? 'Gültig' : 'Nicht gültig'}</span>
-      <h2>{result.displayName ?? 'Mitglied'}</h2>
+      <h2 className="member-card__name">{result.displayName ?? 'Mitglied'}</h2>
       <p>{result.organizationName ?? ''}</p>
       <dl>
         <div><dt>MITGLIEDSNUMMER</dt><dd className="dt-cell-mono">{result.memberNumber ?? '–'}</dd></div>

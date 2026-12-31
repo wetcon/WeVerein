@@ -2,7 +2,7 @@ type NavigationIconProps = {
   name: 'dashboard' | 'home' | 'wallet' | 'menu' | 'profile' | 'asc' | 'desc' | 'filter' | 'columns' | 'members' | 'exits' | 'import' | 'install' | 'administration' | 'organization' | 'administrators' | 'roles' | 'groups' | 'customFields' | 'audit' | 'login' | 'notifications' | 'recycle' | 'quality' | 'contacts' | 'contributions' | 'finance' | 'email' | 'calendar' | 'meetings' | 'tasks' | 'chat' | 'files' | 'integrations' | 'courses'
     | 'forum' | 'poll' | 'add' | 'back' | 'send' | 'flag' | 'lock' | 'unlock' | 'close' | 'refresh' | 'search' | 'save' | 'check'
     | 'file' | 'image' | 'link' | 'more' | 'upload' | 'associations' | 'statistics' | 'share' | 'help' | 'honors'
-    | 'card'
+    | 'card' | 'week' | 'year'
 }
 
 /** Zeigt das zur Navigation gehörende Symbol. */
@@ -66,6 +66,8 @@ function NavigationIcon({ name }: NavigationIconProps) {
       {name === 'help' && <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .75-1.5 1.25-1.5 2.25M12 17v.01" /></>}
       {name === 'honors' && <><circle cx="12" cy="9" r="5" /><path d="m8 13.5-1.5 8L12 18l5.5 3.5L16 13.5" /></>}
       {name === 'card' && <><rect x="3" y="6" width="18" height="12" rx="1" /><path d="M7 10h4M7 14h7" /></>}
+      {name === 'week' && <><rect x="3" y="5" width="18" height="16" rx="1" /><path d="M3 10h18M8 3v4M16 3v4M7 13v8M12 13v8M17 13v8" /></>}
+      {name === 'year' && <><rect x="3" y="3" width="18" height="18" rx="1" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></>}
     </svg>
   )
 }

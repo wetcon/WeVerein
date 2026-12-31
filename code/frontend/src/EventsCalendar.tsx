@@ -86,9 +86,9 @@ export default function EventsCalendar<T extends CalendarEvent>({ events, select
         <button className="dt-btn dt-btn--secondary" type="button" onClick={onToday}>Heute</button>
       </div>
       <div className="event-calendar__views" role="group" aria-label="Ansicht wählen">
-        {([['week', 'Woche'], ['month', 'Monat'], ['year', 'Jahr'], ['list', 'Liste']] as const).map(([value, text]) => <button key={value} type="button" className="dt-btn dt-btn--secondary" aria-pressed={view === value} onClick={() => onView(value)}>{text}</button>)}
+        {([['week', 'Woche', 'week'], ['month', 'Monat', 'calendar'], ['year', 'Jahr', 'year'], ['list', 'Liste', 'meetings']] as const).map(([value, text, icon]) => <button key={value} type="button" className="dt-btn dt-btn--secondary" aria-pressed={view === value} onClick={() => onView(value)}><NavigationIcon name={icon} /><span>{text}</span></button>)}
       </div>
-      {onToggleFilters && <button type="button" className={`dt-btn dt-btn--secondary event-calendar__search-toggle${filtersOpen ? ' is-open' : ''}`} aria-expanded={filtersOpen} aria-controls="event-calendar-filters" aria-label={`Termine suchen${activeFilterCount ? `, ${activeFilterCount} Filter aktiv` : ''}`} onClick={onToggleFilters}><NavigationIcon name="search" /><span>Termine suchen</span>{activeFilterCount > 0 && <span className="event-calendar__filter-count" aria-hidden="true">{activeFilterCount}</span>}</button>}
+      {onToggleFilters && <button type="button" className={`dt-btn dt-btn--secondary event-calendar__search-toggle${filtersOpen ? ' is-open' : ''}`} aria-expanded={filtersOpen} aria-controls="event-calendar-filters" aria-label={`Termine suchen${activeFilterCount ? `, ${activeFilterCount} Filter aktiv` : ''}`} onClick={onToggleFilters}><NavigationIcon name="search" />{activeFilterCount > 0 && <span className="event-calendar__filter-count" aria-hidden="true">{activeFilterCount}</span>}</button>}
     </div>
     {filters && <div id="event-calendar-filters" className="event-calendar__filters" role="search" hidden={!filtersOpen}>{filters}</div>}
     {available && <><p className="dt-muted event-calendar__count" aria-live="polite">{periodCount} {periodCount === 1 ? 'Termin' : 'Termine'} im angezeigten Zeitraum</p>

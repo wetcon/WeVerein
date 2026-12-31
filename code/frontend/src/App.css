@@ -355,11 +355,15 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .event-calendar__toolbar { margin-bottom: 12px; }
 .event-calendar__toolbar h2 { margin: 0 12px 0 0; font-size: 22px; line-height: 30px; }
 .event-calendar__toolbar .dt-btn { min-height: 36px; padding: 8px 12px; }
-.event-calendar__views { margin-left: auto; }
-.event-calendar__views button[aria-pressed="true"] { background: var(--dt-orange-soft); color: var(--dt-orange-ink); border-color: var(--dt-orange); font-weight: 700; box-shadow: inset 0 -2px 0 var(--dt-orange); }
+.event-calendar__views { margin-left: auto; gap: 0; border: 1px solid var(--dt-control); border-radius: 6px; overflow: hidden; }
+.event-calendar__views .dt-btn { border: 0; border-radius: 0; flex-direction: column; gap: 2px; }
+.event-calendar__views .dt-nav__icon { width: 16px; height: 16px; }
+.event-calendar__views .dt-btn + .dt-btn { border-left: 1px solid var(--dt-control); }
+.event-calendar__views button[aria-pressed="true"] { background: var(--dt-orange-soft); color: var(--dt-orange-ink); font-weight: 700; box-shadow: inset 0 -2px 0 var(--dt-orange); }
+.event-calendar__search-toggle { position: relative; width: 36px; min-width: 36px; height: 36px; padding: 0; justify-content: center; }
 .event-calendar__search-toggle.is-open { border-color: var(--dt-orange); background: var(--dt-orange-soft); color: var(--dt-orange-ink); }
 .event-calendar__search-toggle .dt-nav__icon { width: 16px; height: 16px; }
-.event-calendar__filter-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--dt-orange); color: var(--dt-ink); font-size: 12px; line-height: 16px; font-weight: 700; }
+.event-calendar__filter-count { position: absolute; top: -6px; right: -6px; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--dt-orange); color: var(--dt-ink); font-size: 11px; line-height: 14px; font-weight: 700; }
 .event-calendar__filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-panel); }
 .event-calendar__filters[hidden] { display: none; }
 .event-calendar__filters .dt-field { flex: 0 1 220px; margin: 0; }
@@ -414,7 +418,7 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .event-calendar__toolbar .dt-btn { min-height: 44px; }
   .event-calendar__views { order: 3; width: 100%; margin-left: 0; }
   .event-calendar__views button { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; }
-  .event-calendar__search-toggle { order: 4; margin-left: auto; }
+  .event-calendar__search-toggle { order: 4; margin-left: auto; width: 44px; min-width: 44px; height: 44px; }
   .event-calendar__filters .dt-field { flex-basis: 100%; }
   .event-calendar__week-scroll { display: none; }
   .event-calendar__weekdays--mobile { display: grid; }

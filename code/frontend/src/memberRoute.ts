@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type PortalTab = 'start' | 'events' | 'contributions' | 'community' | 'profile'
 export type CommunitySection = 'chat' | 'forum' | 'polls' | 'files'
-export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'notifications' | 'folder'
+export type PortalView = 'event' | 'room' | 'thread' | 'poll' | 'contact' | 'requests' | 'request' | 'notifications' | 'folder' | 'membershipCard' | 'membershipCardCheck'
 export type PortalRoute = { tab: PortalTab; section?: CommunitySection; view?: PortalView; id?: string; title?: string }
 type RouteState = { memberRoute?: PortalRoute; memberDepth?: number } | null
 
@@ -16,7 +16,9 @@ function currentRoute(): PortalRoute {
 
 /** Liefert die übergeordnete Ansicht für „Zurück“ ohne vorherigen Eintrag in dieser App. */
 function parentRoute({ tab, section, view }: PortalRoute): PortalRoute {
-  return view === 'request' ? { tab, view: 'requests' } : { tab, section }
+  if (view === 'request') return { tab, view: 'requests' }
+  if (view === 'membershipCardCheck') return { tab, view: 'membershipCard' }
+  return { tab, section }
 }
 
 /** Verbindet die Ansichten der Mitglieder-App mit der Zurück-Funktion von Browser und Gerät. */

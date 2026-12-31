@@ -15,6 +15,7 @@ import { notifications } from './notificationApi'
 import { exchangeRequest, portalDatePart, portalDateTime, portalError } from './memberPortalFormat'
 import { MEMBER_APP_HELP_URL } from './help'
 import { MemberInitials, MemberRow, MemberSheet } from './MemberPortalUi'
+import { MemberMembershipCard, MemberMembershipCardCheck } from './MembershipCard'
 import { type PortalTab, type PortalView, useMemberRoute } from './memberRoute'
 import { requestTypeLabels } from './memberRequestLabels'
 import PollResults, { type PollResult } from './PollResults'
@@ -60,6 +61,7 @@ type PortalMeeting = {
 type PortalProfile = {
   memberId: string
   memberType: string
+  memberNumber?: number | null
   firstName: string | null
   lastName: string | null
   companyName: string | null
@@ -143,6 +145,8 @@ const communitySections = [
 
 const viewTitles: Partial<Record<PortalView, string>> = {
   contact: 'Kontaktdaten',
+  membershipCard: 'Mitgliedsausweis',
+  membershipCardCheck: 'Prüfansicht',
   requests: 'Anträge',
   request: 'Anträge',
   notifications: 'Benachrichtigungen',
@@ -490,6 +494,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [canShareCalendar] = useState(supportsCalendarSharing)
   const [meetings, setMeetings] = useState<PortalMeeting[]>([])
   const [profile, setProfile] = useState<PortalProfile | null>(null)
+  const [cardStatus, setCardStatus] = useState<{ status: 'loading' | 'ready' | 'error'; active: boolean }>({ status: 'loading', active: false })
   const [profileForm, setProfileForm] = useState<PortalProfileForm | null>(null)
   const [requests, setRequests] = useState<PortalRequest[]>([])
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetails>({ accounts: [], mandates: [] })
@@ -629,13 +634,15 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         fetch('/api/member-access/requests', { cache: 'no-store', signal }),
         fetch('/api/member-access/payment-details', { cache: 'no-store', signal }),
         fetch('/api/member-access/polls', { cache: 'no-store', signal }),
+        fetch('/api/member-access/membership-card', { cache: 'no-store', signal }),
       ])
       if (signal.aborted) return
       if (responses.some((response) => response.status === 401)) { resetPortal(); return }
       if (responses.some((response) => !response.ok)) throw new Error()
       const [meetingResult, profileResult, requestResult, paymentResult,
-        pollResult] = await Promise.all(responses.map((response) => response.json()))
+        pollResult, cardResult] = await Promise.all(responses.map((response) => response.json()))
       if (signal.aborted) return
+      setCardStatus({ status: 'ready', active: Boolean(cardResult.active) })
       setMeetings(meetingResult)
       setProfile(profileResult)
       setProfileForm(profileFormFrom(profileResult))
@@ -655,6 +662,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     sessionLoad.current?.abort(); paymentLoad.current?.abort(); eventLoad.current?.abort()
     resetRoute(); setRooms(null); setMessage('')
     setOverview(null); setEventList({ status: 'loading' }); setDetailsStatus('loading'); setMeetings([]); setProfile(null); setProfileForm(null)
+    setCardStatus({ status: 'loading', active: false })
     setRequests([]); setPaymentDetails({ accounts: [], mandates: [] }); setSelectedAccountId('')
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
     setMemberCourses({ status: 'loading' }); setMyCourses({ status: 'loading' }); setEventsTab('overview')
@@ -1202,7 +1210,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const unread = unreadRooms.reduce((sum, room) => sum + room.unreadCount, 0)
   const openRequests = requests.filter((request) => request.status === 'Open').length
   const sheetPoll = view === 'poll' ? polls.find((poll) => poll.pollId === route.id && poll.status === 'Open' && !poll.hasVoted) : undefined
-  const sheetOpen = !!sheetPoll || view === 'request' || !!bookingCourse || !!cancelCourseTarget
+  const sheetOpen = !!sheetPoll || view === 'request' || !!bookingCourse || !!cancelCourseTarget || view === 'membershipCardCheck'
   const availableCourses = memberCourses.status === 'ready' ? memberCourses.data : []
   const ownCourses = myCourses.status === 'ready' ? myCourses.data : []
   const activeOwnCourses = ownCourses.filter((item) => item.status !== 'Cancelled')
@@ -1253,7 +1261,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           {tab.id === 'community' && unread > 0 && <span className="member-count">{unread > 99 ? '99+' : unread}<span className="visually-hidden"> ungelesene Nachrichten</span></span>}
         </button>)}
       </nav>
-      <div className={`member-app__layout${activeTab === 'start' || activeTab === 'profile' ? ' member-app__layout--narrow' : ''}`}>
+      <div className={`member-app__layout${activeTab === 'start' || activeTab === 'profile' ? ' member-app__layout--narrow' : ''}${view === 'membershipCardCheck' ? ' member-app__layout--check' : ''}`}>
       <div role="status" className="member-toast">{message && <p>{message}</p>}</div>
       {error && !sheetOpen && <p role="alert" className="dt-error member-app__feedback">{error}</p>}
       {activeTab !== 'start' && detailsStatus === 'loading' && <p role="status" className="member-app__feedback">Weitere Mitgliederdaten werden geladen.</p>}
@@ -1342,12 +1350,13 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       {activeTab === 'profile' && !view && <>
         <div className="member-group"><ul className="member-group__card"><li className="member-row">
           <MemberInitials name={name || organizationName} />
-          <span className="member-row__text"><strong>{name || 'Mitglied'}</strong><span>{organizationName}</span></span>
+          <span className="member-row__text"><strong>{name || 'Mitglied'}</strong><span>{organizationName}</span><span>Mitgliedsnummer <span className="dt-cell-mono">{profile?.memberNumber ?? '–'}</span></span></span>
         </li></ul></div>
         <section className="member-group" aria-labelledby="member-own-data">
           <h2 id="member-own-data">Meine Daten</h2>
           <ul className="member-group__card">
             <MemberRow icon="administrators" title="Kontaktdaten" detail="Name, Telefon, Mobil, Adresse" onClick={() => navigate({ tab: 'profile', view: 'contact' })} />
+            <MemberRow icon="card" title="Mitgliedsausweis" detail="Zur Prüfung am Eingang" extra={cardStatus.status === 'ready' && <span className={`dt-badge ${cardStatus.active ? 'dt-badge--green' : 'dt-badge--neutral'}`}>{cardStatus.active ? 'Aktiv' : 'Ausgetreten'}</span>} onClick={() => navigate({ tab: 'profile', view: 'membershipCard' })} />
             <MemberRow icon="audit" title="Anträge" extra={openRequests > 0 && <span className="dt-badge dt-badge--orange">{openRequests} offen</span>}
               onClick={() => navigate({ tab: 'profile', view: 'requests' })} />
           </ul>
@@ -1391,6 +1400,8 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         </form>
       </section>}
 
+      {view === 'membershipCard' && <MemberMembershipCard onShowCheck={() => navigate({ tab: 'profile', view: 'membershipCardCheck' })} onStatus={(next) => setCardStatus({ status: next === 'error' ? 'error' : 'ready', active: next === 'active' })} />}
+      {view === 'membershipCardCheck' && <MemberMembershipCardCheck onClose={() => closeView('membershipCardCheck')} />}
       {view === 'notifications' && <MemberNotifications timeZone={timeZone} open={id => void openNotice(id)} />}
       {view === 'notifications' && profile && <section className="member-portal-section" aria-label="Benachrichtigungen">
         <label className="dt-check"><input type="checkbox" checked={emailNotifications} onChange={(event) => setEmailNotifications(event.target.checked)} />E-Mail-Benachrichtigungen</label>

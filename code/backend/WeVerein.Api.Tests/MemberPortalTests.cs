@@ -21,8 +21,8 @@ public sealed class MemberPortalTests
         var otherMemberId = Guid.NewGuid();
         var otherAccountId = Guid.NewGuid();
         SeedOrganization(db, organizationId, "Testverein");
-        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
-        SeedMember(db, organizationId, otherMemberId, "Grace", "Hopper", "grace@example.invalid");
+        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid", memberNumber: 1248);
+        SeedMember(db, organizationId, otherMemberId, "Grace", "Hopper", "grace@example.invalid", memberNumber: 7);
         var honor = new Honor
         {
             HonorId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Ehrenmitglied",
@@ -50,6 +50,8 @@ public sealed class MemberPortalTests
 
         var profile = await service.GetProfileAsync(accountId, CancellationToken.None);
         Assert.Equal("Ada", profile.FirstName);
+        Assert.Equal(1248, profile.MemberNumber);
+        Assert.DoesNotContain("memberNumber", profile.EditableFields);
         Assert.Contains("phone", profile.EditableFields);
         Assert.Contains("address", profile.EditableFields);
         Assert.DoesNotContain("firstName", profile.EditableFields);
@@ -69,6 +71,7 @@ public sealed class MemberPortalTests
         Assert.Equal("+49 123", updated.Phone);
         Assert.Equal("Neue Straße 1", updated.Address!.Street);
         Assert.Equal("Grace", (await service.GetProfileAsync(otherAccountId, CancellationToken.None)).FirstName);
+        Assert.Equal(7, (await service.GetProfileAsync(otherAccountId, CancellationToken.None)).MemberNumber);
         Assert.Empty((await service.GetProfileAsync(otherAccountId, CancellationToken.None)).Honors!);
 
         var preferences = await service.UpdateNotificationSettingsAsync(accountId,
@@ -288,12 +291,13 @@ public sealed class MemberPortalTests
     /// <summary>Legt ein Mitglied mit optionalem Status oder Löschmarkierung an.</summary>
     private static void SeedMember(
         WeVereinDbContext db, Guid organizationId, Guid memberId, string firstName, string lastName,
-        string email, string status = "Active", bool deleted = false) =>
+        string email, string status = "Active", bool deleted = false, long? memberNumber = null) =>
         db.Members.Add(new Member
         {
             MemberId = memberId,
             OrganizationId = organizationId,
             MemberType = "Person",
+            MemberNumber = memberNumber,
             FirstName = firstName,
             LastName = lastName,
             PrimaryEmail = email,

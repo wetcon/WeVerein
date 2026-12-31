@@ -653,7 +653,7 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             member.Address is null ? null : new MemberAddressResponse(member.Address.Street, member.Address.City,
                 member.Address.PostalCode),
             member.Phone, member.Mobile, ReadProfileFields(preference), ReadNotificationSettings(preference),
-            orderedHonors);
+            orderedHonors, member.MemberNumber);
     }
 
     /// <summary>Wandelt eine gespeicherte Portal-Einstellung in die API-Antwort um.</summary>

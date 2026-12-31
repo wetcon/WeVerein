@@ -4,6 +4,14 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.41 – 31.12.2026
+
+<!-- changelog-source: 1b2722f33468730cebba2c24db21a23d5889246d -->
+
+### Neue Funktionen
+
+- Aktualisierung der Kalenderansicht und Hinzufügen von Filteroptionen im EventsCalendar und MemberPortal
+
 ## 1.3.40 – 31.12.2026
 
 <!-- changelog-source: 2f3045b859c115f1b45f3f5bfb33e80fa2c8e993 -->

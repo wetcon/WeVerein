@@ -11,6 +11,7 @@ test.describe('E8 Mitgliederbereich', () => {
     const settingsResponse = await page.request.patch('/api/organization', {
       data: {
         settings: {
+          allowOrganizationMembers: true,
           portalMemberDirectoryEnabled: true,
           portalMemberDirectoryFields: ['firstName', 'lastName'],
         },

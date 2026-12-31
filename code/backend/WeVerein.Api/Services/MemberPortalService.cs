@@ -7,16 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WeVerein.Api.Services;
 
-/// <summary>Implementiert Profilpflege, Anträge, Portal-Einstellungen, Mandate und freigegebene Mitgliederlisten.</summary>
+/// <summary>Implementiert Profilpflege, Anträge, Portal-Einstellungen und Mandate für Mitglieder.</summary>
 public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalService
 {
     /// <summary>Die Felder, die grundsätzlich für die Bearbeitung im Mitgliederbereich freigegeben werden können.</summary>
     public static readonly string[] SupportedProfileFields =
         ["firstName", "lastName", "companyName", "birthDate", "phone", "mobile", "address"];
-
-    /// <summary>Die Felder, die in einer freigegebenen Portal-Mitgliederliste erscheinen können.</summary>
-    public static readonly string[] SupportedDirectoryFields =
-        ["firstName", "lastName", "memberNumber", "companyName", "primaryEmail", "phone", "mobile", "street", "city", "postalCode"];
 
     private static readonly string[] RequestTypes = ["DataChange", "Cancellation", "ExpenseReimbursement"];
     private static readonly string[] DefaultVisibleFields = ["phone", "mobile", "address"];
@@ -387,32 +383,6 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             mandate.MandateReference, mandate.GrantedAt, mandate.ValidFrom, mandate.Status, true, mandate.RequiresReview);
     }
 
-    /// <summary>Liefert die vom Verein freigegebene Mitgliederliste mit suchbaren freigegebenen Feldern.</summary>
-    public async Task<MemberDirectoryResponse> GetDirectoryAsync(
-        Guid memberAccountId, string? search, CancellationToken cancellationToken)
-    {
-        var account = await LoadAccountAsync(memberAccountId, cancellationToken);
-        var organization = await db.Organizations.AsNoTracking().SingleAsync(item =>
-            item.OrganizationId == account.OrganizationId, cancellationToken);
-        var (enabled, fields) = ReadDirectorySettings(organization.Settings);
-        if (!enabled) return new MemberDirectoryResponse([], []);
-        var members = await db.Members.AsNoTracking()
-            .Where(member => member.OrganizationId == account.OrganizationId && !member.IsDeleted && member.Status == "Active")
-            .ToListAsync(cancellationToken);
-        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLowerInvariant();
-        var items = new List<MemberDirectoryEntry>();
-        foreach (var member in members.OrderBy(member => member.LastName).ThenBy(member => member.FirstName)
-                     .ThenBy(member => member.MemberId))
-        {
-            var values = new Dictionary<string, string?>(StringComparer.Ordinal);
-            foreach (var field in fields) values[field] = DirectoryFieldValue(member, field);
-            if (term is not null && !values.Values.Any(value =>
-                    value is not null && value.ToLowerInvariant().Contains(term, StringComparison.Ordinal))) continue;
-            items.Add(new MemberDirectoryEntry(values));
-        }
-        return new MemberDirectoryResponse(fields, items);
-    }
-
     /// <summary>Liefert die eigenen Beitragsforderungen sowie SEPA-Abbuchungen und Stornierungen aus Beiträgen und Kursen schreibgeschützt.</summary>
     public async Task<MemberPaymentHistoryResponse> GetPaymentHistoryAsync(
         Guid memberAccountId, CancellationToken cancellationToken)
@@ -665,53 +635,6 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         catch (JsonException) { /* Standardwerte beibehalten */ }
         return settings;
     }
-
-    /// <summary>Liest die organisationsweiten Freigaben für die Portal-Mitgliederliste.</summary>
-    private static (bool Enabled, string[] Fields) ReadDirectorySettings(string settings)
-    {
-        var fields = new List<string> { "firstName", "lastName" };
-        var enabled = false;
-        if (string.IsNullOrWhiteSpace(settings)) return (false, []);
-        try
-        {
-            using var document = JsonDocument.Parse(settings);
-            if (document.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                if (document.RootElement.TryGetProperty("portalMemberDirectoryEnabled", out var enabledValue) &&
-                    enabledValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                    enabled = enabledValue.GetBoolean();
-                if (document.RootElement.TryGetProperty("portalMemberDirectoryFields", out var fieldsValue) &&
-                    fieldsValue.ValueKind == JsonValueKind.Array)
-                {
-                    var configured = fieldsValue.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String)
-                        .Select(item => item.GetString() ?? "").Where(field => SupportedDirectoryFields.Contains(field, StringComparer.Ordinal))
-                        .Distinct(StringComparer.Ordinal).ToArray();
-                    if (configured.Length > 0) fields = configured.ToList();
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            return (false, []);
-        }
-        return (enabled, enabled ? fields.ToArray() : []);
-    }
-
-    /// <summary>Ermittelt den Wert eines freigegebenen Feldes aus dem Mitgliedsprofil.</summary>
-    private static string? DirectoryFieldValue(Member member, string field) => field switch
-    {
-        "firstName" => member.FirstName,
-        "lastName" => member.LastName,
-        "memberNumber" => member.MemberNumber?.ToString(),
-        "companyName" => member.CompanyName,
-        "primaryEmail" => member.PrimaryEmail,
-        "phone" => member.Phone,
-        "mobile" => member.Mobile,
-        "street" => member.Address?.Street,
-        "city" => member.Address?.City,
-        "postalCode" => member.Address?.PostalCode,
-        _ => null
-    };
 
     /// <summary>Erzeugt das Profil mit seinen bearbeitbaren Feldern, Einstellungen und schreibgeschützten Ehrungen.</summary>
     private async Task<MemberPortalProfileResponse> ToProfileResponseAsync(

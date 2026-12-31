@@ -305,7 +305,7 @@ test.describe('E8 Dateien und Mitglieder-App', () => {
 
     await nav(/^Profil/).click()
     await shot(page, 'user-docs/E8-dateien-mitgliederbereich-und-app/bilder/mitglieder-app-09-profil.png')
-    for (const [label, name] of [['Kontaktdaten', '10-kontaktdaten'], ['Anträge', '11-antraege'], ['Mitgliederliste', '13-mitgliederliste'], ['Benachrichtigungen', '14-benachrichtigungen']]) {
+    for (const [label, name] of [['Kontaktdaten', '10-kontaktdaten'], ['Anträge', '11-antraege'], ['Benachrichtigungen', '14-benachrichtigungen']]) {
       await page.locator('.member-row').filter({ hasText: label }).first().click()
       await shot(page, `user-docs/E8-dateien-mitgliederbereich-und-app/bilder/mitglieder-app-${name}.png`)
       if (label === 'Anträge') {

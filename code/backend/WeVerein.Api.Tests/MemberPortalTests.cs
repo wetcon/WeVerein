@@ -150,50 +150,6 @@ public sealed class MemberPortalTests
             new CreateMemberRequestRequest { RequestType = "Unknown" }, CancellationToken.None));
     }
 
-    /// <summary>Gibt die Portal-Mitgliederliste nur mit freigegebenen Feldern und Suchbarkeit frei.</summary>
-    [Fact]
-    public async Task MemberDirectoryOnlyExposesConfiguredFieldsAndSearch()
-    {
-        await using var db = CreateDatabase();
-        var organizationId = Guid.NewGuid();
-        var memberId = Guid.NewGuid();
-        var accountId = Guid.NewGuid();
-        SeedOrganization(db, organizationId, "Testverein");
-        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
-        SeedMember(db, organizationId, Guid.NewGuid(), "Grace", "Hopper", "grace@example.invalid");
-        SeedMember(db, organizationId, Guid.NewGuid(), "Alt", "Ehemalig", "alt@example.invalid", status: "Former");
-        SeedMember(db, organizationId, Guid.NewGuid(), "Gelöscht", "Mitglied", "gel@example.invalid", deleted: true);
-        db.MemberAccounts.Add(new MemberAccount
-        {
-            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
-            Email = "ada@example.invalid", NormalizedEmail = "ADA@EXAMPLE.INVALID"
-        });
-        await db.SaveChangesAsync();
-        var service = new MemberPortalService(db);
-
-        var hidden = await service.GetDirectoryAsync(accountId, null, CancellationToken.None);
-        Assert.Empty(hidden.Fields);
-        Assert.Empty(hidden.Items);
-
-        var organization = await db.Organizations.SingleAsync();
-        organization.Settings = """{"portalMemberDirectoryEnabled":true,"portalMemberDirectoryFields":["firstName","lastName"]}""";
-        await db.SaveChangesAsync();
-        var directory = await service.GetDirectoryAsync(accountId, null, CancellationToken.None);
-        Assert.Equal(["firstName", "lastName"], directory.Fields);
-        Assert.Equal(2, directory.Items.Count);
-        Assert.All(directory.Items, item => Assert.Equal(["firstName", "lastName"], item.Values.Keys.ToArray()));
-        Assert.DoesNotContain(directory.Items, item => item.Values.Values.Contains("Ehemalig"));
-        Assert.Empty((await service.GetDirectoryAsync(accountId, "ada@example.invalid", CancellationToken.None)).Items);
-        var byName = await service.GetDirectoryAsync(accountId, "love", CancellationToken.None);
-        var found = Assert.Single(byName.Items);
-        Assert.Equal("Ada", found.Values["firstName"]);
-
-        organization.Settings = """{"portalMemberDirectoryEnabled":true,"portalMemberDirectoryFields":["firstName","lastName","primaryEmail"]}""";
-        await db.SaveChangesAsync();
-        var byEmail = await service.GetDirectoryAsync(accountId, "grace@example.invalid", CancellationToken.None);
-        Assert.Equal("Grace", Assert.Single(byEmail.Items).Values["firstName"]);
-    }
-
     /// <summary>Speichert IBAN und Online-Mandat nur für das eigene zahlende Mitglied und schützt fremde Daten.</summary>
     [Fact]
     public async Task PaymentDetailsAndMandateStayScopedToOwnPayer()

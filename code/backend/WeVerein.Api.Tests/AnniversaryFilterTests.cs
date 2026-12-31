@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Controllers;
 using WeVerein.Api.Data;
@@ -6,14 +7,17 @@ using WeVerein.Api.Domain;
 using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace WeVerein.Api.Tests;
 
 /// <summary>Prüft den Jubilarenfilter der Mitgliederliste und die organisationsgebundenen Jubiläumsstufen.</summary>
 public sealed class AnniversaryFilterTests
 {
-    /// <summary>Filtert Personenmitglieder auf Altersjubiläen im gewählten Jahr anhand der Mindestalters-Stufen.</summary>
+    /// <summary>Filtert Personenmitglieder auf Altersjubiläen im gewählten Jahr anhand der gespeicherten Stufen.</summary>
     [Fact]
     public async Task FiltersBirthdayJubileesBySelectedYear()
     {
@@ -77,7 +81,7 @@ public sealed class AnniversaryFilterTests
         db.AnniversaryStages.Add(new AnniversaryStages
         {
             AnniversaryStagesId = Guid.NewGuid(), OrganizationId = organizationId,
-            AgeMinimum = 30, AgeEnabled = false, MembershipYearMinimum = 10, MembershipYearsEnabled = true
+            AgeEnabled = false, MembershipYearsEnabled = true
         });
         await db.SaveChangesAsync();
 
@@ -120,35 +124,58 @@ public sealed class AnniversaryFilterTests
         Assert.Contains(nameof(MemberListQuery.AnniversaryYear), basisErrors.Keys);
     }
 
-    /// <summary>Liest und speichert die Jubiläumsstufen einer Organisation mit abgeleiteten Stufenlisten.</summary>
+    /// <summary>Verwendet ausschließlich die ausdrücklich gespeicherten Altersstufen statt fester Fünf-Jahres-Abstände.</summary>
     [Fact]
-    public async Task ReadsAndUpdatesAnniversaryStagesWithDerivedStages()
+    public async Task FiltersBirthdayJubileesByExplicitStageList()
+    {
+        var organizationId = Guid.NewGuid();
+        var sixty = Member(organizationId, "Sechzig", birthDate: new DateOnly(1967, 3, 12));
+        var sixtyFive = Member(organizationId, "Fünfundsechzig", birthDate: new DateOnly(1962, 11, 3));
+        await using var db = CreateDatabase(organizationId, sixty, sixtyFive);
+        db.AnniversaryStages.Add(new AnniversaryStages
+        {
+            AnniversaryStagesId = Guid.NewGuid(), OrganizationId = organizationId, AgeStages = "[60,61]"
+        });
+        await db.SaveChangesAsync();
+        var controller = CreateMembersController(db, organizationId);
+
+        var response = ReadResponse(await controller.GetMembers(new MemberListQuery
+        {
+            VisibleColumns = ["firstName"], AnniversaryYear = 2027, AnniversaryBasis = "Birthday"
+        }, default));
+
+        var match = Assert.Single(response.Items);
+        Assert.Equal(sixty.MemberId, match.MemberId);
+    }
+
+    /// <summary>Liest und speichert die Jubiläumsstufen einer Organisation als ausdrückliche Stufenlisten.</summary>
+    [Fact]
+    public async Task ReadsAndUpdatesAnniversaryStagesWithExplicitLists()
     {
         var organizationId = Guid.NewGuid();
         await using var db = CreateOrganizationDatabase(organizationId);
         var controller = CreateAnniversaryController(db, organizationId);
 
         var initial = Assert.IsType<AnniversaryStagesResponse>(Assert.IsType<OkObjectResult>((await controller.Get(default)).Result).Value);
-        Assert.Equal(30, initial.AgeMinimum);
         Assert.True(initial.AgeEnabled);
-        Assert.Equal(10, initial.MembershipYearMinimum);
-        Assert.True(initial.MembershipYearsEnabled);
         Assert.Equal([30, 35, 40], initial.AgeStages.Take(3));
+        Assert.True(initial.MembershipYearsEnabled);
+        Assert.Equal([10, 15, 20], initial.MembershipYearStages.Take(3));
 
         var update = await controller.Update(new AnniversaryStagesRequest
         {
-            AgeMinimum = 40, AgeEnabled = false, MembershipYearMinimum = 20, MembershipYearsEnabled = true
+            AgeStages = [40, 50, 65], AgeEnabled = false, MembershipYearStages = [20, 22, 30], MembershipYearsEnabled = true
         }, default);
         var saved = Assert.IsType<AnniversaryStagesResponse>(Assert.IsType<OkObjectResult>(update.Result).Value);
-        Assert.Equal(40, saved.AgeMinimum);
         Assert.False(saved.AgeEnabled);
-        Assert.Equal(20, saved.MembershipYearMinimum);
-        Assert.Equal([20, 25, 30], saved.MembershipYearStages.Take(3));
+        Assert.Equal([40, 50, 65], saved.AgeStages);
+        Assert.True(saved.MembershipYearsEnabled);
+        Assert.Equal([20, 22, 30], saved.MembershipYearStages);
         Assert.Contains(await db.AuditEntries.ToListAsync(), item =>
             item.OrganizationId == organizationId && item.Action == "AnniversaryStagesUpdated");
     }
 
-    /// <summary>Lehnt ungültige Mindestwerte der Jubiläumsstufen ab.</summary>
+    /// <summary>Lehnt leere, nicht aufsteigende, doppelte oder außerhalb des Bereichs liegende Stufenlisten ab.</summary>
     [Fact]
     public async Task RejectsInvalidAnniversaryStages()
     {
@@ -156,13 +183,59 @@ public sealed class AnniversaryFilterTests
         await using var db = CreateOrganizationDatabase(organizationId);
         var controller = CreateAnniversaryController(db, organizationId);
 
-        var result = await controller.Update(new AnniversaryStagesRequest
+        var emptyAndDuplicate = await controller.Update(new AnniversaryStagesRequest
         {
-            AgeMinimum = 0, MembershipYearMinimum = 0
+            AgeStages = [], MembershipYearStages = [10, 10]
         }, default);
-        var errors = ReadValidationErrors(result.Result);
-        Assert.Contains(nameof(AnniversaryStagesRequest.AgeMinimum), errors.Keys);
-        Assert.Contains(nameof(AnniversaryStagesRequest.MembershipYearMinimum), errors.Keys);
+        var emptyErrors = ReadValidationErrors(emptyAndDuplicate.Result);
+        Assert.Contains(nameof(AnniversaryStagesRequest.AgeStages), emptyErrors.Keys);
+        Assert.Contains(nameof(AnniversaryStagesRequest.MembershipYearStages), emptyErrors.Keys);
+
+        controller.ModelState.Clear();
+        var outOfRange = await controller.Update(new AnniversaryStagesRequest
+        {
+            AgeStages = [30, 151], MembershipYearStages = [0]
+        }, default);
+        var rangeErrors = ReadValidationErrors(outOfRange.Result);
+        Assert.Contains(nameof(AnniversaryStagesRequest.AgeStages), rangeErrors.Keys);
+        Assert.Contains(nameof(AnniversaryStagesRequest.MembershipYearStages), rangeErrors.Keys);
+
+        controller.ModelState.Clear();
+        var descending = await controller.Update(new AnniversaryStagesRequest
+        {
+            AgeStages = [40, 30], MembershipYearStages = [20, 10]
+        }, default);
+        var orderErrors = ReadValidationErrors(descending.Result);
+        Assert.Contains(nameof(AnniversaryStagesRequest.AgeStages), orderErrors.Keys);
+        Assert.Contains(nameof(AnniversaryStagesRequest.MembershipYearStages), orderErrors.Keys);
+    }
+
+    /// <summary>Übernimmt bestehende Mindestwerte bei der Migration als aufsteigende Stufenlisten.</summary>
+    [Fact]
+    public async Task MigrationConvertsExistingMinimumsIntoStageLists()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options;
+        await using var db = new WeVereinDbContext(options);
+        await db.Database.GetService<IMigrator>().MigrateAsync("20261230144024_AddMemberCalendarSubscription");
+        var organizationId = Guid.NewGuid();
+        db.Organizations.Add(new Organization { OrganizationId = organizationId, Name = "Verein" });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "AnniversaryStages" ("AnniversaryStagesId", "OrganizationId", "AgeMinimum", "AgeEnabled", "MembershipYearMinimum", "MembershipYearsEnabled")
+            VALUES ({Guid.NewGuid()}, {organizationId}, 40, 0, 20, 1)
+            """);
+
+        await db.Database.GetService<IMigrator>().MigrateAsync();
+        db.ChangeTracker.Clear();
+        var stages = await db.AnniversaryStages.SingleAsync(item => item.OrganizationId == organizationId);
+        Assert.Equal([40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150],
+            JsonSerializer.Deserialize<int[]>(stages.AgeStages) ?? []);
+        Assert.Equal([20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100],
+            JsonSerializer.Deserialize<int[]>(stages.MembershipYearStages) ?? []);
+        Assert.False(stages.AgeEnabled);
+        Assert.True(stages.MembershipYearsEnabled);
     }
 
     /// <summary>Legt ein Mitglied mit optionalem Geburts- und Eintrittsdatum an.</summary>

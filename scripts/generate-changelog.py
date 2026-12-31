@@ -6,7 +6,7 @@ Reads PR JSON from stdin and the existing CHANGELOG.md (if any),
 generates the complete new CHANGELOG.md with the new version's entries
 prepended.
 
-Usage: python3 generate-changelog.py <version> [changelog-file]
+Usage: python3 generate-changelog.py <version> [changelog-file] [source-commit]
 """
 
 import json
@@ -76,10 +76,12 @@ def marker_to_group(marker: str) -> str:
     return mapping.get(marker, 'Sonstiges')
 
 
-def generate_version_section(version: str, entries: list[tuple[str, str]]) -> str:
+def generate_version_section(version: str, entries: list[tuple[str, str]], source_commit: str | None = None) -> str:
     """Generate the changelog section for a version."""
     today = datetime.now(timezone.utc).strftime('%d.%m.%Y')
     lines = [f'## {version} – {today}', '']
+    if source_commit:
+        lines.extend([f'<!-- changelog-source: {source_commit} -->', ''])
 
     groups = [
         'Neue Funktionen',
@@ -147,7 +149,11 @@ def main():
         print('::warning::Keine Einträge in den PR-Zusammenfassungen gefunden – erzeuge leeren Abschnitt', file=sys.stderr)
 
     # Generate new version section
-    new_section = generate_version_section(version, all_entries)
+    source_commit = sys.argv[3] if len(sys.argv) > 3 else None
+    if source_commit and not re.fullmatch(r'[0-9a-f]{40}', source_commit):
+        print('Ungültiger Quell-Commit', file=sys.stderr)
+        sys.exit(1)
+    new_section = generate_version_section(version, all_entries, source_commit)
 
     # Read existing CHANGELOG
     existing = Path(changelog_path)

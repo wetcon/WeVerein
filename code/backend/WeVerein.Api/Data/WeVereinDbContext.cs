@@ -328,9 +328,15 @@ public sealed class WeVereinDbContext(
         {
             entity.HasKey(item => item.AnniversaryStagesId);
             entity.HasIndex(item => item.OrganizationId).IsUnique();
-            entity.Property(item => item.AgeMinimum).HasDefaultValue(30);
+            entity.Property(item => item.AgeStages)
+                .HasColumnType(jsonColumnType)
+                .HasDefaultValue(WeVerein.Api.Domain.AnniversaryStages.DefaultAgeStagesJson)
+                .IsRequired();
             entity.Property(item => item.AgeEnabled).HasDefaultValue(true);
-            entity.Property(item => item.MembershipYearMinimum).HasDefaultValue(10);
+            entity.Property(item => item.MembershipYearStages)
+                .HasColumnType(jsonColumnType)
+                .HasDefaultValue(WeVerein.Api.Domain.AnniversaryStages.DefaultMembershipYearStagesJson)
+                .IsRequired();
             entity.Property(item => item.MembershipYearsEnabled).HasDefaultValue(true);
             entity.HasOne<Organization>().WithMany()
                 .HasForeignKey(item => item.OrganizationId)

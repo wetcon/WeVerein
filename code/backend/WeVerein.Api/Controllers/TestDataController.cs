@@ -80,7 +80,7 @@ public sealed class TestDataController(
         if (!await IsDedicatedTestDatabaseAsync(cancellationToken)) return NotFound();
         var organization = await dbContext.Organizations.SingleAsync(item =>
             item.OrganizationId == OrganizationId, cancellationToken);
-        organization.Settings = """{"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"UI Testverein","sepaPreNotificationLeadDays":14}""";
+        organization.Settings = """{"allowOrganizationMembers":true,"sepaCreditorIdentifier":"DE98ZZZ09999999999","sepaCreditorIban":"DE89370400440532013000","sepaCreditorName":"UI Testverein","sepaPreNotificationLeadDays":14}""";
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var year = today.Year;
         var mainGroup = await dbContext.Groups.SingleAsync(item =>
@@ -196,6 +196,7 @@ public sealed class TestDataController(
         {
             OrganizationId = OrganizationId,
             Name = "UI Testverein",
+            Settings = """{"allowOrganizationMembers":true}""",
             CreatedAt = DateTimeOffset.UtcNow
         });
         await dbContext.SaveChangesAsync(cancellationToken);

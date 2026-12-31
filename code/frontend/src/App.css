@@ -664,7 +664,10 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .app-header__inner { padding-inline: 16px; }
   .app-header__actions .dt-btn { padding-inline: 8px; }
   .app-header--administration .app-header__actions { margin-inline-start: 0; }
-  .member-shell--app { position: fixed; inset: 0; min-height: 0; overflow: hidden; }
+  /* Die Mitglieder-App bildet einen eigenen, exakt sichtbaren Rahmen. 100dvh folgt der ein- und
+     ausgeblendeten Browserleiste; ein auf den Layout-Viewport bezogenes position: fixed (inset: 0)
+     schiebt die Tab-Leiste auf iOS dagegen unter Browserleiste, Home-Indikator bzw. Bildschirmrand. */
+  .member-shell--app { height: 100vh; height: 100dvh; min-height: 0; max-height: 100dvh; overflow: hidden; }
   .member-shell--app > .member-top { flex: none; }
   .member-shell--app > .member-app { display: flex; flex-direction: column; padding-bottom: 0; box-sizing: border-box; flex: 1; min-height: 0; overflow: hidden; }
   .member-app :focus { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
@@ -680,8 +683,10 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
   .member-app__layout > .member-app__subnav:first-child { margin-top: 16px; }
   .member-app__layout--narrow > .member-app__subnav { margin-inline: 0; }
   /* Die Tab-Leiste steht außerhalb der Scrollspalte als eigenes Flex-Element am unteren Rand der App.
-     So bleibt sie unabhängig von der Scrollposition unten und wird von der iOS-Browserleiste nicht verdeckt. */
-  .member-app > .member-app__nav { order: 2; flex: none; margin: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--dt-line); border-bottom: 0; border-radius: 0; background: var(--dt-surface); }
+     So bleibt sie unabhängig von der Scrollposition unten und wird von der iOS-Browserleiste nicht verdeckt.
+     Der Mindestabstand hält die Beschriftungen auch dann über dem Home-Indikator, wenn iOS im Browser
+     env(safe-area-inset-bottom) mit 0 meldet. */
+  .member-app > .member-app__nav { order: 2; flex: none; margin: 0; padding: 6px 4px calc(6px + max(env(safe-area-inset-bottom), 12px)); border-top: 1px solid var(--dt-line); border-bottom: 0; border-radius: 0; background: var(--dt-surface); }
   .member-app__nav button { flex-direction: column; gap: 2px; min-height: 44px; padding: 4px 0; font-size: 12px; line-height: 16px; }
   .member-app__nav .member-count { position: absolute; top: 0; left: calc(50% + 8px); box-shadow: 0 0 0 2px var(--dt-surface); }
   .member-app__subnav:not(.member-forum__tabs) { flex-wrap: nowrap; gap: 4px; }
@@ -696,6 +701,8 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .member-portal-section { display: grid; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--dt-line); }
 .member-portal-section h2 { margin: 0; font-size: 20px; line-height: 28px; }
 .member-portal-section h3 { margin: 8px 0 0; font-size: 15px; }
+.calendar-subscriptions .dt-btn--secondary:hover:not(:disabled), .calendar-subscriptions .dt-btn--secondary:active:not(:disabled) { background: var(--dt-orange-soft); }
+.calendar-subscriptions .dt-btn:focus-visible { outline: 2px solid var(--dt-orange-ink); outline-offset: 2px; }
 .member-portal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .member-portal-item { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--dt-line); border-radius: 6px; background: var(--dt-surface); }
 .member-portal-item > span { font-size: 14px; color: var(--dt-muted); }

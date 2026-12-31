@@ -18,6 +18,15 @@ permissions:
   contents: read
 
 jobs:
+  changelog-tests:
+    name: Versionsworkflow prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v5
+      - name: Auswahl der Changelog-PRs prüfen
+        run: python3 -m unittest discover -s tests/scripts -p 'test_*.py'
+
   backend-tests:
     name: Backend-Tests
     runs-on: ubuntu-latest

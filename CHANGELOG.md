@@ -4,6 +4,10 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.43 – 31.12.2026
+
+<!-- changelog-source: 698580c59c4af259f5733420596b0c6f40ffe694 -->
+
 ## 1.3.42 – 31.12.2026
 
 <!-- changelog-source: 8185761d4432b43cd1a9040999e7de849677a0ce -->

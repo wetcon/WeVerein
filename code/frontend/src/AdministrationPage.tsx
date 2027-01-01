@@ -39,7 +39,7 @@ type Invitation = {
   roleIds: string[]
 }
 
-type InvitationResponse = { administratorInvitationId: string; email: string; expiresAt: string; invitationToken: string }
+type InvitationResponse = { administratorInvitationId: string; email: string; expiresAt: string; invitationToken: string; emailSent: boolean }
 
 type Role = {
   roleId: string
@@ -814,7 +814,9 @@ function AdministrationPage({
       setInviteLink(link.toString())
       setInviteDraft({ email: '', firstName: '', lastName: '' })
       setInviteRoleIds([])
-      setNotice(`Die Einladung an ${result.email} wurde erstellt.`)
+      setNotice(result.emailSent
+        ? `Die Einladung an ${result.email} wurde per E-Mail versendet.`
+        : `Die Einladung an ${result.email} wurde erstellt. Der E-Mail-Versand war nicht möglich; bitte geben Sie den Einladungslink weiter.`)
       await reloadData()
     } catch (requestError) {
       showError(requestError, 'Die Einladung konnte nicht erstellt werden.')

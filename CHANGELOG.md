@@ -4,6 +4,19 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.44 – 01.01.2027
+
+<!-- changelog-source: d51ba6793eb1dc4de5da57f3847723e94ec01dd6 -->
+
+### Neue Funktionen
+
+- Kursanmeldung mit Familienangehörigen
+- Ausblenden abgelaufener Kurse
+
+### Fehlerbehebungen
+
+- Beitragslauf verwendet den aktuellen Beitrag
+
 ## 1.3.43 – 31.12.2026
 
 <!-- changelog-source: 698580c59c4af259f5733420596b0c6f40ffe694 -->

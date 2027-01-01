@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page } from '@playwright/test'
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
 const memberIds: Record<string, string> = {
@@ -15,6 +15,7 @@ export async function openMemberPortal(
   email: string,
   section?: 'Termine' | 'Beiträge' | 'Profil',
   prepareContext?: (context: BrowserContext) => Promise<void>,
+  contextOptions?: BrowserContextOptions,
 ): Promise<{ page: Page; context: BrowserContext }> {
   const memberId = memberIds[email]
   if (!memberId) throw new Error(`Unbekanntes UI-Testmitglied: ${email}`)
@@ -23,7 +24,7 @@ export async function openMemberPortal(
   const invitationResponse = await adminPage.request.get(`/api/testdata/member-invitation?email=${encodeURIComponent(email)}`)
   expect(invitationResponse.ok(), 'Einladungstoken fehlt').toBeTruthy()
   const invitation = await invitationResponse.json() as { token: string }
-  const context = await browser.newContext()
+  const context = await browser.newContext(contextOptions)
   if (prepareContext) await prepareContext(context)
   const page = await context.newPage()
   await page.goto(new URL(`/#mitgliedseinladung=${invitation.token}`, adminPage.url()).toString())

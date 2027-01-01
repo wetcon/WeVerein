@@ -5,7 +5,7 @@ import { MembersListPage } from '../pages/MembersListPage'
 /** Prüft Kontaktsuche, mobile Gesprächsnavigation und den Austausch von Nachrichten. */
 test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ page, browser }) => {
   await new MembersListPage(page).signIn()
-  const ada = await openMemberPortal(browser, page, 'ada@example.invalid')
+  const ada = await openMemberPortal(browser, page, 'ada@example.invalid', undefined, undefined, { hasTouch: true })
   const grace = await openMemberPortal(browser, page, 'grace@example.invalid')
   try {
     const mobile = ada.page
@@ -29,6 +29,8 @@ test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ pa
     await expect(matches).toHaveCount(0)
     await search.fill('beispiel')
     await expect(matches.getByRole('button')).toHaveCount(300)
+    await search.press('Enter')
+    await expect(matches.getByRole('button')).toHaveCount(300)
     await search.fill('kein treffer')
     await expect(chat.getByText('Keine passenden Mitglieder gefunden.')).toBeVisible()
     await chat.getByRole('button', { name: 'Abbrechen' }).click()
@@ -38,10 +40,23 @@ test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ pa
     await search.fill('  HOP  gra ')
     await expect(matches.getByRole('button')).toHaveCount(1)
     await search.press('Tab')
-    await expect(matches.getByRole('button', { name: 'Grace Hopper' })).toBeFocused()
-    await mobile.keyboard.press('Enter')
+    const contact = matches.getByRole('button', { name: 'Grace Hopper' })
+    await expect(contact).toBeFocused()
+    const directPath = '**/api/member-access/chat-rooms/direct'
+    await mobile.route(directPath, (route) => route.fulfill({ status: 503 }), { times: 1 })
+    await search.press('Enter')
+    await expect(chat.getByRole('alert')).toContainText('Der Direktchat konnte nicht geöffnet werden.')
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('  HOP  gra ')
+    const [opened] = await Promise.all([
+      mobile.waitForResponse((response) => response.url().endsWith('/chat-rooms/direct') && response.request().method() === 'POST'),
+      contact.tap(),
+    ])
+    expect(opened.ok()).toBeTruthy()
+    const openedRoom = await opened.json() as { chatRoomId: string }
     const history = chat.getByRole('region', { name: 'Nachrichtenverlauf' })
     await expect(chat.getByRole('heading', { name: 'Grace Hopper' })).toBeVisible()
+    await expect(history.getByText('Es sind keine Nachrichten vorhanden.')).toBeVisible()
     await expect(chat.getByRole('heading', { name: 'Chats', exact: true })).toBeHidden()
     const nav = mobile.getByRole('navigation', { name: 'Mitgliederbereich' })
     await expect(nav).toBeHidden()
@@ -64,6 +79,7 @@ test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ pa
     const response = await grace.page.request.post('/api/member-access/chat-rooms/direct', { data: { memberId: '10000000-0000-0000-0000-000000000003' } })
     expect(response.ok()).toBeTruthy()
     const room = await response.json() as { chatRoomId: string }
+    expect(room.chatRoomId).toBe(openedRoom.chatRoomId)
     expect((await grace.page.request.post(`/api/member-access/chat-rooms/${room.chatRoomId}/messages`, { data: { body: 'Hallo Ada' } })).ok()).toBeTruthy()
     await expect(history.getByText('Hallo Ada', { exact: true })).toBeVisible({ timeout: 8000 })
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
@@ -86,6 +102,16 @@ test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ pa
     await mobile.setViewportSize({ width: 1000, height: 760 })
     await conversation.click()
     await expect(conversation).toBeVisible()
+    await expect(history.getByText('Hallo Grace')).toBeVisible()
+    await newChat.click()
+    await search.fill('Grace Hopper')
+    await contact.click()
+    await expect(search).toBeHidden()
+    await newChat.click()
+    await search.fill('Grace Hopper')
+    await expect(contact).toBeVisible()
+    await search.press('Enter')
+    await expect(search).toBeHidden()
     await expect(history.getByText('Hallo Grace')).toBeVisible()
   } finally {
     await Promise.all([ada.context.close(), grace.context.close()])

@@ -91,7 +91,10 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
       setRooms((current) => [...(current ?? []).filter((item) => item.chatRoomId !== joined.chatRoomId), joined])
       setContacts(null)
       onSelect(joined.chatRoomId)
-    } catch (cause) { setError((cause as Error).message) }
+    } catch (cause) {
+      setError((cause as Error).message)
+      if ('memberId' in target) contactSearchInput.current?.focus()
+    }
     finally { setBusy(false) }
   }
 
@@ -110,6 +113,12 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
     return searchTerms.every((term) => name.includes(term))
   }) : []
 
+  /** Öffnet bei Enter nur einen eindeutigen Treffer, damit kein falscher Chat entsteht. */
+  function submitContactSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!busy && matchingContacts.length === 1) void enterRoom(matchingContacts[0])
+  }
+
   return <section className={`member-chat${selected ? ' member-chat--open' : ''}`} aria-label="Chat">
     <div className="member-chat__list">
       <div className="member-exchange-heading">
@@ -118,12 +127,13 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
       </div>
       {loadError && <p role="alert">{loadError}</p>}
       {!rooms && !loadError && <p role="status">Chats werden geladen.</p>}
-      {error && <p role="alert">{error}</p>}
-      {contacts && <div className="member-exchange-form">
+      {error && !contacts && <p role="alert">{error}</p>}
+      {contacts && <form className="member-exchange-form" onSubmit={submitContactSearch}>
         <label className="dt-field"><span className="dt-field__label">Mitglied für Direktchat suchen</span>
-          <input ref={contactSearchInput} className="dt-input" type="search" autoComplete="off" placeholder="Vor- oder Nachname" value={contactSearch} readOnly={busy} onChange={(event) => setContactSearch(event.target.value)} />
+          <input ref={contactSearchInput} className="dt-input" type="search" autoComplete="off" enterKeyHint="go" placeholder="Vor- oder Nachname" value={contactSearch} readOnly={busy} onChange={(event) => setContactSearch(event.target.value)} />
         </label>
-        <p role="status">{!contacts.length ? 'Keine Kontakte verfügbar.' : !searchTerms.length ? 'Geben Sie einen Namen ein.' : !matchingContacts.length ? 'Keine passenden Mitglieder gefunden.' : `${matchingContacts.length} Treffer.`}</p>
+        {error && <p role="alert">{error}</p>}
+        <p role="status">{!contacts.length ? 'Keine Kontakte verfügbar.' : !searchTerms.length ? 'Geben Sie einen Namen ein.' : !matchingContacts.length ? 'Keine passenden Mitglieder gefunden.' : matchingContacts.length === 1 ? '1 Treffer. Enter öffnet den Chat.' : `${matchingContacts.length} Treffer.`}</p>
         {matchingContacts.length > 0 && <ul className="member-exchange-list member-chat__contacts" aria-label="Passende Mitglieder">
           {matchingContacts.map((contact) => <li key={contact.memberId}>
             <button className="member-exchange-row" type="button" disabled={busy} onClick={() => void enterRoom(contact)}>
@@ -133,7 +143,7 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
           </li>)}
         </ul>}
         <button className="dt-btn dt-btn--secondary" disabled={busy} type="button" onClick={closeContactSearch}><NavigationIcon name="close" />Abbrechen</button>
-      </div>}
+      </form>}
       {rooms && !conversations.length && <p>Sie haben noch keine Gespräche.</p>}
       <ul className="member-exchange-list" aria-label="Meine Gespräche">
         {conversations.map((room) => <li key={room.chatRoomId}>

@@ -15,6 +15,7 @@ type CampaignDraft = {
   emailCampaignId?: string; name?: string; emailTemplateId?: string | null; subject?: string; body?: string
   recipientFilter?: RecipientFilter; scheduledAt?: string | null; status?: string
   mode: string; selectedIds: string[]; scheduledLocal: string; isNew: boolean
+  fromMemberSelection?: boolean
   memberStatus?: string; memberType?: string; groupId?: string; contactType?: string; search?: string
 }
 type CampaignPreview = {
@@ -48,6 +49,7 @@ type Props = {
   organizationLogoUrl: string | null
   organizationLogoError: string
   initialSection: CommunicationSection
+  initialCampaignMemberIds: string[] | null
   canRead: boolean
   canWrite: boolean
   canReadContacts: boolean
@@ -133,9 +135,20 @@ function statusLabel(status: string) {
   return ({ Draft: 'Entwurf', Scheduled: 'Geplant', Sending: 'Wird versendet', Sent: 'Versendet', PartiallyFailed: 'Teilweise fehlgeschlagen', Failed: 'Fehlgeschlagen' } as Record<string, string>)[status] ?? status
 }
 
+/** Bereitet einen Kampagnenentwurf mit optional fest vorgegebenen Mitgliedern vor. */
+function newCampaignDraft(memberIds: string[] = []): CampaignDraft {
+  const fromMemberSelection = memberIds.length > 0
+  return {
+    name: '', emailTemplateId: null, subject: '', body: '', recipientFilter: {}, scheduledAt: null,
+    mode: fromMemberSelection ? 'members-select' : 'both-filter', selectedIds: memberIds,
+    scheduledLocal: '', isNew: true, fromMemberSelection,
+    memberStatus: '', memberType: '', groupId: '', contactType: '', search: '',
+  }
+}
+
 /** Zeigt die Modulbereiche für Vorlagen, Serien-E-Mails, Automatisierungen und Email Logs. */
 export default function EmailCommunicationPage({
-  email, organizationName, organizationLogoUrl, organizationLogoError, initialSection, canRead, canWrite,
+  email, organizationName, organizationLogoUrl, organizationLogoError, initialSection, initialCampaignMemberIds, canRead, canWrite,
   canReadContacts, canReadMembers, permissions, busy, onLogout, onNavigateMembers,
   onNavigateContacts, onNavigateCommunication, onNavigateEvents, onNavigateMeetings, onNavigateContributions, onNavigateContributionRuns,
   onNavigateGroups, onNavigateAdministration,
@@ -155,7 +168,8 @@ export default function EmailCommunicationPage({
   const [notice, setNotice] = useState('')
   const [templateDraft, setTemplateDraft] = useState<(Template & { isNew: boolean }) | null>(null)
   const [templatePreview, setTemplatePreview] = useState<{ subject: string; body: string } | null>(null)
-  const [campaignDraft, setCampaignDraft] = useState<CampaignDraft | null>(null)
+  const [campaignDraft, setCampaignDraft] = useState<CampaignDraft | null>(() =>
+    canWrite && canReadMembers && initialCampaignMemberIds?.length ? newCampaignDraft(initialCampaignMemberIds) : null)
   const [campaignPreview, setCampaignPreview] = useState<CampaignPreview | null>(null)
   const [previewCampaignName, setPreviewCampaignName] = useState('')
   const [sendCampaign, setSendCampaign] = useState<Campaign | null>(null)
@@ -306,11 +320,7 @@ export default function EmailCommunicationPage({
       ...campaign, mode, selectedIds, scheduledLocal, isNew: false,
       memberStatus: filter.memberStatus ?? '', memberType: filter.memberType ?? '',
       groupId: filter.groupId ?? '', contactType: filter.contactType ?? '', search: filter.search ?? '',
-    } : {
-      name: '', emailTemplateId: null, subject: '', body: '', recipientFilter: {}, scheduledAt: null,
-      mode: 'both-filter', selectedIds: [], scheduledLocal: '', isNew: true,
-      memberStatus: '', memberType: '', groupId: '', contactType: '', search: '',
-    })
+    } : newCampaignDraft())
   }
 
   /** Übernimmt die gewählte Vorlage in die Kampagnenfelder. */
@@ -324,8 +334,13 @@ export default function EmailCommunicationPage({
   async function saveCampaign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!campaignDraft) return
+    if (campaignDraft.fromMemberSelection && !campaignDraft.emailTemplateId) return
     const filter: RecipientFilter = {}
     if (campaignDraft.mode === 'members-select' || campaignDraft.mode === 'contacts-select') {
+      if (campaignDraft.selectedIds.length === 0) {
+        setError('Bitte wählen Sie mindestens einen Empfänger aus.')
+        return
+      }
       if (campaignDraft.mode === 'members-select') filter.memberIds = campaignDraft.selectedIds
       else filter.contactIds = campaignDraft.selectedIds
     } else {
@@ -342,11 +357,12 @@ export default function EmailCommunicationPage({
     const scheduledAt = campaignDraft.scheduledLocal ? new Date(campaignDraft.scheduledLocal).toISOString() : null
     setSaving(true); setError('')
     try {
-      await api(campaignDraft.isNew ? '/api/email-campaigns' : `/api/email-campaigns/${campaignDraft.emailCampaignId}`, {
+      const saved = await api<Campaign>(campaignDraft.isNew ? '/api/email-campaigns' : `/api/email-campaigns/${campaignDraft.emailCampaignId}`, {
         method: campaignDraft.isNew ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: campaignDraft.name, emailTemplateId: campaignDraft.emailTemplateId, subject: campaignDraft.subject, body: campaignDraft.body, recipientFilter: filter, scheduledAt }),
       })
       setCampaignDraft(null); setNotice('Die Kampagne wurde gespeichert.'); await refresh()
+      if (campaignDraft.fromMemberSelection) await previewCampaign(saved)
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Kampagne konnte nicht gespeichert werden.') }
     finally { setSaving(false) }
   }
@@ -529,12 +545,14 @@ export default function EmailCommunicationPage({
     </section></div>}
 
     {campaignDraft && <div className="dt-backdrop"><section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="campaign-dialog-title">
-      <header className="dt-modal__head"><h2 id="campaign-dialog-title">{campaignDraft.isNew ? 'Kampagne anlegen' : 'Kampagne bearbeiten'}<span className="dt-dot">.</span></h2><button className="dt-modal__close" type="button" onClick={() => setCampaignDraft(null)}>Schließen</button></header>
+      <header className="dt-modal__head"><h2 id="campaign-dialog-title">{campaignDraft.fromMemberSelection ? 'E-Mail aus Vorlage' : campaignDraft.isNew ? 'Kampagne anlegen' : 'Kampagne bearbeiten'}<span className="dt-dot">.</span></h2><button className="dt-modal__close" type="button" disabled={saving} onClick={() => setCampaignDraft(null)}>Schließen</button></header>
       <form onSubmit={(event) => void saveCampaign(event)}><div className="dt-modal__body"><div className="dt-form">
         <label className="dt-field"><span className="dt-field__label">Kampagnenname</span><input className="dt-input" required maxLength={200} value={campaignDraft.name ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, name: event.target.value })} /></label>
-        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" value={campaignDraft.emailTemplateId ?? ''} onChange={(event) => applyTemplateToCampaign(event.target.value)}><option value="">Keine Vorlage</option>{campaignTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
+        <label className="dt-field"><span className="dt-field__label">Vorlage</span><select className="dt-input" required={campaignDraft.fromMemberSelection} value={campaignDraft.emailTemplateId ?? ''} onChange={(event) => applyTemplateToCampaign(event.target.value)}><option value="">{campaignDraft.fromMemberSelection ? 'Vorlage auswählen' : 'Keine Vorlage'}</option>{campaignTemplates.map((template) => <option key={template.emailTemplateId} value={template.emailTemplateId}>{template.name}</option>)}</select></label>
+        {campaignDraft.fromMemberSelection && !loading && campaignTemplates.length === 0 && <p className="dt-muted dt-field--12">Es ist keine aktive Kampagnenvorlage verfügbar. Legen Sie zuerst unter „Vorlagen“ eine an.</p>}
         <label className="dt-field"><span className="dt-field__label">Betreff</span><input className="dt-input" required maxLength={500} value={campaignDraft.subject ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, subject: event.target.value })} /></label>
         <label className="dt-field dt-field--12"><span className="dt-field__label">Nachrichtentext</span><textarea className="dt-input" required maxLength={20000} rows={6} value={campaignDraft.body ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, body: event.target.value })} /></label>
+        {campaignDraft.fromMemberSelection ? <p className="dt-field--12">Aus der Mitgliederliste übernommen: <strong>{campaignDraft.selectedIds.length}</strong></p> : <>
         <label className="dt-field"><span className="dt-field__label">Empfänger</span><select className="dt-input" value={campaignDraft.mode} onChange={(event) => setCampaignDraft({ ...campaignDraft, mode: event.target.value, selectedIds: [] })}>
           <option value="both-filter">Alle Personen mit E-Mail-Adresse</option><option value="members-filter">Mitglieder filtern</option><option value="contacts-filter">Kontakte filtern</option>
           {canReadMembers && <option value="members-select">Mitglieder auswählen</option>}{canReadContacts && <option value="contacts-select">Kontakte auswählen</option>}
@@ -549,11 +567,12 @@ export default function EmailCommunicationPage({
           <label className="dt-field"><span className="dt-field__label">Kontaktart</span><select className="dt-input" value={campaignDraft.contactType ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, contactType: event.target.value })}><option value="">Alle</option><option value="Person">Person</option><option value="Company">Firma</option></select></label>}
         {campaignDraft.mode === 'members-select' && <fieldset className="member-export-fields dt-field--12"><legend>Mitglieder auswählen</legend>{members.filter((member) => personMatchesSearch(member, campaignDraft.search)).map((member) => <label className="dt-check" key={member.memberId}><input type="checkbox" checked={campaignDraft.selectedIds.includes(member.memberId)} onChange={(event) => setCampaignDraft({ ...campaignDraft, selectedIds: event.target.checked ? [...campaignDraft.selectedIds, member.memberId] : campaignDraft.selectedIds.filter((id) => id !== member.memberId) })} />{personName(member)}{member.primaryEmail ? ` · ${member.primaryEmail}` : ' · keine E-Mail-Adresse'}</label>)}</fieldset>}
         {campaignDraft.mode === 'contacts-select' && <fieldset className="member-export-fields dt-field--12"><legend>Kontakte auswählen</legend>{contacts.filter((contact) => personMatchesSearch(contact, campaignDraft.search)).map((contact) => <label className="dt-check" key={contact.contactId}><input type="checkbox" checked={campaignDraft.selectedIds.includes(contact.contactId)} onChange={(event) => setCampaignDraft({ ...campaignDraft, selectedIds: event.target.checked ? [...campaignDraft.selectedIds, contact.contactId] : campaignDraft.selectedIds.filter((id) => id !== contact.contactId) })} />{personName(contact)}{contact.email ? ` · ${contact.email}` : ' · keine E-Mail-Adresse'}</label>)}</fieldset>}
+        </>}
         <label className="dt-field"><span className="dt-field__label">Geplanter Versandzeitpunkt</span><input className="dt-input" type="datetime-local" value={campaignDraft.scheduledLocal ?? ''} onChange={(event) => setCampaignDraft({ ...campaignDraft, scheduledLocal: event.target.value })} /></label>
         {error && <p className="dt-error" role="alert">{error}</p>}
       </div></div><div className="dt-modal__foot">
         <button className="dt-btn dt-btn--secondary" type="button" disabled={saving} onClick={() => setCampaignDraft(null)}>Abbrechen</button>
-        <button className="dt-btn dt-btn--primary" type="submit" disabled={saving}>Kampagne speichern</button>
+        <button className="dt-btn dt-btn--primary" type="submit" disabled={saving || (campaignDraft.fromMemberSelection && !campaignDraft.emailTemplateId)}>{campaignDraft.fromMemberSelection ? 'Speichern und Vorschau anzeigen' : 'Kampagne speichern'}</button>
       </div></form>
     </section></div>}
 

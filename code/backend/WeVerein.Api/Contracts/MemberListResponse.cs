@@ -40,6 +40,13 @@ public sealed class MemberListQuery
     public int PageSize { get; init; } = 25;
 }
 
+/// <summary>Beschreibt die Auswahl in der Mitgliederliste, einschließlich Filtern und manuellen Ausschlüssen.</summary>
+public sealed record MemberSelectionRequest(
+    MemberListQuery Filter,
+    IReadOnlyList<Guid>? MemberIds,
+    bool SelectAll = false,
+    IReadOnlyList<Guid>? ExcludedMemberIds = null);
+
 /// <summary>Beschreibt einen Mitgliederexport über Einzelauswahl oder alle gefilterten Mitglieder mit optionalen Ausschlüssen.</summary>
 public sealed record MemberExportRequest(
     MemberListQuery Filter,

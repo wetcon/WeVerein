@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WeVerein.Api.Services;
 
-/// <summary>Wendet die Listen-, Such- und Auswahlregeln der Mitgliederliste einheitlich auf Anzeige, Export und Einladungen an.</summary>
+/// <summary>Wendet die Listen-, Such- und Auswahlregeln der Mitgliederliste für Anzeige und Sammelaktionen an.</summary>
 internal static class MemberListFilter
 {
     /// <summary>Enthält die zulässigen Werte des Zugangsstatus-Filters der Mitgliederliste.</summary>
@@ -118,6 +118,16 @@ internal static class MemberListFilter
         WeVereinDbContext db, Guid organizationId, MemberListQuery filter, IReadOnlyList<Guid>? memberIds,
         bool selectAll, IReadOnlyList<Guid>? excludedMemberIds, CancellationToken cancellationToken)
     {
+        var members = await QuerySelectionAsync(db, organizationId, filter, memberIds, selectAll,
+            excludedMemberIds, cancellationToken);
+        return await members.OrderBy(item => item.MemberId).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Erstellt die Abfrage für die gewählten Mitglieder, damit Aufrufer benötigte Felder gezielt abrufen können.</summary>
+    public static async Task<IQueryable<Member>> QuerySelectionAsync(
+        WeVereinDbContext db, Guid organizationId, MemberListQuery filter, IReadOnlyList<Guid>? memberIds,
+        bool selectAll, IReadOnlyList<Guid>? excludedMemberIds, CancellationToken cancellationToken)
+    {
         var today = filter.GroupId is null ? default : await OrganizationClock.GetLocalTodayAsync(db, organizationId, cancellationToken);
         var members = Apply(db, organizationId, filter, ResolveVisibleColumns(filter.VisibleColumns), today);
         if (selectAll)
@@ -133,6 +143,6 @@ internal static class MemberListFilter
             var ids = memberIds!.ToArray();
             members = members.Where(item => ids.Contains(item.MemberId));
         }
-        return await members.OrderBy(item => item.MemberId).ToListAsync(cancellationToken);
+        return members;
     }
 }

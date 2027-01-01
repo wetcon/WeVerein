@@ -217,6 +217,7 @@ public sealed class DashboardResponse(IReadOnlyList<string> widgets, DateTimeOff
     public int? Exits { get; internal set; }
     public int? Invitations { get; internal set; }
     public int? Issues { get; internal set; }
+    public int? OpenAdmissionRequests { get; internal set; }
     public DashboardMemberRequestItem[]? OpenMemberRequests { get; internal set; }
     public DashboardValue[]? History { get; internal set; }
     public DashboardValue[]? Groups { get; internal set; }

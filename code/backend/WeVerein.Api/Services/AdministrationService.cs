@@ -1571,7 +1571,11 @@ public sealed partial class AdministrationService(
                             i.OrganizationId == organizationId && !i.IsResolved, ct);
                 }
                 if (canReadMembers)
+                {
                     result.OpenMemberRequests = await LoadOpenMemberRequestsAsync(organizationId, ct);
+                    result.OpenAdmissionRequests = await db.AdmissionRequests.CountAsync(request =>
+                        request.OrganizationId == organizationId && request.Status == "Open", ct);
+                }
             });
         if (canAudit)
             await result.LoadAsync(["changes"], async () => result.Changes =

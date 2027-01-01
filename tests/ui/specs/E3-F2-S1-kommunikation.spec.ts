@@ -83,6 +83,67 @@ test.describe('E3 E-Mail und Serienkommunikation', () => {
     await expect(detail).toContainText('Schöne Grüße an Ada Lovelace von UI Testverein.')
   })
 
+  /** Prüft, dass eine einzelne Auswahl einen Kampagnenentwurf mit genau einem Mitglied öffnet. */
+  test('Ein einzelnes Mitglied in E-Mail aus Vorlage übernehmen', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const action = page.getByRole('button', { name: 'E-Mail aus Vorlage' })
+    await expect(action).toHaveCount(0)
+    await page.getByRole('checkbox', { name: 'Ada Lovelace auswählen' }).check()
+    await action.click()
+    const draft = page.getByRole('dialog', { name: 'E-Mail aus Vorlage.' })
+    await expect(draft).toContainText('Aus der Mitgliederliste übernommen: 1')
+  })
+
+  /** Prüft die Übernahme der gefilterten Mitgliederauswahl mit Ausschluss bis zum Versand. */
+  test('E-Mail aus Vorlage nur an ausgewählte Mitglieder versenden', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const templateResponse = await page.request.post('/api/email-templates', {
+      data: { name: 'Willkommensgruß', subject: 'Willkommen {{Vorname}}', body: 'Schön, dass Sie dabei sind, {{Name}}.' },
+    })
+    expect(templateResponse.ok()).toBeTruthy()
+    const action = page.getByRole('button', { name: 'E-Mail aus Vorlage' })
+    await expect(action).toHaveCount(0)
+
+    await members.openFilters()
+    await page.getByLabel('Zugang', { exact: true }).selectOption('WithoutActiveAccess')
+    await members.closeFilters()
+    await page.getByRole('button', { name: 'Alle 3 Mitglieder auswählen' }).click()
+    await page.getByRole('checkbox', { name: 'Analytical Engines GmbH auswählen' }).uncheck()
+    await expect(page.locator('.member-selection-bar')).toContainText('2 Mitglieder ausgewählt')
+    await action.click()
+
+    const draft = page.getByRole('dialog', { name: 'E-Mail aus Vorlage.' })
+    await expect(draft).toContainText('Aus der Mitgliederliste übernommen: 2')
+    await draft.getByLabel('Kampagnenname').fill('Begrüßung ausgewählter Mitglieder')
+    const save = draft.getByRole('button', { name: 'Speichern und Vorschau anzeigen' })
+    await expect(save).toBeDisabled()
+    await draft.getByLabel('Vorlage').selectOption({ label: 'Willkommensgruß' })
+    await save.click()
+
+    const preview = page.getByRole('dialog', { name: /Vorschau: Begrüßung ausgewählter Mitglieder/ })
+    await expect(preview).toContainText('2 adressierbare Empfänger')
+    await expect(preview).toContainText('Ada Lovelace · ada@example.invalid')
+    await expect(preview).toContainText('Grace Hopper · grace@example.invalid')
+    await expect(preview).not.toContainText('office@example.invalid')
+    await preview.getByRole('button', { name: 'Schließen' }).click()
+
+    const campaignRow = page.getByRole('row', { name: /Begrüßung ausgewählter Mitglieder/ })
+    await expect(campaignRow).toContainText('Entwurf')
+    await campaignRow.getByRole('button', { name: 'Senden', exact: true }).click()
+    const sendDialog = page.getByRole('dialog', { name: 'Kampagne senden.' })
+    await expect(sendDialog.getByRole('button', { name: 'Versand starten' })).toBeDisabled()
+    await sendDialog.getByRole('checkbox', { name: 'Versand ausdrücklich bestätigen' }).check()
+    await sendDialog.getByRole('button', { name: 'Versand starten' }).click()
+    await expect(campaignRow).toContainText('Versendet')
+
+    await openCommunication(page, 'Email Logs')
+    await expect(page.getByRole('row', { name: /ada@example\.invalid.*Willkommen Ada.*Gesendet/ })).toBeVisible()
+    await expect(page.getByRole('row', { name: /grace@example\.invalid.*Willkommen Grace.*Gesendet/ })).toBeVisible()
+    await expect(page.getByRole('row', { name: /office@example\.invalid/ })).toHaveCount(0)
+  })
+
   /** Prüft das Löschen von Kampagne und Vorlage über die Oberfläche. */
   test('Kampagne und Vorlage löschen', async ({ page }) => {
     const members = new MembersListPage(page)

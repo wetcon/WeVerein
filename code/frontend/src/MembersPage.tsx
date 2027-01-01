@@ -338,6 +338,106 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return await response.json() as T
 }
 
+/** Sucht einen vereinsinternen Zahler und speichert die direkte Zuordnung oder Selbstzahlung. */
+function MemberPayerEditor({ member, onSaved }: {
+  member: MemberProfile
+  onSaved: (payerMemberId: string | null, payerMemberName: string | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [matches, setMatches] = useState<Member[]>([])
+  const [selection, setSelection] = useState('')
+  const [searchMessage, setSearchMessage] = useState('')
+  const [error, setError] = useState('')
+  const [working, setWorking] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  /** Lädt passende Mitglieder über die vorhandene Mitgliedersuche. */
+  async function searchPayers(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setWorking(true)
+    setError('')
+    setSearchMessage('')
+    setMatches([])
+    setSelection('')
+    try {
+      const query = new URLSearchParams({ search: search.trim(), pageSize: '100' })
+      const result = await requestJson<MemberResponse>(`/api/members?${query}`)
+      const candidates = result.items.filter((item) => item.memberId !== member.memberId)
+      setMatches(candidates)
+      if (result.totalCount > result.items.length) {
+        setSearchMessage('Verfeinern Sie die Suche, um weitere passende Mitglieder zu finden.')
+      } else if (candidates.length === 0) {
+        setSearchMessage('Keine anderen Mitglieder gefunden.')
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Mitglieder konnten nicht gesucht werden.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  /** Speichert erst nach ausdrücklicher Auswahl; das Backend prüft die Zuordnung. */
+  async function savePayer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const payer = matches.find((item) => item.memberId === selection)
+    if (working || (!payer && selection !== 'self')) return
+    setWorking(true)
+    setError('')
+    try {
+      const result = await requestJson<{ payerMemberId: string | null }>(`/api/contributions/members/${encodeURIComponent(member.memberId)}/payer`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payerMemberId: payer?.memberId ?? null, externalPayerId: null }),
+      })
+      onSaved(result.payerMemberId, payer ? displayName(payer) : null)
+      setOpen(false)
+      setSaved(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Der Zahler konnte nicht gespeichert werden.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return <>
+    <div><button className="dt-btn dt-btn--secondary" type="button" aria-expanded={open} disabled={working} onClick={() => {
+      setOpen(!open)
+      setSearch('')
+      setMatches([])
+      setSelection('')
+      setSearchMessage('')
+      setError('')
+      setSaved(false)
+    }}>{open ? 'Zahlerbearbeitung schließen' : 'Zahlendes Mitglied ändern'}</button></div>
+    {open && <>
+      <form className="member-inline-form" onSubmit={(event) => void searchPayers(event)}>
+        <label className="dt-field">
+          <span className="dt-field__label">Zahlendes Mitglied suchen</span>
+          <input className="dt-input" type="search" value={search} disabled={working} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <div><button className="dt-btn dt-btn--secondary" type="submit" disabled={working}>Mitglieder suchen</button></div>
+      </form>
+      {searchMessage && <p role="status">{searchMessage}</p>}
+      <form className="member-inline-form" onSubmit={(event) => void savePayer(event)}>
+        <label className="dt-field">
+          <span className="dt-field__label">Zahler auswählen</span>
+          <select className="dt-select" required value={selection} disabled={working} onChange={(event) => setSelection(event.target.value)}>
+            <option value="">Bitte auswählen</option>
+            {(member.payerMemberId || member.externalPayerId) && <option value="self">Selbstzahlung</option>}
+            {matches.map((item) => <option key={item.memberId} value={item.memberId}>
+              {displayName(item)}{item.memberNumber !== null ? ` · Nr. ${item.memberNumber}` : ''}
+            </option>)}
+          </select>
+        </label>
+        <div><button className="dt-btn dt-btn--primary" type="submit" disabled={working || !selection}>Zahler speichern</button></div>
+      </form>
+      {error && <p className="dt-error" role="alert">{error}</p>}
+    </>}
+    {saved && <p className="dt-success" role="status">Die Zahlendenzuordnung wurde gespeichert.</p>}
+  </>
+}
+
 function addQueryValues(query: URLSearchParams, name: string, values: string[]) {
   for (const value of values) query.append(name, value)
 }
@@ -1385,6 +1485,12 @@ function MembersPage({
                               <div><dt>Zahlendes Mitglied</dt><dd>{profile.payerMemberId && profile.payerMemberName ? renderMemberProfileLink(profile.payerMemberId, profile.payerMemberName) : profile.externalPayerName ? `${profile.externalPayerName} (extern)` : 'Selbstzahlung'}</dd></div>
                               <div><dt>Zahlt für andere Mitglieder</dt><dd>{profile.paysForOthers ? (profile.paidForMembers.length > 0 ? profile.paidForMembers.map((item, index) => <span key={item.memberId}>{index > 0 && ', '}{renderMemberProfileLink(item.memberId, item.name)}</span>) : 'Ja') : 'Nein'}</dd></div>
                             </dl>
+                            {canWrite && <MemberPayerEditor key={profile.memberId} member={profile} onSaved={(payerMemberId, payerMemberName) => {
+                              setProfile((current) => current?.memberId === profile.memberId
+                                ? { ...current, payerMemberId, payerMemberName, externalPayerId: null, externalPayerName: null }
+                                : current)
+                              setRefreshVersion((version) => version + 1)
+                            }} />}
                             {profile.oldMemberNumberConflict && <p className="dt-error">Für die alte Mitgliedsnummer besteht ein offener Migrationskonflikt. Prüfen Sie die Details unter Datenqualität.</p>}
                           </section>
                         ))}

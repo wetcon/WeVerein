@@ -25,6 +25,35 @@ test.describe('S3 Zahlendes Mitglied zuordnen', () => {
     await expect(page.getByLabel('Zahler auswählen')).toHaveValue('10000000-0000-0000-0000-000000000009')
   })
 
+  /** Prüft die direkte Zuordnung und die Rückkehr zur Selbstzahlung im Mitgliederprofil (AK 18). */
+  test('Zahler direkt im Mitgliederprofil ändern', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    await members.search('Ada Lovelace')
+    await members.openProfile('Ada Lovelace')
+
+    const profile = page.getByRole('region', { name: 'Mitgliederprofil' })
+    const payerLink = profile.getByRole('link', { name: 'Grace Hopper' })
+    const changePayer = profile.getByRole('button', { name: 'Zahlendes Mitglied ändern' })
+    const savePayer = profile.getByRole('button', { name: 'Zahler speichern' })
+    await changePayer.click()
+    await expect(savePayer).toBeDisabled()
+    await profile.getByLabel('Zahlendes Mitglied suchen').fill('Grace')
+    await profile.getByRole('button', { name: 'Mitglieder suchen' }).click()
+    await profile.getByLabel('Zahler auswählen').selectOption('10000000-0000-0000-0000-000000000009')
+    await savePayer.click()
+    await expect(payerLink).toBeVisible()
+    await page.reload()
+    await expect(payerLink).toBeVisible()
+
+    await changePayer.click()
+    await profile.getByLabel('Zahler auswählen').selectOption({ label: 'Selbstzahlung' })
+    await savePayer.click()
+    await expect(profile.getByText('Selbstzahlung', { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(profile.getByText('Selbstzahlung', { exact: true })).toBeVisible()
+  })
+
   /**
    * Deckt ab:
    * - AK 12: Das Mitgliederprofil zeigt das zahlende Mitglied oder die Selbstzahlung.

@@ -350,4 +350,102 @@ test.describe('Kursverwaltung', () => {
       await grace.context.close()
     }
   })
+
+  test('Mitglied bucht eine Person der Zahlergemeinschaft mit', async ({ page, browser }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const memberSearch = await page.request.get('/api/members?search=Ada&pageSize=10')
+    expect(memberSearch.ok()).toBeTruthy()
+    const ada = (await memberSearch.json() as { items: { memberId: string; firstName: string }[] }).items
+      .find((item) => item.firstName === 'Ada')!
+    const graceSearch = await page.request.get('/api/members?search=Grace&pageSize=10')
+    expect(graceSearch.ok()).toBeTruthy()
+    const grace = (await graceSearch.json() as { items: { memberId: string; firstName: string }[] }).items
+      .find((item) => item.firstName === 'Grace')!
+    const payerResponse = await page.request.put(`/api/contributions/members/${grace.memberId}/payer`, {
+      data: { payerMemberId: ada.memberId, externalPayerId: null },
+    })
+    expect(payerResponse.ok()).toBeTruthy()
+    const courseId = await createPublishedCourse(page.request, 'Zahlergemeinschaftskurs', 3)
+
+    const adaPortal = await openMemberPortal(browser, page, 'ada@example.invalid')
+    try {
+      await adaPortal.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await adaPortal.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      const item = adaPortal.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Zahlergemeinschaftskurs' })
+      await item.getByRole('button', { name: 'Anmelden' }).click()
+      const sheet = adaPortal.page.getByRole('dialog', { name: 'Zahlergemeinschaftskurs' })
+      await expect(sheet).toContainText('Weitere Personen der Zahlergemeinschaft mitbuchen')
+      await sheet.getByLabel(/Grace Hopper/).check()
+      await sheet.getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(adaPortal.page.getByRole('status').filter({ hasText: 'Die Kursanmeldung wurde bestätigt.' })).toBeVisible()
+      await expect(item).toContainText('Grace Hopper')
+      await expect(item).toContainText('Bestätigt')
+
+      const enrollments = await (await page.request.get(`/api/courses/${courseId}/enrollments`)).json() as
+        { participantName: string; status: string }[]
+      expect(enrollments.some((entry) => entry.participantName === 'Ada Lovelace' && entry.status === 'Confirmed')).toBeTruthy()
+      expect(enrollments.some((entry) => entry.participantName === 'Grace Hopper' && entry.status === 'Confirmed')).toBeTruthy()
+
+      // Bereits angemeldet: eine weitere Person der Zahlergemeinschaft nachträglich mitbuchen.
+      const createMember = await page.request.post('/api/members', {
+        data: {
+          memberType: 'Person', firstName: 'Karl', lastName: 'Kind', birthDate: '2015-05-05',
+          address: { street: '1 Teststraße', city: 'Testort', postalCode: '12345' },
+          primaryEmail: 'karl@example.invalid', entryDate: '2020-01-01', status: 'Active',
+        },
+      })
+      expect(createMember.ok()).toBeTruthy()
+      const karl = await createMember.json() as { memberId: string }
+      const karlPayer = await page.request.put(`/api/contributions/members/${karl.memberId}/payer`, {
+        data: { payerMemberId: ada.memberId, externalPayerId: null },
+      })
+      expect(karlPayer.ok()).toBeTruthy()
+      await adaPortal.page.reload()
+      await adaPortal.page.getByRole('navigation', { name: 'Mitgliederbereich' }).getByRole('button', { name: 'Termine', exact: true }).click()
+      await adaPortal.page.getByRole('navigation', { name: 'Termine und Kurse' }).getByRole('button', { name: 'Kurse' }).click()
+      const laterItem = adaPortal.page.getByRole('region', { name: 'Kurse im Mitgliederbereich' }).getByRole('listitem').filter({ hasText: 'Zahlergemeinschaftskurs' })
+      await laterItem.getByRole('button', { name: 'Personen mitbuchen' }).click()
+      const laterSheet = adaPortal.page.getByRole('dialog', { name: 'Zahlergemeinschaftskurs' })
+      await expect(laterSheet).toContainText('bereits angemeldet')
+      await laterSheet.getByLabel(/Karl Kind/).check()
+      await laterSheet.getByRole('button', { name: 'Kursanmeldung absenden' }).click()
+      await expect(adaPortal.page.getByRole('status').filter({ hasText: 'Die Kursanmeldung wurde bestätigt.' })).toBeVisible()
+      await expect(laterItem).toContainText('Karl Kind')
+    } finally {
+      await adaPortal.context.close()
+    }
+  })
+
+  test('Beendete Kurse lassen sich im Kursprogramm ausblenden', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const endedStart = new Date(Date.now() - 10 * 86_400_000)
+    const endedResponse = await page.request.post('/api/courses', {
+      data: {
+        title: 'Beendeter Kurs', description: 'Bereits vorbei', category: 'Sport', memberPrice: 25, externalPrice: 40,
+        currency: 'EUR', minParticipants: 1, maxParticipants: 5,
+        registrationDeadline: new Date(Date.now() - 15 * 86_400_000).toISOString(),
+        cancellationFee: 0, requiresParticipationProof: false, isPublished: true,
+        sessions: [{ title: 'Einheit 1', startsAt: endedStart.toISOString(), endsAt: new Date(endedStart.getTime() + 3_600_000).toISOString() }],
+        leaderAdministratorIds: [], formFields: [],
+      },
+    })
+    expect(endedResponse.ok()).toBeTruthy()
+    await createPublishedCourse(page.request, 'Zukunftskurs', 5)
+
+    await page.goto(new URL('/?bereich=kurse&kursabschnitt=program', page.url()).toString())
+    await expect(page.getByRole('heading', { name: 'Kursprogramm.' })).toBeVisible()
+    const filter = page.getByLabel('Beendete Kurse ausblenden')
+    await expect(filter).toBeChecked()
+    const table = page.getByRole('region', { name: 'Kursprogramm' })
+    await expect(table.getByRole('row', { name: /Zukunftskurs/ })).toBeVisible()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toHaveCount(0)
+
+    await filter.uncheck()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toBeVisible()
+
+    await filter.check()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toHaveCount(0)
+  })
 })

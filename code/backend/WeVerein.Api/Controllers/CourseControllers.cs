@@ -443,7 +443,16 @@ public sealed class MemberCoursesController(ICourseService courses) : Controller
         return Ok(await courses.GetMemberCoursesAsync(accountId, cancellationToken));
     }
 
-    /// <summary>Liefert die eigenen Kursbuchungen des Mitglieds.</summary>
+    /// <summary>Liefert die auswählbaren Personen der Zahlergemeinschaft des Mitglieds.</summary>
+    [HttpGet("payer-group")]
+    public async Task<ActionResult<IReadOnlyList<MemberPayerGroupMemberResponse>>> PayerGroup(CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await courses.GetMemberPayerGroupAsync(accountId, cancellationToken));
+    }
+
+    /// <summary>Liefert die eigenen Kursbuchungen und die Buchungen für Personen der Zahlergemeinschaft.</summary>
     [HttpGet("my")]
     public async Task<ActionResult<IReadOnlyList<MemberCourseEnrollmentResponse>>> My(CancellationToken cancellationToken)
     {
@@ -452,7 +461,7 @@ public sealed class MemberCoursesController(ICourseService courses) : Controller
         return Ok(await courses.GetMemberEnrollmentsAsync(accountId, cancellationToken));
     }
 
-    /// <summary>Bucht einen Kurs als Mitglied ausschließlich für sich selbst.</summary>
+    /// <summary>Bucht einen Kurs als Mitglied für sich selbst oder eine Person der Zahlergemeinschaft.</summary>
     [HttpPost("{courseId:guid}/enrollments")]
     public async Task<ActionResult<MemberCourseEnrollmentResponse>> Enroll(
         Guid courseId, MemberCourseEnrollmentRequest? request, CancellationToken cancellationToken)
@@ -463,7 +472,7 @@ public sealed class MemberCoursesController(ICourseService courses) : Controller
         {
             var result = await courses.EnrollMemberAsync(accountId, new MemberCourseEnrollmentRequest
             {
-                CourseId = courseId, Answers = request?.Answers
+                CourseId = courseId, Answers = request?.Answers, TargetMemberId = request?.TargetMemberId
             }, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, result);
         }
@@ -478,7 +487,7 @@ public sealed class MemberCoursesController(ICourseService courses) : Controller
         }
     }
 
-    /// <summary>Storniert eine eigene Kursbuchung.</summary>
+    /// <summary>Storniert eine eigene Kursbuchung oder eine Buchung für eine Person der Zahlergemeinschaft.</summary>
     [HttpPost("enrollments/{enrollmentId:guid}/cancel")]
     public async Task<ActionResult<MemberCourseEnrollmentResponse>> Cancel(
         Guid enrollmentId, CancellationToken cancellationToken)

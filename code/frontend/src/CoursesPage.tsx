@@ -209,6 +209,7 @@ export default function CoursesPage({
     return value === 'participants' || value === 'runs' || value === 'emailLogs' ? value : 'program'
   })
   const [courses, setCourses] = useState<Course[]>([])
+  const [hideEndedCourses, setHideEndedCourses] = useState(true)
   const [leaders, setLeaders] = useState<Leader[]>([])
   const [locations, setLocations] = useState<LocationItem[]>([])
   const [embed, setEmbed] = useState<EmbedSettings | null>(null)
@@ -489,6 +490,11 @@ export default function CoursesPage({
   }
 
   const categories = [...new Set(courses.map((course) => course.category).filter((value): value is string => !!value))].sort()
+  const now = Date.now()
+  const isCourseEnded = (course: Course) => course.sessions.length > 0 &&
+    Math.max(...course.sessions.map((session) => new Date(session.endsAt).getTime())) <= now
+  const visibleCourses = hideEndedCourses ? courses.filter((course) => !isCourseEnded(course)) : courses
+  const endedCourseCount = courses.filter(isCourseEnded).length
   const embedBase = embed ? `${window.location.origin}/?kurse=${encodeURIComponent(embed.organizationId)}` : ''
   const embedUrl = embedBase
     ? embedFilterType === 'category' && embedFilterValue ? `${embedBase}&kategorie=${encodeURIComponent(embedFilterValue)}`
@@ -625,10 +631,13 @@ export default function CoursesPage({
           </section>}
 
           <section className="dt-tablecard" aria-label="Kursprogramm">
-            <div className="dt-tablecard__head"><span>{courses.length} Kurse</span></div>
-            {loading ? <p role="status">Kurse werden geladen.</p> : courses.length === 0 ? <p className="dt-muted">Keine Kurse vorhanden.</p> : <div className="dt-table-scroll"><table className="dt-table">
+            <div className="dt-tablecard__head">
+              <span>{visibleCourses.length} Kurse{hideEndedCourses && endedCourseCount > 0 ? ` · ${endedCourseCount} beendete ausgeblendet` : ''}</span>
+              <label className="dt-check"><input type="checkbox" checked={hideEndedCourses} onChange={(event) => setHideEndedCourses(event.target.checked)} />Beendete Kurse ausblenden</label>
+            </div>
+            {loading ? <p role="status">Kurse werden geladen.</p> : visibleCourses.length === 0 ? <p className="dt-muted">{courses.length === 0 ? 'Keine Kurse vorhanden.' : 'Keine Kurse mit den aktuellen Filtern gefunden.'}</p> : <div className="dt-table-scroll"><table className="dt-table">
               <thead><tr><th>Titel</th><th>Kategorie</th><th>Termine</th><th>Mitgliederpreis</th><th>Externenpreis</th><th>Plätze</th><th>Status</th><th>Aktionen</th></tr></thead>
-              <tbody>{courses.map((course) => <tr key={course.courseId}>
+              <tbody>{visibleCourses.map((course) => <tr key={course.courseId}>
                 <td className="dt-cell-strong">{course.title}{course.leaderNames.length > 0 && <span className="dt-muted"> · Leitung: {course.leaderNames.join(', ')}</span>}</td>
                 <td>{course.category ?? '–'}</td>
                 <td>{course.sessions.length} Termine<br /><span className="dt-muted">{displayDateTime(course.sessions[0]?.startsAt ?? null)}</span></td>
@@ -693,7 +702,7 @@ export default function CoursesPage({
                 <option value="">Kategorie wählen</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}
               </select></label>}
               {embedFilterType === 'course' && <label className="dt-field"><span className="dt-field__label">Kurs</span><select className="dt-select" value={embedFilterValue} onChange={(event) => setEmbedFilterValue(event.target.value)}>
-                <option value="">Kurs wählen</option>{courses.map((course) => <option key={course.courseId} value={course.courseId}>{course.title}</option>)}
+                <option value="">Kurs wählen</option>{visibleCourses.map((course) => <option key={course.courseId} value={course.courseId}>{course.title}</option>)}
               </select></label>}
             </div>
             <label className="dt-field"><span className="dt-field__label">Direktlink</span><input className="dt-input" readOnly value={embedUrl} aria-label="Direktlink zur Kursansicht" /></label>

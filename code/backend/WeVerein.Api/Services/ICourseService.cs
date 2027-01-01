@@ -81,15 +81,19 @@ public interface ICourseService
     Task<IReadOnlyList<MemberAvailableCourseResponse>> GetMemberCoursesAsync(
         Guid memberAccountId, CancellationToken cancellationToken);
 
-    /// <summary>Liefert die eigenen Kursbuchungen des angemeldeten Mitglieds.</summary>
+    /// <summary>Liefert die auswählbaren Personen der Zahlergemeinschaft des angemeldeten Mitglieds.</summary>
+    Task<IReadOnlyList<MemberPayerGroupMemberResponse>> GetMemberPayerGroupAsync(
+        Guid memberAccountId, CancellationToken cancellationToken);
+
+    /// <summary>Liefert die eigenen Kursbuchungen und die Buchungen für Personen der Zahlergemeinschaft.</summary>
     Task<IReadOnlyList<MemberCourseEnrollmentResponse>> GetMemberEnrollmentsAsync(
         Guid memberAccountId, CancellationToken cancellationToken);
 
-    /// <summary>Bucht einen Kurs als Mitglied ausschließlich für sich selbst zum Mitgliederpreis.</summary>
+    /// <summary>Bucht einen Kurs als Mitglied für sich selbst oder eine Person der Zahlergemeinschaft zum Mitgliederpreis.</summary>
     Task<MemberCourseEnrollmentResponse> EnrollMemberAsync(
         Guid memberAccountId, MemberCourseEnrollmentRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Storniert eine eigene Kursbuchung und stößt das Nachrücken an.</summary>
+    /// <summary>Storniert eine eigene Kursbuchung oder eine Buchung für eine Person der Zahlergemeinschaft und stößt das Nachrücken an.</summary>
     Task<MemberCourseEnrollmentResponse?> CancelMemberEnrollmentAsync(
         Guid memberAccountId, Guid enrollmentId, CancellationToken cancellationToken);
 

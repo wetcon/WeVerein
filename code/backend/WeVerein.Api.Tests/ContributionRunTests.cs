@@ -772,6 +772,48 @@ public sealed class ContributionRunTests
             .SingleAsync(item => item.MemberId == memberIds[0])).Status);
     }
 
+    /// <summary>Prüft, dass der Beitragslauf den aktuellen Jahresbetrag der Beitragsgruppe verwendet und Änderungen am Beitrag sich beim nächsten Lauf auswirken.</summary>
+    [Fact]
+    public async Task RunUsesCurrentContributionGroupAmountAfterChange()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = CreateDatabase(connection);
+        await db.Database.MigrateAsync();
+        var (organizationId, actorId, memberIds) = await SeedAsync(db, 1);
+        var year = TestYear();
+        var runGroup = AddRunGroup(db, organizationId, "Hauptverein", isMainGroup: true);
+        var fee = AddGroup(db, organizationId, "Hauptbeitrag", 100m, scope: "Main");
+        var assignment = new ContributionGroupAssignment
+        {
+            ContributionGroupAssignmentId = Guid.NewGuid(), OrganizationId = organizationId,
+            MemberId = memberIds[0], ContributionGroupId = fee.ContributionGroupId, GroupId = runGroup.GroupId,
+            ValidFrom = new DateOnly(year - 2, 1, 1), AnnualAmountAtAssignment = 100m,
+            EntryRuleAtAssignment = "FullYear", CurrencyAtAssignment = "EUR"
+        };
+        db.ContributionGroupAssignments.Add(assignment);
+        AddReadyPayer(db, organizationId, memberIds[0], 0);
+        await db.SaveChangesAsync();
+        var service = new ContributionRunService(db, new FakeNotificationSender());
+
+        var firstRun = await service.CreateAsync(organizationId, actorId,
+            new(runGroup.GroupId, year, "PerPayer", CollectionDate(), null), default);
+        Assert.Equal(100m, Assert.Single(firstRun.Claims).Amount);
+
+        // Beitragsdefinition ändern; die Zuordnung behält ihren alten Schnappschuss.
+        fee.AnnualAmount = 150m;
+        await db.SaveChangesAsync();
+        var secondRun = await service.CreateAsync(organizationId, actorId,
+            new(runGroup.GroupId, year, "PerPayer", CollectionDate(), null), default);
+        Assert.Equal(150m, Assert.Single(secondRun.Claims).Amount);
+        var storedClaim = await db.ContributionClaims.AsNoTracking()
+            .SingleAsync(item => item.MemberId == memberIds[0] && item.ContributionYear == year);
+        Assert.Equal(150m, storedClaim.Amount);
+        Assert.Equal(100m, (await db.ContributionGroupAssignments.AsNoTracking()
+            .SingleAsync(item => item.ContributionGroupAssignmentId == assignment.ContributionGroupAssignmentId))
+            .AnnualAmountAtAssignment);
+    }
+
     /// <summary>Erzeugt eine isolierte SQLite-Datenbank für Beitragslauftests.</summary>
     private static WeVereinDbContext CreateDatabase(SqliteConnection connection) =>
         new(new DbContextOptionsBuilder<WeVereinDbContext>().UseSqlite(connection).Options);

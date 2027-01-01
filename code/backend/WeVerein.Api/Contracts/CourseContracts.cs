@@ -275,13 +275,24 @@ public sealed record MemberCourseEnrollmentResponse(
     DateTimeOffset? ConfirmedAt,
     DateTimeOffset? CancelledAt,
     IReadOnlyList<CourseSessionResponse> Sessions,
-    IReadOnlyDictionary<string, string?> Answers);
+    IReadOnlyDictionary<string, string?> Answers,
+    string? ParticipantName = null,
+    Guid? TargetMemberId = null,
+    bool IsPayerGroupMember = false);
 
-/// <summary>Bucht einen Kurs als angemeldetes Mitglied für sich selbst.</summary>
+/// <summary>Beschreibt eine auswählbare Person der Zahlergemeinschaft eines Mitglieds.</summary>
+public sealed record MemberPayerGroupMemberResponse(
+    Guid MemberId,
+    string DisplayName,
+    string? MemberNumber);
+
+/// <summary>Bucht einen Kurs als angemeldetes Mitglied für sich selbst oder eine Person der Zahlergemeinschaft.</summary>
 public sealed class MemberCourseEnrollmentRequest
 {
     public Guid CourseId { get; init; }
     public IReadOnlyDictionary<string, string?>? Answers { get; init; }
+    /// <summary>Optionale Zielperson der Zahlergemeinschaft; ohne Angabe bucht das Mitglied für sich selbst.</summary>
+    public Guid? TargetMemberId { get; init; }
 }
 
 /// <summary>Erstellt einen gebündelten Kurslauf für offene Kursgebühren.</summary>

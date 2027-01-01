@@ -654,21 +654,40 @@ public sealed class CourseService(
         return result.OrderBy(item => item.Sessions.Min(session => session.StartsAt)).ThenBy(item => item.Title).ToArray();
     }
 
-    /// <summary>Liefert alle eigenen Kursbuchungen des Mitglieds einschließlich Status und Fristen.</summary>
+    /// <summary>Liefert die auswählbaren Personen der Zahlergemeinschaft des Mitglieds nach dem Zahlungsbezug.</summary>
+    public async Task<IReadOnlyList<MemberPayerGroupMemberResponse>> GetMemberPayerGroupAsync(
+        Guid memberAccountId, CancellationToken cancellationToken)
+    {
+        var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        var groupIds = await LoadPayerGroupMemberIdsAsync(account.OrganizationId, account.MemberId, cancellationToken);
+        var members = await db.Members.AsNoTracking()
+            .Where(item => item.OrganizationId == account.OrganizationId &&
+                           groupIds.Contains(item.MemberId) && !item.IsDeleted)
+            .ToListAsync(cancellationToken);
+        return members
+            .Select(item => new MemberPayerGroupMemberResponse(item.MemberId, MemberName(item),
+                item.MemberNumber?.ToString(CultureInfo.InvariantCulture)))
+            .OrderBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+    }
+
+    /// <summary>Liefert alle Kursbuchungen des Mitglieds und die Buchungen für Personen seiner Zahlergemeinschaft.</summary>
     public async Task<IReadOnlyList<MemberCourseEnrollmentResponse>> GetMemberEnrollmentsAsync(
         Guid memberAccountId, CancellationToken cancellationToken)
     {
         var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        var groupIds = await LoadPayerGroupMemberIdsAsync(account.OrganizationId, account.MemberId, cancellationToken);
         var enrollments = await db.CourseEnrollments.AsNoTracking().Where(item =>
-            item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId)
+            item.OrganizationId == account.OrganizationId && item.MemberId != null &&
+            groupIds.Contains(item.MemberId.Value))
             .OrderByDescending(item => item.CreatedAt).ToListAsync(cancellationToken);
         var result = new List<MemberCourseEnrollmentResponse>(enrollments.Count);
         foreach (var enrollment in enrollments)
-            result.Add(await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken));
+            result.Add(await BuildMemberEnrollmentResponseAsync(enrollment, account.MemberId, cancellationToken));
         return result;
     }
 
-    /// <summary>Bucht einen Kurs für das angemeldete Mitglied selbst zum Mitgliederpreis.</summary>
+    /// <summary>Bucht einen Kurs für das angemeldete Mitglied selbst oder eine Person seiner Zahlergemeinschaft zum Mitgliederpreis.</summary>
     public async Task<MemberCourseEnrollmentResponse> EnrollMemberAsync(
         Guid memberAccountId, MemberCourseEnrollmentRequest request, CancellationToken cancellationToken)
     {
@@ -685,17 +704,29 @@ public sealed class CourseService(
         var sessions = await LoadSessionsAsync(account.OrganizationId, course.CourseId, cancellationToken);
         if (sessions.Count == 0 || sessions.Max(item => item.EndsAt) <= now)
             throw new ArgumentException("Der Kurs ist bereits beendet.");
+        var groupIds = await LoadPayerGroupMemberIdsAsync(account.OrganizationId, account.MemberId, cancellationToken);
+        var targetMemberId = request.TargetMemberId ?? member.MemberId;
+        if (targetMemberId != member.MemberId && !groupIds.Contains(targetMemberId))
+            throw new ArgumentException("Die gewählte Person gehört nicht zu Ihrer Zahlergemeinschaft.");
+        var targetMember = targetMemberId == member.MemberId
+            ? member
+            : await db.Members.SingleOrDefaultAsync(item => item.OrganizationId == account.OrganizationId &&
+                item.MemberId == targetMemberId && !item.IsDeleted, cancellationToken);
+        if (targetMember is null)
+            throw new ArgumentException("Die gewählte Person ist nicht mehr verfügbar.");
         if (await db.CourseEnrollments.AnyAsync(item => item.OrganizationId == account.OrganizationId &&
-                item.CourseId == course.CourseId && item.MemberId == member.MemberId &&
+                item.CourseId == course.CourseId && item.MemberId == targetMember.MemberId &&
                 (item.Status == "Confirmed" || item.Status == "PendingConfirmation" ||
                  item.Status == "Waitlisted" || item.Status == "Offered"), cancellationToken))
-            throw new ArgumentException("Sie sind für diesen Kurs bereits angemeldet oder auf der Warteliste.");
+            throw new ArgumentException(targetMemberId == member.MemberId
+                ? "Sie sind für diesen Kurs bereits angemeldet oder auf der Warteliste."
+                : "Die gewählte Person ist für diesen Kurs bereits angemeldet oder auf der Warteliste.");
         var answers = NormalizeAnswers(course.FormFields, request.Answers);
         var payerAssignment = await db.ContributionPayerAssignments.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.OrganizationId == account.OrganizationId && item.MemberId == member.MemberId, cancellationToken);
-        Guid? payerMemberId = member.MemberId;
-        var payerName = MemberName(member);
-        var payerEmail = member.PrimaryEmail;
+            item.OrganizationId == account.OrganizationId && item.MemberId == targetMember.MemberId, cancellationToken);
+        Guid? payerMemberId = targetMember.MemberId;
+        var payerName = MemberName(targetMember);
+        var payerEmail = targetMember.PrimaryEmail;
         if (payerAssignment?.PayerMemberId is { } assignedPayerMemberId)
         {
             payerMemberId = assignedPayerMemberId;
@@ -721,10 +752,10 @@ public sealed class CourseService(
         var enrollment = new CourseEnrollment
         {
             CourseEnrollmentId = Guid.NewGuid(), OrganizationId = account.OrganizationId, CourseId = course.CourseId,
-            MemberId = member.MemberId, PriceAtEnrollment = course.MemberPrice, CancellationFee = 0,
+            MemberId = targetMember.MemberId, PriceAtEnrollment = course.MemberPrice, CancellationFee = 0,
             Currency = course.Currency, PayerMemberId = payerMemberId, PayerName = payerName,
             PayerEmail = payerEmail,
-            PayerInvoiceAddress = FormatAddress(member.Address?.Street, member.Address?.PostalCode, member.Address?.City),
+            PayerInvoiceAddress = FormatAddress(targetMember.Address?.Street, targetMember.Address?.PostalCode, targetMember.Address?.City),
             Answers = JsonSerializer.Serialize(answers), PaymentStatus = "Open", CreatedAt = now
         };
         var active = await CountActiveSpotsAsync(account.OrganizationId, course.CourseId, cancellationToken);
@@ -752,43 +783,45 @@ public sealed class CourseService(
             await transaction.CommitAsync(cancellationToken);
             await transaction.DisposeAsync();
         }
-        if (!string.IsNullOrWhiteSpace(member.PrimaryEmail))
+        if (!string.IsNullOrWhiteSpace(targetMember.PrimaryEmail))
         {
             var organizationName = await OrganizationNameAsync(account.OrganizationId, cancellationToken);
-            var values = NotificationPlaceholderValues.Create(organizationName, member.PrimaryEmail);
-            NotificationPlaceholderValues.SetMember(values, member);
+            var values = NotificationPlaceholderValues.Create(organizationName, targetMember.PrimaryEmail);
+            NotificationPlaceholderValues.SetMember(values, targetMember);
             values["Kurs"] = course.Title;
             if (enrollment.Status == "Confirmed")
             {
                 var fee = FormatMoney(course.MemberPrice, course.Currency);
                 values["Kursgebühr"] = fee;
-                var body = $"Guten Tag {MemberName(member)},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ ist bestätigt.\r\n" +
+                var body = $"Guten Tag {MemberName(targetMember)},\r\n\r\nIhre Anmeldung für den Kurs „{course.Title}“ ist bestätigt.\r\n" +
                     $"Teilnahmegebühr: {fee}\r\n\r\n{organizationName}";
                 await SendCourseNotificationEmailAsync(account.OrganizationId, "CourseRegistrationConfirmed", values,
-                    member.PrimaryEmail, "Kursanmeldung bestätigt", body,
+                    targetMember.PrimaryEmail, "Kursanmeldung bestätigt", body,
                     enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
             }
             else
             {
-                var body = $"Guten Tag {MemberName(member)},\r\n\r\n der Kurs „{course.Title}“ ist ausgebucht. Sie stehen auf der Warteliste.\r\n\r\n" +
+                var body = $"Guten Tag {MemberName(targetMember)},\r\n\r\n der Kurs „{course.Title}“ ist ausgebucht. Sie stehen auf der Warteliste.\r\n\r\n" +
                     $"{organizationName}";
                 await SendCourseNotificationEmailAsync(account.OrganizationId, "CourseWaitlistRegistration", values,
-                    member.PrimaryEmail, "Kursanmeldung auf der Warteliste", body,
+                    targetMember.PrimaryEmail, "Kursanmeldung auf der Warteliste", body,
                     enrollment.CourseEnrollmentId, "CourseEnrollment", cancellationToken);
             }
         }
         await db.SaveChangesAsync(cancellationToken);
-        return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
+        return await BuildMemberEnrollmentResponseAsync(enrollment, account.MemberId, cancellationToken);
     }
 
-    /// <summary>Storniert eine eigene Buchung und berechnet den einheitlichen Stornobetrag nur für bestätigte Plätze.</summary>
+    /// <summary>Storniert eine eigene Buchung oder eine Buchung für eine Person der Zahlergemeinschaft und berechnet den Stornobetrag nur für bestätigte Plätze.</summary>
     public async Task<MemberCourseEnrollmentResponse?> CancelMemberEnrollmentAsync(
         Guid memberAccountId, Guid enrollmentId, CancellationToken cancellationToken)
     {
         var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
+        var groupIds = await LoadPayerGroupMemberIdsAsync(account.OrganizationId, account.MemberId, cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
-            item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId &&
+            item.OrganizationId == account.OrganizationId && item.MemberId != null &&
+            groupIds.Contains(item.MemberId.Value) &&
             item.CourseEnrollmentId == enrollmentId, cancellationToken);
         if (enrollment is null) return null;
         await db.Entry(enrollment).ReloadAsync(cancellationToken);
@@ -806,7 +839,7 @@ public sealed class CourseService(
         await SendCancellationEmailAsync(course, enrollment, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (wasHoldingSpot) await PromoteWaitlistAsync(course, DateTimeOffset.UtcNow, cancellationToken);
-        return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
+        return await BuildMemberEnrollmentResponseAsync(enrollment, account.MemberId, cancellationToken);
     }
 
     /// <summary>Bestätigt einen nachgerückten Platz innerhalb der 24-Stunden-Frist.</summary>
@@ -815,12 +848,14 @@ public sealed class CourseService(
     {
         var (account, _) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
         await using var transaction = await OrganizationWriteLock.BeginAsync(db, account.OrganizationId, cancellationToken);
+        var groupIds = await LoadPayerGroupMemberIdsAsync(account.OrganizationId, account.MemberId, cancellationToken);
         var enrollment = await db.CourseEnrollments.SingleOrDefaultAsync(item =>
-            item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId &&
+            item.OrganizationId == account.OrganizationId && item.MemberId != null &&
+            groupIds.Contains(item.MemberId.Value) &&
             item.CourseEnrollmentId == enrollmentId, cancellationToken);
         if (enrollment is null) return null;
         await db.Entry(enrollment).ReloadAsync(cancellationToken);
-        if (enrollment.Status == "Confirmed") return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
+        if (enrollment.Status == "Confirmed") return await BuildMemberEnrollmentResponseAsync(enrollment, account.MemberId, cancellationToken);
         if (enrollment.Status != "Offered")
             throw new InvalidOperationException("Für diese Buchung liegt kein zu bestätigender Platz vor.");
         var now = DateTimeOffset.UtcNow;
@@ -846,7 +881,7 @@ public sealed class CourseService(
             throw new InvalidOperationException("Die Frist zum Bestätigen des Platzes ist abgelaufen.");
         }
         await ConfirmEnrollmentAsync(enrollment, course, now, organizationName, transaction, cancellationToken);
-        return await BuildMemberEnrollmentResponseAsync(enrollment, cancellationToken);
+        return await BuildMemberEnrollmentResponseAsync(enrollment, account.MemberId, cancellationToken);
     }
 
     /// <summary>Verarbeitet abgelaufene Reservierungen, Nachrückfristen und die Kontaktlöschung nach Kursende.</summary>
@@ -1287,21 +1322,60 @@ public sealed class CourseService(
         return result;
     }
 
-    /// <summary>Erstellt die Antwort für eine eigene Kursbuchung in der Mitglieder-App.</summary>
+    /// <summary>Erstellt die Antwort für eine Kursbuchung der Mitglieder-App mit Teilnehmerkennzeichnung.</summary>
     private async Task<MemberCourseEnrollmentResponse> BuildMemberEnrollmentResponseAsync(
-        CourseEnrollment enrollment, CancellationToken cancellationToken)
+        CourseEnrollment enrollment, Guid viewerMemberId, CancellationToken cancellationToken)
     {
         var course = await db.Courses.AsNoTracking().SingleOrDefaultAsync(item =>
             item.OrganizationId == enrollment.OrganizationId && item.CourseId == enrollment.CourseId, cancellationToken);
         var sessions = await LoadSessionsAsync(enrollment.OrganizationId, enrollment.CourseId, cancellationToken);
         var amountDue = enrollment.Status == "Cancelled" ? enrollment.CancellationFee : enrollment.PriceAtEnrollment;
+        var targetMember = enrollment.MemberId is { } memberId
+            ? await db.Members.AsNoTracking().SingleOrDefaultAsync(item =>
+                item.OrganizationId == enrollment.OrganizationId && item.MemberId == memberId, cancellationToken)
+            : null;
+        var isGroupMember = enrollment.MemberId is { } bookedMemberId && bookedMemberId != viewerMemberId;
         return new MemberCourseEnrollmentResponse(
             enrollment.CourseEnrollmentId, enrollment.CourseId, course?.Title ?? "Unbekannter Kurs",
             course?.Category,
             course is null ? null : await LoadLocationNameAsync(enrollment.OrganizationId, course.LocationId, course.LocationText, cancellationToken),
             enrollment.Status, enrollment.PriceAtEnrollment, enrollment.CancellationFee, amountDue, enrollment.Currency,
             enrollment.PaymentStatus, enrollment.PaidAt, enrollment.OfferExpiresAt, enrollment.CreatedAt,
-            enrollment.ConfirmedAt, enrollment.CancelledAt, sessions, ParseAnswers(enrollment.Answers));
+            enrollment.ConfirmedAt, enrollment.CancelledAt, sessions, ParseAnswers(enrollment.Answers),
+            targetMember is null ? null : MemberName(targetMember),
+            enrollment.MemberId,
+            isGroupMember);
+    }
+
+    /// <summary>Ermittelt die Mitgliedskennungen der Zahlergemeinschaft eines Mitglieds über die Zahlendenzuordnung.</summary>
+    private async Task<HashSet<Guid>> LoadPayerGroupMemberIdsAsync(
+        Guid organizationId, Guid memberId, CancellationToken cancellationToken)
+    {
+        var assignments = await db.ContributionPayerAssignments.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId)
+            .Select(item => new { item.MemberId, item.PayerMemberId })
+            .ToListAsync(cancellationToken);
+        var payerByMember = new Dictionary<Guid, Guid>();
+        foreach (var assignment in assignments)
+        {
+            if (assignment.PayerMemberId is { } payerId && payerId != assignment.MemberId)
+                payerByMember[assignment.MemberId] = payerId;
+        }
+        Guid ResolveRoot(Guid id)
+        {
+            var visited = new HashSet<Guid>();
+            var current = id;
+            while (visited.Add(current) && payerByMember.TryGetValue(current, out var payerId))
+                current = payerId;
+            return current;
+        }
+        var root = ResolveRoot(memberId);
+        var result = new HashSet<Guid> { memberId, root };
+        foreach (var id in payerByMember.Keys)
+        {
+            if (ResolveRoot(id) == root) result.Add(id);
+        }
+        return result;
     }
 
     /// <summary>Storniert eine Anmeldung, löscht Reservierungstoken und berechnet den Stornobetrag.</summary>

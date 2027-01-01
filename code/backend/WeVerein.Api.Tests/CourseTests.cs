@@ -1040,6 +1040,68 @@ public sealed class CourseTests
         Assert.Equal("Waitlisted", (await db.CourseEnrollments.AsNoTracking().SingleAsync(item => item.CourseEnrollmentId == second!.CourseEnrollmentId)).Status);
     }
 
+    /// <summary>Prüft, dass ein Mitglied Kurse für Personen seiner Zahlergemeinschaft mitbuchen kann und fremde Ziele abgelehnt werden.</summary>
+    [Fact]
+    public async Task MemberCanBookCourseForPayerGroupMembersAndForeignMembersAreRejected()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedAdministrator(db, organizationId, actorId, "Ada", "Admin", "admin@example.invalid");
+        await GrantPermissionsAsync(db, organizationId, actorId, "courses.read", "courses.write");
+        var (payerMemberId, payerAccountId) = await SeedMemberWithAccountAsync(db, organizationId, "Paula", "paula@example.invalid");
+        var (childMemberId, childAccountId) = await SeedMemberWithAccountAsync(db, organizationId, "Kalle", "kalle@example.invalid");
+        var (partnerMemberId, _) = await SeedMemberWithAccountAsync(db, organizationId, "Petra", "petra@example.invalid");
+        var (foreignMemberId, _) = await SeedMemberWithAccountAsync(db, organizationId, "Fremd", "fremd@example.invalid");
+        db.ContributionPayerAssignments.AddRange(
+            new ContributionPayerAssignment { OrganizationId = organizationId, MemberId = childMemberId, PayerMemberId = payerMemberId },
+            new ContributionPayerAssignment { OrganizationId = organizationId, MemberId = partnerMemberId, PayerMemberId = payerMemberId });
+        await db.SaveChangesAsync();
+        var service = new CourseService(db, new TestSender(), CreateSmtpSettings(db));
+        var course = await service.CreateCourseAsync(organizationId, actorId,
+            ValidCourseRequest(DateTimeOffset.UtcNow.AddDays(10), null, isPublished: true, maxParticipants: 5),
+            CancellationToken.None);
+
+        var group = await service.GetMemberPayerGroupAsync(payerAccountId, CancellationToken.None);
+        Assert.Contains(group, item => item.MemberId == payerMemberId);
+        Assert.Contains(group, item => item.MemberId == childMemberId);
+        Assert.Contains(group, item => item.MemberId == partnerMemberId);
+        Assert.DoesNotContain(group, item => item.MemberId == foreignMemberId);
+
+        var childBooking = await service.EnrollMemberAsync(payerAccountId, new MemberCourseEnrollmentRequest
+        {
+            CourseId = course.CourseId, TargetMemberId = childMemberId
+        }, CancellationToken.None);
+        Assert.Equal(childMemberId, childBooking.TargetMemberId);
+        Assert.True(childBooking.IsPayerGroupMember);
+        Assert.Equal(60m, childBooking.PriceAtEnrollment);
+        var stored = await db.CourseEnrollments.AsNoTracking().SingleAsync(item =>
+            item.CourseEnrollmentId == childBooking.CourseEnrollmentId);
+        Assert.Equal(childMemberId, stored.MemberId);
+        Assert.Null(stored.ParticipantId);
+        Assert.Equal(payerMemberId, stored.PayerMemberId);
+        Assert.Equal("Paula Mitglied", stored.PayerName);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.EnrollMemberAsync(payerAccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId, TargetMemberId = foreignMemberId },
+            CancellationToken.None));
+
+        var ownBooking = await service.EnrollMemberAsync(payerAccountId,
+            new MemberCourseEnrollmentRequest { CourseId = course.CourseId }, CancellationToken.None);
+        Assert.False(ownBooking.IsPayerGroupMember);
+        var childBookings = await service.GetMemberEnrollmentsAsync(childAccountId, CancellationToken.None);
+        Assert.Single(childBookings, item => item.CourseEnrollmentId == childBooking.CourseEnrollmentId);
+
+        var ownVisible = await service.GetMemberEnrollmentsAsync(payerAccountId, CancellationToken.None);
+        Assert.Contains(ownVisible, item => item.CourseEnrollmentId == childBooking.CourseEnrollmentId &&
+            item.ParticipantName == "Kalle Mitglied" && item.IsPayerGroupMember);
+        var cancelled = await service.CancelMemberEnrollmentAsync(payerAccountId, childBooking.CourseEnrollmentId,
+            CancellationToken.None);
+        Assert.Equal("Cancelled", cancelled!.Status);
+        Assert.Equal("Kalle Mitglied", cancelled.ParticipantName);
+    }
+
     /// <summary>Prüft, dass ein Rollenverwalter die neuen Kursrechte zur Einführung selbst über Rollen vergeben und sich zuweisen kann.</summary>
     [Fact]
     public async Task RoleManagerCanAssignCoursePermissionsToRoleAndSelf()

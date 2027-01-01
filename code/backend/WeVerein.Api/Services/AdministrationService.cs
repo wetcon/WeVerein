@@ -15,7 +15,8 @@ namespace WeVerein.Api.Services;
 public sealed partial class AdministrationService(
     WeVereinDbContext db,
     UserManager<Administrator> userManager,
-    IDataProtectionProvider dataProtection)
+    IDataProtectionProvider dataProtection,
+    AdministrationInvitationMailer? invitationMailer = null)
 {
     private static readonly string[] DefaultWidgets =
         ["activeMembers", "entries", "exits", "history", "groups", "changes", "attention"];
@@ -159,7 +160,8 @@ public sealed partial class AdministrationService(
         var email = request.Email!.Trim();
         var normalizedEmail = userManager.NormalizeEmail(email)!;
         if (await db.Users.AnyAsync(user =>
-                user.OrganizationId == organizationId && user.NormalizedEmail == normalizedEmail,
+                user.OrganizationId == organizationId && user.NormalizedEmail == normalizedEmail &&
+                user.Status != "Deleted",
                 cancellationToken))
         {
             throw new AdministrationConflictException("An administrator with this email already exists.");
@@ -206,10 +208,21 @@ public sealed partial class AdministrationService(
         AddAudit(organizationId, actorId, "AdministratorInvitation",
             invitation.AdministratorInvitationId, "AdministratorInvited");
         await db.SaveChangesAsync(cancellationToken);
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            await transaction.DisposeAsync();
+        }
 
+        var emailSent = false;
+        if (invitationMailer is not null)
+        {
+            emailSent = await invitationMailer.SendAsync(new AdministratorInvitationMailJob(
+                invitation.OrganizationId, invitation.AdministratorInvitationId, invitation.Email,
+                invitation.FirstName, invitation.LastName, token, invitation.ExpiresAt), cancellationToken);
+        }
         return new AdministratorInvitationResponse(
-            invitation.AdministratorInvitationId, invitation.Email, invitation.ExpiresAt, token);
+            invitation.AdministratorInvitationId, invitation.Email, invitation.ExpiresAt, token, emailSent);
     }
 
     /// <summary>Nimmt eine Einladung und ihre Rollen innerhalb einer Organisationstransaktion an.</summary>
@@ -230,7 +243,10 @@ public sealed partial class AdministrationService(
             return false;
         }
 
-        if (await userManager.FindByEmailAsync(invitation.Email) is not null)
+        if (await db.Users.AnyAsync(user =>
+                user.OrganizationId == invitation.OrganizationId &&
+                user.NormalizedEmail == userManager.NormalizeEmail(invitation.Email) &&
+                user.Status != "Deleted", cancellationToken))
         {
             throw new AdministrationConflictException("An account with this email already exists.");
         }
@@ -451,6 +467,14 @@ public sealed partial class AdministrationService(
         administrator.LockoutEnd = DateTimeOffset.MaxValue;
         administrator.SecurityStamp = Guid.NewGuid().ToString();
         administrator.AccessFailedCount = 0;
+        // Die E-Mail-Adresse und der Benutzername werden freigegeben, damit die Adresse später erneut
+        // für ein Administrationskonto verwendet werden kann.
+        var releasedEmail = $"deleted-{administrator.Id:N}@deleted.invalid";
+        administrator.UserName = releasedEmail;
+        administrator.NormalizedUserName = releasedEmail.ToUpperInvariant();
+        administrator.Email = releasedEmail;
+        administrator.NormalizedEmail = releasedEmail.ToUpperInvariant();
+        administrator.EmailConfirmed = false;
         db.AdministratorRoleAssignments.RemoveRange(roleAssignments);
         db.UserClaims.RemoveRange(userClaims);
         db.GroupAssignments.RemoveRange(await db.GroupAssignments.Where(item =>

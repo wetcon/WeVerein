@@ -49,7 +49,8 @@ public sealed record AdministratorInvitationResponse(
     Guid AdministratorInvitationId,
     string Email,
     DateTimeOffset ExpiresAt,
-    string InvitationToken);
+    string InvitationToken,
+    bool EmailSent = false);
 /// <summary>Beschreibt eine offene Einladung und die ihr zugewiesenen Rollen.</summary>
 public sealed record AdministratorInvitationListItem(
     Guid AdministratorInvitationId, string Email, DateTimeOffset ExpiresAt, IReadOnlyList<Guid> RoleIds);

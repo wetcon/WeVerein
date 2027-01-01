@@ -20,6 +20,7 @@ public static class NotificationEmailCatalog
     public static readonly IReadOnlyList<NotificationTypeDefinition> All =
     [
         new("AdministrationPasswordReset", "Passwort zurücksetzen (Administrationskonto)", "administration", ["Link"], ["Link"]),
+        new("AdministrationInvitation", "Einladung zum Administrationskonto", "administration", ["Link"], ["Link"]),
         new("MemberPasswordReset", "Passwort zurücksetzen (Mitgliederzugang)", "member-portal", ["Link"], ["Link"]),
         new("MemberInvitation", "Einladung zum Mitgliederzugang", "member-portal", ["Link"], ["Link"]),
         new("PortalMessageNotification", "Benachrichtigung über Portalnachricht", "member-portal", ["Betreff", "Nachricht"], []),
@@ -68,6 +69,12 @@ public static class NotificationEmailCatalog
                 "Öffnen Sie den folgenden einmalig gültigen Link:\r\n{{Link}}\r\n\r\n" +
                 "Der Link ist 60 Minuten gültig und kann nur einmal verwendet werden.\r\n\r\n" +
                 "Wenn Sie diese Anforderung nicht gestellt haben, ignorieren Sie diese Nachricht."),
+            "AdministrationInvitation" => (
+                "Einladung zum Administrationskonto",
+                "Guten Tag,\r\n\r\nSie wurden eingeladen, ein Administrationskonto bei {{Organisation}} zu erhalten.\r\n\r\n" +
+                "Öffnen Sie den folgenden einmalig gültigen Link:\r\n{{Link}}\r\n\r\n" +
+                "Der Link ist 7 Tage gültig und kann nur einmal verwendet werden.\r\n\r\n" +
+                "Wenn Sie keine Einladung erwarten, ignorieren Sie diese Nachricht."),
             "MemberPasswordReset" => (
                 "Passwort für Ihren Mitgliederzugang zurücksetzen",
                 "Guten Tag,\r\n\r\nfür Ihr Mitgliederkonto wurde ein Link zum Zurücksetzen des Passworts angefordert.\r\n\r\n" +

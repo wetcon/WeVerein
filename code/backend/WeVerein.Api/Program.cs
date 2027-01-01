@@ -148,6 +148,7 @@ builder.Services.AddSingleton<IPasswordResetMailQueue, PasswordResetMailQueue>()
 builder.Services.AddScoped<PasswordResetMailSender>();
 builder.Services.AddHostedService<PasswordResetMailWorker>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
+builder.Services.AddScoped<AdministrationInvitationMailer>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
 builder.Services.AddScoped<MembershipCardService>();
 builder.Services.AddSingleton(TimeProvider.System);

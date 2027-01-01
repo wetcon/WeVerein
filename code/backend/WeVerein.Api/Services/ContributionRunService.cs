@@ -666,7 +666,7 @@ public sealed class ContributionRunService(
             .ThenBy(item => item.HonorId)
             .FirstOrDefault();
 
-    /// <summary>Ermittelt den Beitragsbetrag aus Altersstufe, Zuordnung und Eintrittsregel.</summary>
+    /// <summary>Ermittelt den Beitragsbetrag aus der aktuellen Beitragsgruppe, Altersstufe und Eintrittsregel.</summary>
     private static decimal ResolveClaimAmount(
         ContributionGroupAssignment assignment, ContributionGroup group, ContributionAgeTier? tier, int year)
     {
@@ -679,7 +679,9 @@ public sealed class ContributionRunService(
         }
         else
         {
-            baseAmount = assignment.AnnualAmountAtAssignment ?? group.AnnualAmount ?? 0m;
+            // Maßgeblich ist immer der aktuell in der Beitragsgruppe erfasste Jahresbetrag;
+            // eine spätere Änderung der Beitragsdefinition wirkt sich beim nächsten Lauf aus.
+            baseAmount = group.AnnualAmount ?? 0m;
         }
         var amount = assignment.IsChange || assignment.ValidFrom.Year != year
             ? baseAmount

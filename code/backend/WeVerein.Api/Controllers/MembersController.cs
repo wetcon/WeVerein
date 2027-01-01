@@ -148,6 +148,34 @@ public sealed class MembersController(WeVereinDbContext dbContext, IMemberXmlExp
         return Ok(new MemberListResponse(items, totalCount, request.Page, request.PageSize));
     }
 
+    /// <summary>Übernimmt die gewählten Mitglieder als feste Empfängerauswahl für eine E-Mail-Kampagne.</summary>
+    [HttpPost("email-recipient-selection")]
+    [Authorize(Policy = "CommunicationsRead")]
+    [Authorize(Policy = "CommunicationsWrite")]
+    public async Task<ActionResult<Guid[]>> ResolveEmailRecipientSelection(
+        MemberSelectionRequest request, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out _)) return Forbid();
+        var filter = request.Filter;
+        if (filter is null || !HasValidSelection(request.SelectAll, request.MemberIds, request.ExcludedMemberIds) ||
+            filter.VisibleColumns is { Length: 0 } ||
+            filter.VisibleColumns?.Any(field => !AllowedColumns.Contains(field)) == true ||
+            (!string.IsNullOrEmpty(filter.AccessStatus) && !MemberListFilter.AllowedAccessStatuses.Contains(filter.AccessStatus)) ||
+            !AnniversaryFilter.IsValidSelection(filter.AnniversaryYear, filter.AnniversaryBasis) ||
+            (filter.GroupId is { } groupId &&
+                !await MemberListFilter.IsValidGroupAsync(dbContext, organizationId, groupId, cancellationToken)) ||
+            (filter.HonorIds is { Length: > 0 } honorIds &&
+                !await MemberListFilter.AreValidHonorsAsync(dbContext, organizationId, honorIds, cancellationToken)))
+        {
+            ModelState.AddModelError(nameof(request), "Bitte wählen Sie gültige Mitglieder aus.");
+            return ValidationProblem(ModelState);
+        }
+
+        var selection = await MemberListFilter.QuerySelectionAsync(dbContext, organizationId, filter,
+            request.MemberIds, request.SelectAll, request.ExcludedMemberIds, cancellationToken);
+        return Ok(await selection.Select(member => member.MemberId).ToArrayAsync(cancellationToken));
+    }
+
     /// <summary>Exportiert ausgewählte Mitglieder innerhalb der aktuellen Filter und freigegebenen Mitgliederfelder.</summary>
     [HttpPost("export")]
     public async Task<IActionResult> Export(MemberExportRequest request, CancellationToken cancellationToken)

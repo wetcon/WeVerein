@@ -228,6 +228,7 @@ function AdministrationApp() {
     new URLSearchParams(window.location.search).get('sitzung'))
   const [createMemberOnOpen, setCreateMemberOnOpen] = useState(false)
   const [communicationSection, setCommunicationSection] = useState<CommunicationSection>(communicationSectionFromLocation)
+  const [initialCampaignMemberIds, setInitialCampaignMemberIds] = useState<string[] | null>(null)
   const [integrationSection, setIntegrationSection] = useState<IntegrationSection>(integrationSectionFromLocation)
   const [initialAdminSection, setInitialAdminSection] = useState<AdministrationSection | undefined>(undefined)
   const [email, setEmail] = useState('')
@@ -250,6 +251,7 @@ function AdministrationApp() {
       setInitialEventId(new URLSearchParams(window.location.search).get('termin'))
       setInitialMeetingId(new URLSearchParams(window.location.search).get('sitzung'))
       setCommunicationSection(communicationSectionFromLocation())
+      setInitialCampaignMemberIds(null)
       setIntegrationSection(integrationSectionFromLocation())
       setCreateMemberOnOpen(false)
       setInitialAdminSection(undefined)
@@ -394,7 +396,7 @@ function AdministrationApp() {
   }
 
   /** Wechselt das Ziel und hält es als berechtigtes Sprungziel für die Anmeldung fest. */
-  const navigate = (page: ActivePage, options?: { memberId?: string; taskId?: string; eventId?: string; meetingId?: string; create?: boolean; section?: AdministrationSection; communicationSection?: CommunicationSection; integrationSection?: IntegrationSection; push?: boolean }) => {
+  const navigate = (page: ActivePage, options?: { memberId?: string; taskId?: string; eventId?: string; meetingId?: string; create?: boolean; section?: AdministrationSection; communicationSection?: CommunicationSection; campaignMemberIds?: string[]; integrationSection?: IntegrationSection; push?: boolean }) => {
     setActivePage(page)
     setInitialMemberId(options?.memberId ?? null)
     setInitialTaskId(options?.taskId ?? null)
@@ -403,6 +405,7 @@ function AdministrationApp() {
     setCreateMemberOnOpen(options?.create ?? false)
     setInitialAdminSection(options?.section)
     if (options?.communicationSection) setCommunicationSection(options.communicationSection)
+    setInitialCampaignMemberIds(options?.campaignMemberIds ?? null)
     if (options?.integrationSection) setIntegrationSection(options.integrationSection)
     const url = new URL(window.location.href)
     if (page === 'dashboard') url.searchParams.delete('bereich')
@@ -762,6 +765,7 @@ function AdministrationApp() {
       organizationLogoUrl={view.session.organizationLogoUrl}
       organizationLogoError={view.session.organizationLogoError}
       initialSection={communicationSection}
+      initialCampaignMemberIds={initialCampaignMemberIds}
       canRead={canReadCommunications}
       canWrite={view.session.permissions.includes('communications.write')}
       canReadContacts={canReadContacts}
@@ -877,6 +881,7 @@ function AdministrationApp() {
       onLogout={() => void logout()}
       onOpenMember={(memberId) => navigate('members', { memberId, push: true })}
       onCloseMember={() => navigate('members')}
+      onComposeMemberEmail={(memberIds) => navigate('communications', { communicationSection: 'campaigns', campaignMemberIds: memberIds, push: true })}
       onNavigateAdministration={(section) => navigate('administration', { section })}
       onNavigateContacts={() => navigate('contacts')}
       onNavigateCommunication={(section) => navigate('communications', { communicationSection: section })}

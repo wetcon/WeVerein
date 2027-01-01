@@ -231,6 +231,7 @@ type MembersPageProps = {
   onNavigateAdministration: (section?: AdministrationSection) => void
   onNavigateContacts: () => void
   onNavigateCommunication: (section: CommunicationSection) => void
+  onComposeMemberEmail: (memberIds: string[]) => void
   onNavigateEvents: () => void
   onNavigateMeetings: () => void
   onNavigateContributions: () => void
@@ -452,7 +453,7 @@ function memberProfileHref(memberId: string) {
 
 /** Stellt die Mitgliederverwaltung und ihre geschützten Arbeitsbereiche dar. */
 function MembersPage({
-  email, organizationName, organizationLogoUrl, organizationLogoError, canRead, canWrite, canDeleteMember, canPreviewDfbNet, canReadAdministrationData, canReadContacts, canReadFinance, permissions, busy, onLogout, onOpenMember, onCloseMember, onNavigateAdministration, onNavigateContacts, onNavigateCommunication, onNavigateEvents, onNavigateMeetings, onNavigateContributions, onNavigateContributionRuns, onNavigateGroups, initialMemberId, initialRequestId, createOnOpen,
+  email, organizationName, organizationLogoUrl, organizationLogoError, canRead, canWrite, canDeleteMember, canPreviewDfbNet, canReadAdministrationData, canReadContacts, canReadFinance, permissions, busy, onLogout, onOpenMember, onCloseMember, onNavigateAdministration, onNavigateContacts, onNavigateCommunication, onComposeMemberEmail, onNavigateEvents, onNavigateMeetings, onNavigateContributions, onNavigateContributionRuns, onNavigateGroups, initialMemberId, initialRequestId, createOnOpen,
 }: MembersPageProps) {
   const [preference, setPreference] = useState<TablePreference | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -475,6 +476,8 @@ function MembersPage({
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [allSelected, setAllSelected] = useState(false)
   const [excludedIds, setExcludedIds] = useState<string[]>([])
+  const [preparingMemberEmail, setPreparingMemberEmail] = useState(false)
+  const memberEmailRequest = useRef<AbortController | null>(null)
   const [exportFields, setExportFields] = useState<string[]>([])
   const [exportFormat, setExportFormat] = useState<'csv' | 'xml'>('xml')
   const [exportConfirmed, setExportConfirmed] = useState(false)
@@ -602,6 +605,7 @@ function MembersPage({
     ...(canReadAdministrationData ? [] : ['Administration (administration.read)']),
   ]
   const canInvite = permissions.includes('members.write') && permissions.includes('administration.write')
+  const canComposeMemberEmail = permissions.includes('communications.read') && permissions.includes('communications.write')
   const activeFilterCount = statuses.length + memberTypes.length + honorFilter.length +
     (accessStatus ? 1 : 0) + (groupFilter ? 1 : 0) + (noBankAccountFilter ? 1 : 0) + (anniversaryYear ? 1 : 0)
   const anniversaryBasisLabel = anniversaryBasis === 'Birthday' ? 'Geburtstag' : anniversaryBasis === 'Membership' ? 'Mitgliedschaft' : 'Beide'
@@ -703,7 +707,9 @@ function MembersPage({
     return () => { active = false }
   }, [initialMemberId, profileTab, canWrite])
 
-  /** Erzeugt das aktuelle Filterobjekt für Export und Massen-Einladungen. */
+  useEffect(() => () => memberEmailRequest.current?.abort(), [])
+
+  /** Erzeugt das aktuelle Filterobjekt für Auswahlaktionen. */
   function currentMemberFilter() {
     return {
       visibleColumns: preference?.visibleColumns ?? defaultPreference.visibleColumns,
@@ -715,6 +721,40 @@ function MembersPage({
       ...(noBankAccountFilter ? { hasNoBankAccount: true } : {}),
       ...(anniversaryYear ? { anniversaryYear: Number(anniversaryYear), anniversaryBasis } : {}),
       search: appliedSearch.trim(),
+    }
+  }
+
+  /** Übernimmt die aktuelle Auswahl als feste Empfängerliste für einen Kampagnenentwurf. */
+  async function composeMemberEmail() {
+    if (memberEmailRequest.current || selectedCount === 0) return
+    const request = new AbortController()
+    memberEmailRequest.current = request
+    setPreparingMemberEmail(true)
+    setError('')
+    setNotice('')
+    try {
+      const memberIds = await requestJson<string[]>('/api/members/email-recipient-selection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: request.signal,
+        body: JSON.stringify({
+          filter: currentMemberFilter(),
+          selectAll: allSelected,
+          memberIds: allSelected ? null : selectedIds,
+          excludedMemberIds: allSelected ? excludedIds : null,
+        }),
+      })
+      if (request.signal.aborted) return
+      if (memberIds.length === 0) {
+        setError('Die Auswahl enthält keine verfügbaren Mitglieder mehr.')
+        return
+      }
+      onComposeMemberEmail(memberIds)
+    } catch (cause) {
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : 'Die Mitgliederauswahl konnte nicht übernommen werden.')
+    } finally {
+      memberEmailRequest.current = null
+      if (!request.signal.aborted) setPreparingMemberEmail(false)
     }
   }
 
@@ -1917,11 +1957,12 @@ function MembersPage({
             <span>{selectedCount} Mitglieder ausgewählt</span>
             <button className="dt-btn dt-btn--secondary" type="button" onClick={() => clearSelection()}>Auswahl aufheben</button>
             {preference && <button className="dt-btn dt-btn--secondary" type="button" onClick={openExport}>Exportieren</button>}
+            {canComposeMemberEmail && <button className="dt-btn dt-btn--secondary" type="button" disabled={loading || preparingMemberEmail} onClick={() => void composeMemberEmail()}>{preparingMemberEmail ? 'Auswahl wird übernommen …' : 'E-Mail aus Vorlage'}</button>}
             {section === 'members' && canInvite && <button className="dt-btn dt-btn--secondary" type="button" onClick={openInviteDialog}>Einladen</button>}
             {canWrite && <button className="dt-btn dt-btn--secondary" type="button" disabled={allSelected} onClick={() => { setExitDate(today()); setDialog('bulkExit') }}>Austritt erfassen</button>}
             {canDeleteMember && <button className="dt-btn dt-btn--danger" type="button" disabled={allSelected || selectedIds.length > 100} onClick={() => { setError(''); setNotice(''); setDialog('bulkDelete') }}>Mitglieder löschen</button>}
           </div>}
-          {allSelected && <p className="dt-muted">Alle {totalCount} gefilterten Mitglieder sind ausgewählt. „Einladen“ nutzt die gesamte Auswahl; für Austritt und Löschen heben Sie die Auswahl auf und wählen höchstens 100 Mitglieder einzeln aus.</p>}
+          {allSelected && <p className="dt-muted">Die Auswahl gilt für alle gefilterten Mitglieder abzüglich abgewählter Mitglieder. Für Austritt und Löschen heben Sie die Auswahl auf und wählen höchstens 100 Mitglieder einzeln aus.</p>}
           {!allSelected && selectedIds.length > 100 && <p className="dt-error" role="alert">Für gemeinsames Löschen können höchstens 100 Mitglieder ausgewählt werden.</p>}
           <MemberAccessOverview onOpenMember={(memberId) => openProfile(memberId)} />
           {section === 'members' && canInvite && <MemberInvitationRuns onOpenBatch={openInvitationBatch} />}

@@ -4,6 +4,23 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.45 – 01.01.2027
+
+<!-- changelog-source: 31d73ee5a777242824df425df85ea28e1cdc7c1d -->
+
+### Neue Funktionen
+
+- E-Mail-Versand für Administratoreneinladungen implementiert
+- Neue API-Endpunkte zur Verwaltung von Einladungen hinzugefügt
+- Frontend-Anpassungen zur Anzeige des E-Mail-Versands
+- Zuordnung von Zahler zu Mitglied
+- Dashboard zeigt Mitgliedsanträge
+- E-Mail an selektierte Mitglieder senden
+
+### Fehlerbehebungen
+
+- Fehlerbehebung bei Unittests
+
 ## 1.3.44 – 01.01.2027
 
 <!-- changelog-source: d51ba6793eb1dc4de5da57f3847723e94ec01dd6 -->

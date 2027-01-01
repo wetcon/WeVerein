@@ -416,4 +416,36 @@ test.describe('Kursverwaltung', () => {
       await adaPortal.context.close()
     }
   })
+
+  test('Beendete Kurse lassen sich im Kursprogramm ausblenden', async ({ page }) => {
+    const members = new MembersListPage(page)
+    await members.signIn()
+    const endedStart = new Date(Date.now() - 10 * 86_400_000)
+    const endedResponse = await page.request.post('/api/courses', {
+      data: {
+        title: 'Beendeter Kurs', description: 'Bereits vorbei', category: 'Sport', memberPrice: 25, externalPrice: 40,
+        currency: 'EUR', minParticipants: 1, maxParticipants: 5,
+        registrationDeadline: new Date(Date.now() - 15 * 86_400_000).toISOString(),
+        cancellationFee: 0, requiresParticipationProof: false, isPublished: true,
+        sessions: [{ title: 'Einheit 1', startsAt: endedStart.toISOString(), endsAt: new Date(endedStart.getTime() + 3_600_000).toISOString() }],
+        leaderAdministratorIds: [], formFields: [],
+      },
+    })
+    expect(endedResponse.ok()).toBeTruthy()
+    await createPublishedCourse(page.request, 'Zukunftskurs', 5)
+
+    await page.goto(new URL('/?bereich=kurse&kursabschnitt=program', page.url()).toString())
+    await expect(page.getByRole('heading', { name: 'Kursprogramm.' })).toBeVisible()
+    const filter = page.getByLabel('Beendete Kurse ausblenden')
+    await expect(filter).toBeChecked()
+    const table = page.getByRole('region', { name: 'Kursprogramm' })
+    await expect(table.getByRole('row', { name: /Zukunftskurs/ })).toBeVisible()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toHaveCount(0)
+
+    await filter.uncheck()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toBeVisible()
+
+    await filter.check()
+    await expect(table.getByRole('row', { name: /Beendeter Kurs/ })).toHaveCount(0)
+  })
 })

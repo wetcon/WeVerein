@@ -28,6 +28,7 @@ type DashboardData = {
   exits: number | null
   invitations: number | null
   issues: number | null
+  openAdmissionRequests: number | null
   openMemberRequests: DashboardMemberRequest[] | null
   history: DashboardValue[] | null
   groups: DashboardValue[] | null
@@ -342,18 +343,24 @@ export default function DashboardPage({
     </section>
   }
 
-  /** Zeigt Mitgliedsanträge, Datenqualitätsbefunde und Einladungen mit direkten Arbeitsverweisen. */
+  /** Zeigt Aufnahme- und Mitgliedsanträge, Datenqualitätsbefunde und Einladungen mit direkten Arbeitsverweisen. */
   function renderAttention() {
     const issues = data?.issues
     const invitations = data?.invitations
     const hasIssues = canReadMembers && issues != null
     const hasInvitations = invitations != null
     const requests = canReadMembers ? data?.openMemberRequests : null
-    if (!hasIssues && !hasInvitations && !requests) return null
-    const allZero = (!hasIssues || issues === 0) && (!hasInvitations || invitations === 0) && !requests?.length
+    const admissions = canReadMembers ? data?.openAdmissionRequests : null
+    const hasOpenAdmissions = admissions != null && admissions > 0
+    if (!hasIssues && !hasInvitations && !requests && admissions == null) return null
+    const allZero = (!hasIssues || issues === 0) && (!hasInvitations || invitations === 0) && !requests?.length && !hasOpenAdmissions
     return <section className="dt-card dashboard-list" key="attention">
       <h2>Handlungsbedarf</h2>
       {allZero ? <p className="dt-muted">Keine offenen Vorgänge.</p> : <>
+        {hasOpenAdmissions && <div className="dashboard-attention">
+          <p>Offene Aufnahmeanträge: <strong>{formatNumber(admissions)}</strong></p>
+          <a className="dt-btn dt-btn--secondary" href="/?bereich=mitglieder&amp;mitgliederabschnitt=admissions">Aufnahmen öffnen</a>
+        </div>}
         {!!requests?.length && <section aria-labelledby="dashboard-open-requests">
           <h3 id="dashboard-open-requests">Offene Mitgliedsanträge: {formatNumber(requests.length)}</h3>
           <ul className="dashboard-agenda dashboard-requests">

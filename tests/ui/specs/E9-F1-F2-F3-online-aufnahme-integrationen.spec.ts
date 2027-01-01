@@ -3,7 +3,7 @@ import { MembersListPage } from '../pages/MembersListPage'
 import { GroupsAdminPage } from '../pages/GroupsAdminPage'
 
 test.describe('E9 Online-Aufnahme', () => {
-  /** Prüft direkte Veröffentlichung, Testlink/iframe, öffentliche Einreichung, Antragsentscheidung und Email Logs. */
+  /** Prüft Veröffentlichung, öffentliche Einreichung, Dashboard-Hinweis, Antragsentscheidung und Email Logs. */
   test('Aufnahmeformular veröffentlichen, Antrag einreichen und annehmen sowie Email Logs öffnen', async ({ page, browser }) => {
     await new MembersListPage(page).signIn()
     const mainContributionResponse = await page.request.post('/api/contributions/groups', {
@@ -84,7 +84,10 @@ test.describe('E9 Online-Aufnahme', () => {
       await publicContext.close()
     }
 
-    await page.goto('/?bereich=mitglieder&mitgliederabschnitt=admissions')
+    await page.goto('/')
+    const admissionsLink = page.getByRole('link', { name: 'Aufnahmen öffnen' })
+    await expect(page.getByText('Offene Aufnahmeanträge: 1', { exact: true })).toBeVisible()
+    await admissionsLink.click()
     await expect(page.getByRole('heading', { name: 'Aufnahmen.' })).toBeVisible()
     const requestRow = page.getByRole('row', { name: /Linus/ })
     await expect(requestRow).toContainText('Offen')
@@ -153,6 +156,10 @@ test.describe('E9 Online-Aufnahme', () => {
     await expect(detail).toContainText('AdmissionRequest')
     await detail.getByRole('button', { name: 'Öffnen' }).click()
     await expect(page.getByRole('heading', { name: 'Aufnahmen.' })).toBeVisible()
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Handlungsbedarf' })).toBeVisible()
+    await expect(admissionsLink).toHaveCount(0)
   })
 
   /** Prüft, dass eine Gruppe für die Abteilungsauswahl im Aufnahmeformular freigegeben und ausgeblendet wird. */

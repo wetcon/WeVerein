@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/test'
 import { openMemberPortal } from '../pages/MemberPortalPage'
 import { MembersListPage } from '../pages/MembersListPage'
 
-/** Prüft mobile Gesprächsnavigation, Nachrichteneingabe und eingehende Nachrichten im offenen Verlauf. */
+/** Prüft Kontaktsuche, mobile Gesprächsnavigation und den Austausch von Nachrichten. */
 test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ page, browser }) => {
   await new MembersListPage(page).signIn()
   const ada = await openMemberPortal(browser, page, 'ada@example.invalid')
@@ -12,9 +12,34 @@ test('Chat wechselt zwischen Gesprächsliste und laufendem Verlauf', async ({ pa
     await mobile.setViewportSize({ width: 320, height: 640 })
     await mobile.getByRole('button', { name: 'Austausch', exact: true }).click()
     const chat = mobile.getByRole('region', { name: 'Chat', exact: true })
-    await chat.getByRole('button', { name: 'Neuer Chat' }).click()
-    await chat.getByLabel('Direktchat mit Mitglied').selectOption({ label: 'Grace Hopper' })
-    await chat.getByRole('button', { name: 'Chat öffnen' }).click()
+    await mobile.route('**/api/member-access/chat-options', async (route) => {
+      const response = await route.fetch()
+      const options = await response.json() as { members: { memberId: string; name: string }[] }
+      options.members.push(...Array.from({ length: 300 }, (_, index) => ({
+        memberId: `test-contact-${index}`,
+        name: `Alex Beispiel ${index + 1}`,
+      })))
+      await route.fulfill({ response, json: options })
+    })
+    const newChat = chat.getByRole('button', { name: 'Neuer Chat' })
+    await newChat.click()
+    const search = chat.getByRole('searchbox', { name: 'Mitglied für Direktchat suchen' })
+    const matches = chat.getByRole('list', { name: 'Passende Mitglieder' })
+    await expect(search).toBeFocused()
+    await expect(matches).toHaveCount(0)
+    await search.fill('beispiel')
+    await expect(matches.getByRole('button')).toHaveCount(300)
+    await search.fill('kein treffer')
+    await expect(chat.getByText('Keine passenden Mitglieder gefunden.')).toBeVisible()
+    await chat.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(newChat).toBeFocused()
+    await newChat.click()
+    await expect(search).toBeEmpty()
+    await search.fill('  HOP  gra ')
+    await expect(matches.getByRole('button')).toHaveCount(1)
+    await search.press('Tab')
+    await expect(matches.getByRole('button', { name: 'Grace Hopper' })).toBeFocused()
+    await mobile.keyboard.press('Enter')
     const history = chat.getByRole('region', { name: 'Nachrichtenverlauf' })
     await expect(chat.getByRole('heading', { name: 'Grace Hopper' })).toBeVisible()
     await expect(chat.getByRole('heading', { name: 'Chats', exact: true })).toBeHidden()
@@ -84,11 +109,19 @@ test('Forum öffnet getrennte Themenlisten und denselben Beitrag in mehreren Gru
     await mobile.setViewportSize({ width: 320, height: 640 })
     await mobile.getByRole('button', { name: 'Austausch', exact: true }).click()
     await mobile.getByRole('button', { name: 'Forum', exact: true }).click()
+    const exchange = mobile.getByRole('navigation', { name: 'Austausch', exact: true })
+    const newTopic = mobile.getByRole('button', { name: 'Neues Thema' })
     const tabs = mobile.getByRole('navigation', { name: 'Foren' })
     await expect(tabs.getByRole('button', { name: 'Allgemein' })).toHaveAttribute('aria-current', 'page')
+    await expect(tabs.getByRole('button', { name: 'Organisationsteam' })).toBeAttached()
+    await expect(exchange.getByRole('button', { name: 'Dateien' })).toBeInViewport({ ratio: 1 })
+    await expect(newTopic).toBeInViewport({ ratio: 1 })
+    const layout = mobile.locator('.member-app__layout')
+    expect(await layout.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth })))
+      .toEqual({ width: 320, scrollWidth: 320 })
     await tabs.getByRole('button', { name: 'Vorstand' }).click()
     await expect(tabs.getByRole('button', { name: 'Vorstand' }).locator('svg')).toBeVisible()
-    await mobile.getByRole('button', { name: 'Neues Thema' }).click()
+    await newTopic.click()
     await expect(mobile.getByRole('checkbox', { name: 'Vorstand' })).toBeChecked()
     await mobile.getByRole('checkbox', { name: 'Organisationsteam' }).check()
     await mobile.getByLabel('Titel', { exact: true }).fill('Sommerfest planen')

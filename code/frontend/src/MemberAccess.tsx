@@ -124,7 +124,9 @@ type MemberCourseEnrollment = {
   paymentStatus: string; paidAt: string | null; offerExpiresAt: string | null; createdAt: string
   confirmedAt: string | null; cancelledAt: string | null; sessions: MemberCourseSession[]
   answers: Record<string, string | null>
+  participantName?: string | null; targetMemberId?: string | null; isPayerGroupMember?: boolean
 }
+type PayerGroupMember = { memberId: string; displayName: string; memberNumber: string | null }
 
 type LoadState<T> = { status: 'loading' | 'error' } | { status: 'ready'; data: T }
 
@@ -512,6 +514,8 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [calendarVisibility, setCalendarVisibility] = useState('')
   const [bookingCourse, setBookingCourse] = useState<MemberCourse | null>(null)
   const [bookingAnswers, setBookingAnswers] = useState<Record<string, string>>({})
+  const [payerGroup, setPayerGroup] = useState<PayerGroupMember[]>([])
+  const [bookingTargets, setBookingTargets] = useState<string[]>([])
   const [cancelCourseTarget, setCancelCourseTarget] = useState<MemberCourseEnrollment | null>(null)
   const [detailsStatus, setDetailsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [emailNotifications, setEmailNotifications] = useState(true)
@@ -667,7 +671,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     setPolls([]); setPollSelections({}); setPaymentHistory({ status: 'loading' })
     setMemberCourses({ status: 'loading' }); setMyCourses({ status: 'loading' }); setEventsTab('overview')
     setCalendarView('list'); setCalendarDay(null); setCalendarSearch(''); setCalendarSearchOpen(false); setCalendarVisibility('')
-    setBookingCourse(null); setBookingAnswers({}); setCancelCourseTarget(null)
+    setBookingCourse(null); setBookingAnswers({}); setBookingTargets([]); setPayerGroup([]); setCancelCourseTarget(null)
   }
 
   const passwordResetView = resetToken !== null || resetRequested
@@ -963,26 +967,74 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     finally { setBusy(false) }
   }
 
-  /** Öffnet das Anmeldeblatt für einen Kurs der Mitglieder-App. */
-  function openBooking(course: MemberCourse) {
-    setBookingCourse(course); setBookingAnswers({}); setError(''); setMessage('')
+  /** Öffnet das Anmeldeblatt für einen Kurs der Mitglieder-App und lädt die Personen der Zahlergemeinschaft. */
+  async function openBooking(course: MemberCourse) {
+    setBookingCourse(course); setBookingAnswers({}); setBookingTargets([]); setError(''); setMessage('')
+    try {
+      const response = await fetch('/api/member-access/courses/payer-group', { cache: 'no-store' })
+      if (!response.ok) { setPayerGroup([]); return }
+      const members = await response.json() as PayerGroupMember[]
+      setPayerGroup(members)
+    } catch { setPayerGroup([]) }
   }
 
-  /** Bucht einen Kurs als Mitglied für sich selbst zum Mitgliederpreis. */
+  /** Liefert die für den aktuellen Kurs noch buchbaren Personen der Zahlergemeinschaft (ohne das Mitglied selbst und ohne bereits aktiv Angemeldete). */
+  function bookablePayerGroupFor(courseId: string) {
+    const activeIds = new Set(
+      (myCourses.status === 'ready' ? myCourses.data : [])
+        .filter((item) => item.courseId === courseId && item.status !== 'Cancelled')
+        .map((item) => item.targetMemberId ?? ''))
+    if (profile?.memberId) activeIds.add(profile.memberId)
+    return payerGroup.filter((person) => !activeIds.has(person.memberId))
+  }
+
+  /** Schaltet eine Person der Zahlergemeinschaft für die Mitbuchung um. */
+  function toggleBookingTarget(memberId: string) {
+    setBookingTargets((current) => current.includes(memberId)
+      ? current.filter((item) => item !== memberId) : [...current, memberId])
+  }
+
+  /** Bucht einen Kurs als Mitglied für sich selbst und/oder ausgewählte Personen der Zahlergemeinschaft. */
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!bookingCourse) return
     setBusy(true); setError(''); setMessage('')
     try {
-      const response = await fetch(`/api/member-access/courses/${encodeURIComponent(bookingCourse.courseId)}/enrollments`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ courseId: bookingCourse.courseId, answers: bookingAnswers }),
-      })
-      if (!response.ok) throw new Error(await portalError(response, 'Die Kursanmeldung konnte nicht gespeichert werden.'))
-      const created = await response.json() as MemberCourseEnrollment
-      setBookingCourse(null); setBookingAnswers({})
-      setMessage(created.status === 'Confirmed' ? 'Die Kursanmeldung wurde bestätigt.' : 'Die Anmeldung wurde auf die Warteliste aufgenommen.')
+      // Das Mitglied ist bereits für den Kurs angemeldet: dann nur die ausgewählten Personen mitbuchen.
+      const alreadyEnrolled = enrollmentByCourse.has(bookingCourse.courseId)
+      const selected = [...new Set(bookingTargets)].filter((memberId) => bookablePayerGroupFor(bookingCourse.courseId).some((person) => person.memberId === memberId))
+      const targets: (string | null)[] = alreadyEnrolled ? selected : [null, ...selected]
+      if (alreadyEnrolled && targets.length === 0) {
+        setError('Wählen Sie mindestens eine Person der Zahlergemeinschaft aus, die Sie mitbuchen möchten.')
+        return
+      }
+      const failures: string[] = []
+      let confirmedCount = 0
+      for (const target of targets) {
+        const response = await fetch(`/api/member-access/courses/${encodeURIComponent(bookingCourse.courseId)}/enrollments`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ courseId: bookingCourse.courseId, answers: bookingAnswers, targetMemberId: target }),
+        })
+        if (!response.ok) {
+          const name = target === null ? 'Sie' : payerGroup.find((person) => person.memberId === target)?.displayName ?? 'Die gewählte Person'
+          failures.push(`${name}: ${await portalError(response, 'Die Kursanmeldung konnte nicht gespeichert werden.')}`)
+          continue
+        }
+        const created = await response.json() as MemberCourseEnrollment
+        if (created.status === 'Confirmed') confirmedCount += 1
+      }
       await Promise.all([refreshMemberCourses(), loadEvents()])
+      if (failures.length > 0) {
+        setError(failures.join(' '))
+        if (failures.length < targets.length) setMessage('Teilweise gespeichert.')
+        return
+      }
+      setBookingCourse(null); setBookingAnswers({}); setBookingTargets([])
+      setMessage(confirmedCount === targets.length
+        ? 'Die Kursanmeldung wurde bestätigt.'
+        : confirmedCount === 0
+          ? 'Die Anmeldung wurde auf die Warteliste aufgenommen.'
+          : 'Die Kursanmeldung wurde gespeichert; ein Teil der Plätze ist auf der Warteliste.')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Die Kursanmeldung konnte nicht gespeichert werden.') }
     finally { setBusy(false) }
   }
@@ -1216,7 +1268,8 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const activeOwnCourses = ownCourses.filter((item) => item.status !== 'Cancelled')
   const hasPublishedCourses = availableCourses.length > 0 || activeOwnCourses.length > 0
   const availablePreview = availableCourses.filter((course) => course.isRegistrationOpen && course.availableSpots > 0).slice(0, 3)
-  const enrollmentByCourse = new Map(activeOwnCourses.map((item) => [item.courseId, item]))
+  const enrollmentByCourse = new Map(activeOwnCourses.filter((item) => !item.isPayerGroupMember).map((item) => [item.courseId, item]))
+  const activeGroupCourses = activeOwnCourses.filter((item) => item.isPayerGroupMember)
   const roomOpen = view === 'room' && !!rooms?.some((room) => room.chatRoomId === route.id && room.joined)
   const canGoBack = view === 'event' || view === 'folder' || (!!view && !!viewTitles[view])
   const paid = !!history?.claims.length && history.claims.every((claim) => claim.status === 'Paid')
@@ -1301,6 +1354,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
                     const session = nextCourseSession(enrollment.sessions, now)
                     return <li key={enrollment.courseEnrollmentId} className="member-portal-item">
                       <strong>{enrollment.courseTitle}</strong>
+                      {enrollment.isPayerGroupMember && <span>Teilnehmer: {enrollment.participantName ?? 'Person der Zahlergemeinschaft'}</span>}
                       <span>Status: {portalCourseStatusLabel(enrollment.status)}</span>
                       {session && <span>Nächster Termin: {portalDateTime(session.startsAt, timeZone)}</span>}
                       {enrollment.paymentStatus !== 'Paid' && enrollment.amountDue > 0 &&
@@ -1573,6 +1627,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
           : <ul className="member-portal-list">
             {availableCourses.map((course) => {
               const enrollment = enrollmentByCourse.get(course.courseId)
+              const groupEnrollments = activeGroupCourses.filter((item) => item.courseId === course.courseId)
               const session = nextCourseSession(course.sessions, now)
               return <li key={course.courseId} className="member-portal-item">
                 <strong>{course.title}</strong>
@@ -1580,7 +1635,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
                 {course.description && <span>{course.description}</span>}
                 <span>Mitgliederpreis: {portalMoney(course.memberPrice, course.currency)} · Externenpreis: {portalMoney(course.externalPrice, course.currency)}</span>
                 <span>{course.availableSpots > 0 ? `${course.availableSpots} freie Plätze` : 'Ausgebucht'}</span>
-                {enrollment ? <>
+                {enrollment && <>
                   <span className={`dt-badge ${enrollment.status === 'Confirmed' ? 'dt-badge--green' : enrollment.status === 'Offered' || enrollment.status === 'Waitlisted' ? 'dt-badge--orange' : 'dt-badge--neutral'}`}>{portalCourseStatusLabel(enrollment.status)}</span>
                   {enrollment.status === 'Offered' && enrollment.offerExpiresAt && <span>Bestätigung bis {portalDateTime(enrollment.offerExpiresAt, timeZone)}</span>}
                   {enrollment.paymentStatus !== 'Paid' && enrollment.amountDue > 0 && <span>Offene Kursgebühr: {portalMoney(enrollment.amountDue, enrollment.currency)}</span>}
@@ -1588,8 +1643,19 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
                     {enrollment.status === 'Offered' && <button className="dt-btn dt-btn--primary" type="button" disabled={busy} onClick={() => void confirmOfferedCourse(enrollment.courseEnrollmentId)}><NavigationIcon name="check" />Platz bestätigen</button>}
                     <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => { setError(''); setCancelCourseTarget(enrollment) }}>Stornieren</button>
                   </div>
-                </> : !course.isRegistrationOpen ? <p className="dt-muted">Die Anmeldefrist ist abgelaufen.</p> : <div className="profile-actions">
-                  <button className="dt-btn dt-btn--primary" type="button" disabled={busy} onClick={() => openBooking(course)}><NavigationIcon name="add" />Anmelden</button>
+                </>}
+                {groupEnrollments.map((groupEnrollment) => <div key={groupEnrollment.courseEnrollmentId} className="member-course-group-entry">
+                  <span>Teilnehmer: <strong>{groupEnrollment.participantName ?? 'Person der Zahlergemeinschaft'}</strong></span>
+                  <span className={`dt-badge ${groupEnrollment.status === 'Confirmed' ? 'dt-badge--green' : groupEnrollment.status === 'Offered' || groupEnrollment.status === 'Waitlisted' ? 'dt-badge--orange' : 'dt-badge--neutral'}`}>{portalCourseStatusLabel(groupEnrollment.status)}</span>
+                  {groupEnrollment.status === 'Offered' && groupEnrollment.offerExpiresAt && <span>Bestätigung bis {portalDateTime(groupEnrollment.offerExpiresAt, timeZone)}</span>}
+                  {groupEnrollment.paymentStatus !== 'Paid' && groupEnrollment.amountDue > 0 && <span>Offene Kursgebühr: {portalMoney(groupEnrollment.amountDue, groupEnrollment.currency)}</span>}
+                  <div className="profile-actions">
+                    {groupEnrollment.status === 'Offered' && <button className="dt-btn dt-btn--primary" type="button" disabled={busy} onClick={() => void confirmOfferedCourse(groupEnrollment.courseEnrollmentId)}><NavigationIcon name="check" />Platz bestätigen</button>}
+                    <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => { setError(''); setCancelCourseTarget(groupEnrollment) }}>Stornieren</button>
+                  </div>
+                </div>)}
+                {!course.isRegistrationOpen ? <p className="dt-muted">Die Anmeldefrist ist abgelaufen.</p> : <div className="profile-actions">
+                  <button className="dt-btn dt-btn--primary" type="button" disabled={busy} onClick={() => void openBooking(course)}><NavigationIcon name="add" />{enrollment ? 'Personen mitbuchen' : 'Anmelden'}</button>
                 </div>}
               </li>
             })}
@@ -1633,12 +1699,24 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
         </form>}
       </MemberSheet>}
 
-      {bookingCourse && <MemberSheet title={bookingCourse.title} onClose={() => { setBookingCourse(null); setBookingAnswers({}); setError('') }}>
+      {bookingCourse && <MemberSheet title={bookingCourse.title} onClose={() => { setBookingCourse(null); setBookingAnswers({}); setBookingTargets([]); setError('') }}>
         {bookingCourse.description && <p>{bookingCourse.description}</p>}
         <p className="dt-muted">Mitgliederpreis: {portalMoney(bookingCourse.memberPrice, bookingCourse.currency)} · Externenpreis: {portalMoney(bookingCourse.externalPrice, bookingCourse.currency)}</p>
         {bookingCourse.sessions.length > 0 && <p>Termine: {bookingCourse.sessions.map((session) => portalDateTime(session.startsAt, timeZone)).join(', ')}</p>}
-        <p className="dt-muted">Die Buchung erfolgt nur für Sie selbst zum Mitgliederpreis. Die Kursgebühr erscheint anschließend als offene Forderung unter „Meine Kurse“.</p>
+        <p className="dt-muted">{enrollmentByCourse.has(bookingCourse.courseId)
+          ? 'Sie sind für diesen Kurs bereits angemeldet. Sie können zusätzlich Personen aus Ihrer Zahlergemeinschaft mitbuchen.'
+          : 'Die Buchung erfolgt für Sie selbst zum Mitgliederpreis. Zusätzlich können Sie Personen aus Ihrer Zahlergemeinschaft mitbuchen.'} Die Kursgebühr erscheint anschließend als offene Forderung unter „Meine Kurse“.</p>
         <form onSubmit={(event) => void submitBooking(event)}>
+          {bookablePayerGroupFor(bookingCourse.courseId).length > 0 && <fieldset className="member-choices">
+            <legend>Weitere Personen der Zahlergemeinschaft mitbuchen</legend>
+            {bookablePayerGroupFor(bookingCourse.courseId).map((person) => <label key={person.memberId} className="member-choice">
+              <input type="checkbox" checked={bookingTargets.includes(person.memberId)}
+                onChange={() => toggleBookingTarget(person.memberId)} />
+              <span className="member-row__text"><strong>{person.displayName}</strong>
+                {person.memberNumber && <span>Mitgliedsnummer {person.memberNumber}</span>}</span>
+            </label>)}
+          </fieldset>}
+          {bookablePayerGroupFor(bookingCourse.courseId).length === 0 && <p className="dt-muted">Für Ihre Zahlergemeinschaft sind keine weiteren Personen buchbar.</p>}
           {bookingCourse.formFields.map((field) => <label className="dt-field" key={field.key}>
             <span className="dt-field__label">{field.label}{field.required && ' *'}</span>
             {field.type === 'Checkbox'

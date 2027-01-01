@@ -29,7 +29,7 @@ test.describe('S3 Zahlendes Mitglied zuordnen', () => {
   test('Zahler direkt im Mitgliederprofil ändern', async ({ page }) => {
     const members = new MembersListPage(page)
     await members.signIn()
-    await members.search('Ada Lovelace')
+    await members.search('Ada')
     await members.openProfile('Ada Lovelace')
 
     const profile = page.getByRole('region', { name: 'Mitgliederprofil' })

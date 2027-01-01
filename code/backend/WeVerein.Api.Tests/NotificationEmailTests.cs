@@ -29,12 +29,16 @@ public sealed class NotificationEmailTests
         var service = new NotificationEmailService(db);
 
         var catalog = await service.ListAsync(organizationId, default);
-        Assert.Equal(13, catalog.Count);
+        Assert.Equal(14, catalog.Count);
         var resetEntry = catalog.Single(item => item.NotificationType == "AdministrationPasswordReset");
         Assert.Equal("administration", resetEntry.Module);
         Assert.Contains("Link", resetEntry.AllowedPlaceholders);
         Assert.Equal(["Link"], resetEntry.RequiredPlaceholders);
         Assert.Null(resetEntry.EmailTemplateId);
+        var invitationEntry = catalog.Single(item => item.NotificationType == "AdministrationInvitation");
+        Assert.Equal("administration", invitationEntry.Module);
+        Assert.Contains("Link", invitationEntry.AllowedPlaceholders);
+        Assert.Equal(["Link"], invitationEntry.RequiredPlaceholders);
 
         var template = await templateService.CreateAsync(organizationId, actorId, new EmailTemplateRequest
         {

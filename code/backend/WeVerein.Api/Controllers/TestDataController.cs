@@ -73,6 +73,31 @@ public sealed class TestDataController(
         return Ok(new { token = match.Groups[1].Value, link = match.Value });
     }
 
+    /// <summary>Liefert den zuletzt im isolierten UI-Teststack versendeten Einladungslink eines Administrationskontos.</summary>
+    [HttpGet("administrator-invitation")]
+    public async Task<IActionResult> AdministratorInvitation([FromQuery] string email, CancellationToken cancellationToken)
+    {
+        if (!await IsDedicatedTestDatabaseAsync(cancellationToken)) return NotFound();
+        var sender = services.GetRequiredService<UiTestEmailSender>();
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        UiTestEmailMessage? message;
+        do
+        {
+            message = sender.Snapshot()
+                .Where(item => string.Equals(item.Recipient, email, StringComparison.OrdinalIgnoreCase) &&
+                    item.Subject.Contains("Einladung", StringComparison.OrdinalIgnoreCase))
+                .LastOrDefault();
+            if (message is not null || DateTimeOffset.UtcNow >= deadline) break;
+            await Task.Delay(100, cancellationToken);
+        } while (true);
+        if (message is null) return NotFound();
+        var match = System.Text.RegularExpressions.Regex.Match(
+            message.Body, @"https?://\S*invitation=([^\s]+)");
+        if (!match.Success) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { token = Uri.UnescapeDataString(match.Groups[1].Value), link = match.Value });
+    }
+
     /// <summary>Legt im isolierten UI-Teststack auswertbare Beitragsgruppen, Bankdaten und Mandate für einen SEPA-Lauf an.</summary>
     [HttpPost("sepa-run")]
     public async Task<IActionResult> SeedSepaRun(CancellationToken cancellationToken)

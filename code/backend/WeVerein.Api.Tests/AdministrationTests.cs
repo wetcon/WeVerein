@@ -8,12 +8,14 @@ using WeVerein.Api.Security;
 using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -1111,6 +1113,96 @@ public sealed class AdministrationTests
             CancellationToken.None));
     }
 
+    /// <summary>Prüft, dass die Einladung per E-Mail mit Einladungslink versendet und maskiert protokolliert wird.</summary>
+    [Fact]
+    public async Task AdministrationInvitationSendsEmailWithLinkAndLogsIt()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, inviterId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, inviterId, "administration.read", "administration.write");
+        var sender = new RecordingEmailSender();
+        var mailer = new AdministrationInvitationMailer(db, sender, new FixedSmtpSettings(), new TestEnvironment());
+        var service = CreateAdministrationService(db, mailer);
+        var invitation = await service.InviteAdministratorAsync(
+            organizationId, inviterId,
+            new AdministratorInvitationRequest { Email = "invite@example.invalid", FirstName = "Neu" },
+            CancellationToken.None);
+
+        Assert.True(invitation.EmailSent);
+        var message = Assert.Single(sender.Messages);
+        Assert.Equal("invite@example.invalid", message.Recipient);
+        Assert.Contains($"/?invitation={Uri.EscapeDataString(invitation.InvitationToken)}", message.Body);
+        Assert.Contains("Administrationskonto", message.Subject + message.Body);
+        var log = Assert.Single(db.EmailLogs);
+        Assert.Equal("Sent", log.Status);
+        Assert.Equal("administration", log.Module);
+        Assert.Equal("AdministratorInvitation", log.RelatedEntityType);
+        Assert.Equal(invitation.AdministratorInvitationId, log.RelatedEntityId);
+        Assert.DoesNotContain(invitation.InvitationToken, log.Body ?? "");
+    }
+
+    /// <summary>Prüft, dass ein Einladungsversandfehler die Einladung nicht verhindert und als fehlgeschlagen protokolliert wird.</summary>
+    [Fact]
+    public async Task AdministrationInvitationMailFailureKeepsInvitationAndLogsFailure()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, inviterId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, inviterId, "administration.read", "administration.write");
+        var sender = new RecordingEmailSender { Fail = true };
+        var mailer = new AdministrationInvitationMailer(db, sender, new FixedSmtpSettings(), new TestEnvironment());
+        var service = CreateAdministrationService(db, mailer);
+        var invitation = await service.InviteAdministratorAsync(
+            organizationId, inviterId,
+            new AdministratorInvitationRequest { Email = "invite@example.invalid" },
+            CancellationToken.None);
+
+        Assert.False(invitation.EmailSent);
+        Assert.Contains(await service.ListInvitationsAsync(organizationId, CancellationToken.None),
+            item => item.Email == "invite@example.invalid");
+        var log = Assert.Single(db.EmailLogs);
+        Assert.Equal("Failed", log.Status);
+        Assert.DoesNotContain(invitation.InvitationToken, log.Body ?? "");
+    }
+
+    /// <summary>Prüft, dass eine früher einem gelöschten Administrationskonto zugeordnete E-Mail-Adresse wiederverwendet werden kann.</summary>
+    [Fact]
+    public async Task DeletedAdministratorEmailCanBeReusedForNewInvitation()
+    {
+        await using var db = CreateDatabase();
+        var (organizationId, actorId) = await SeedOrganizationAndAdministratorAsync(db);
+        await GrantPermissionsAsync(db, actorId, "administration.read", "administration.write");
+        var service = CreateAdministrationService(db);
+        var firstInvitation = await service.InviteAdministratorAsync(organizationId, actorId,
+            new AdministratorInvitationRequest { Email = "reuse@example.invalid" }, CancellationToken.None);
+        Assert.True(await service.AcceptAdministratorInvitationAsync(
+            new AdministratorInvitationAcceptanceRequest
+            {
+                Token = firstInvitation.InvitationToken, Password = "Strong!Password123"
+            }, CancellationToken.None));
+        var firstAdmin = (await service.ListAdministratorsAsync(organizationId, CancellationToken.None))
+            .Single(item => item.Email == "reuse@example.invalid");
+        await Assert.ThrowsAsync<AdministrationConflictException>(() => service.InviteAdministratorAsync(
+            organizationId, actorId, new AdministratorInvitationRequest { Email = "reuse@example.invalid" },
+            CancellationToken.None));
+        Assert.True(await service.DeleteAdministratorAsync(organizationId, actorId, firstAdmin.AdministratorId,
+            CancellationToken.None));
+
+        // Nach dem Löschen ist die Adresse frei und kann erneut eingeladen werden.
+        var secondInvitation = await service.InviteAdministratorAsync(organizationId, actorId,
+            new AdministratorInvitationRequest { Email = "reuse@example.invalid" }, CancellationToken.None);
+        Assert.True(await service.AcceptAdministratorInvitationAsync(
+            new AdministratorInvitationAcceptanceRequest
+            {
+                Token = secondInvitation.InvitationToken, Password = "Strong!Password456"
+            }, CancellationToken.None));
+        var activeAdmins = await service.ListAdministratorsAsync(organizationId, CancellationToken.None);
+        Assert.Contains(activeAdmins, item => item.Email == "reuse@example.invalid" &&
+            item.AdministratorId != firstAdmin.AdministratorId);
+        var deletedAccount = await db.Users.AsNoTracking().SingleAsync(item => item.Id == firstAdmin.AdministratorId);
+        Assert.Equal("Deleted", deletedAccount.Status);
+        Assert.NotEqual("reuse@example.invalid", deletedAccount.Email);
+    }
+
     /// <summary>Prüft das Löschen eines Kontos samt Entzug von Zuordnungen und Protokollierung.</summary>
     [Fact]
     public async Task AdministratorDeletionMarksAccountDeletedAndRemovesAssignments()
@@ -1292,7 +1384,8 @@ public sealed class AdministrationTests
         await db.SaveChangesAsync();
     }
 
-    internal static AdministrationService CreateAdministrationService(WeVereinDbContext db)
+    internal static AdministrationService CreateAdministrationService(
+        WeVereinDbContext db, AdministrationInvitationMailer? invitationMailer = null)
     {
         var identityOptions = new IdentityOptions();
         identityOptions.Password.RequiredLength = 8;
@@ -1311,7 +1404,7 @@ public sealed class AdministrationTests
             new IdentityErrorDescriber(),
             new ServiceCollection().BuildServiceProvider(),
             NullLogger<UserManager<Administrator>>.Instance);
-        return new AdministrationService(db, userManager, new EphemeralDataProtectionProvider());
+        return new AdministrationService(db, userManager, new EphemeralDataProtectionProvider(), invitationMailer);
     }
 
     private static async Task<(Guid OrganizationId, Guid AdministratorId)> SeedOrganizationAndAdministratorAsync(
@@ -1390,4 +1483,53 @@ public sealed class AdministrationTests
                 }
             }
         };
+
+    /// <summary>Erfasst versendete E-Mails ohne Netzwerkzugriff und kann Versandfehler simulieren.</summary>
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public bool Fail { get; set; }
+        public List<UiTestEmailMessage> Messages { get; } = [];
+
+        /// <summary>Sendet ohne Anhang und erfasst die Nachricht.</summary>
+        public Task SendAsync(Guid organizationId, string recipientEmail, string subject, string body,
+            CancellationToken cancellationToken) =>
+            SendAsync(organizationId, recipientEmail, subject, body, [], cancellationToken);
+
+        /// <summary>Erfasst die Nachricht mit Anhängen oder löst einen Versandfehler aus.</summary>
+        public Task SendAsync(Guid organizationId, string recipientEmail, string subject, string body,
+            IReadOnlyList<EmailAttachment> attachments, CancellationToken cancellationToken)
+        {
+            if (Fail) throw new SmtpConfigurationException("SMTP nicht verfügbar.");
+            Messages.Add(new UiTestEmailMessage(organizationId, recipientEmail, subject, body, attachments.ToArray()));
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Liefert eine vollständige effektive SMTP-Konfiguration für Versandtests.</summary>
+    private sealed class FixedSmtpSettings : ISmtpSettingsService
+    {
+        /// <summary>Liefert in Tests keine gespeicherten Einstellungen.</summary>
+        public Task<SmtpSettingsResponse> GetAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        /// <summary>Ändert in Tests keine Einstellungen.</summary>
+        public Task<SmtpSettingsResponse> UpdateAsync(Guid organizationId, Guid actorId,
+            SmtpSettingsUpdateRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        /// <summary>Liefert eine effektive SMTP-Konfiguration mit öffentlicher Basis-URL.</summary>
+        public Task<EffectiveSmtpSettings> GetEffectiveAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(new EffectiveSmtpSettings("smtp.test.invalid", 587, "verein@example.invalid",
+                "https://example.invalid", null, null, false));
+    }
+
+    /// <summary>Stellt für den SMTP-Versand eine einfache Testumgebung bereit.</summary>
+    private sealed class TestEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "WeVerein.Api.Tests";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = "";
+        public string EnvironmentName { get; set; } = "Production";
+        public string ContentRootPath { get; set; } = "";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
 }

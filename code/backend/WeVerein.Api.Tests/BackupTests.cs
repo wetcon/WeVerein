@@ -84,7 +84,7 @@ public sealed class BackupTests
         using (var stream = File.OpenRead(run.StorageReference!))
             Assert.Equal(run.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
         var restorePath = Path.Combine(environment.BackupDirectory, "wiederhergestellt.db");
-        ExtractDatabase(run.StorageReference!, restorePath);
+        ExtractDatabase(run.StorageReference!, Path.GetFileName(environment.DatabasePath), restorePath);
         await using var connection = new SqliteConnection($"Data Source={restorePath};Mode=ReadWriteCreate");
         await connection.OpenAsync();
         await using var integrity = connection.CreateCommand();
@@ -95,11 +95,16 @@ public sealed class BackupTests
         Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
     }
 
-    /// <summary>Prüft, dass das Archiv die Dateiablage in ihrer Ordnerstruktur enthält und ein fehlender Inhalt den Lauf ohne Artefakt verwirft.</summary>
+    /// <summary>Prüft den Archivinhalt und das Aufräumen temporärer Dateien nach erfolgreichen und fehlgeschlagenen Läufen.</summary>
     [Fact]
     public async Task BackupArchiveContainsStoredFilesAndRejectsMissingOnes()
     {
         await using var environment = await BackupTestEnvironment.CreateAsync();
+        await using var source = new SqliteConnection($"Data Source={environment.DatabasePath};Pooling=False");
+        await source.OpenAsync();
+        await using var journalMode = source.CreateCommand();
+        journalMode.CommandText = "PRAGMA journal_mode=WAL";
+        Assert.Equal("wal", await journalMode.ExecuteScalarAsync());
         var key = Guid.NewGuid().ToString("N");
         var content = "Vereinsdatei"u8.ToArray();
         await environment.Contents.WriteAsync(key, new MemoryStream(content), 1024, CancellationToken.None);
@@ -114,9 +119,10 @@ public sealed class BackupTests
 
         var run = await environment.Service.RunBackupAsync(CancellationToken.None);
         Assert.Equal("Succeeded", run!.Status);
+        Assert.Equal(run.StorageReference, Assert.Single(Directory.GetFiles(environment.BackupDirectory)));
         using (var archive = ZipFile.OpenRead(run.StorageReference!))
         {
-            Assert.NotNull(archive.GetEntry("datenbank.db"));
+            Assert.NotNull(archive.GetEntry(Path.GetFileName(environment.DatabasePath)));
             var entry = archive.GetEntry($"Dateiablage/{key[..2]}/{key}");
             Assert.NotNull(entry);
             using var reader = new StreamReader(entry!.Open());
@@ -128,6 +134,9 @@ public sealed class BackupTests
         Assert.Equal("Failed", failed!.Status);
         Assert.Contains("fehlt in der Dateiablage", failed.FailureReason);
         Assert.Null(failed.StorageReference);
+        Assert.Equal(run.StorageReference, Assert.Single(Directory.GetFiles(environment.BackupDirectory)));
+        Assert.True(File.Exists(environment.DatabasePath + "-wal"));
+        Assert.True(File.Exists(environment.DatabasePath + "-shm"));
     }
 
     /// <summary>Prüft deaktivierte Einstellungen und planmäßige Sicherung aus appsettings.</summary>
@@ -163,7 +172,7 @@ public sealed class BackupTests
         using (var stream = File.OpenRead(first.StorageReference!))
             Assert.Equal(first.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
         var extracted = Path.Combine(environment.BackupDirectory, "pruefung.db");
-        ExtractDatabase(first.StorageReference!, extracted);
+        ExtractDatabase(first.StorageReference!, Path.GetFileName(environment.DatabasePath), extracted);
         await using (var connection = new SqliteConnection($"Data Source={extracted};Mode=ReadOnly"))
         {
             await connection.OpenAsync();
@@ -194,10 +203,12 @@ public sealed class BackupTests
     }
 
     /// <summary>Entpackt den Datenbankeintrag eines Sicherungsarchivs in eine eigene Datei.</summary>
-    private static void ExtractDatabase(string archivePath, string destinationPath)
+    private static void ExtractDatabase(string archivePath, string databaseFileName, string destinationPath)
     {
         using var archive = ZipFile.OpenRead(archivePath);
-        archive.GetEntry("datenbank.db")!.ExtractToFile(destinationPath, overwrite: true);
+        var entry = archive.GetEntry(databaseFileName);
+        Assert.NotNull(entry);
+        entry.ExtractToFile(destinationPath, overwrite: true);
     }
 
     /// <summary>Stellt eine isolierte Datei-Datenbank mit Testdateisystem und E-Mail-Aufzeichnung bereit.</summary>
@@ -222,7 +233,7 @@ public sealed class BackupTests
             var backupDirectory = Path.Combine(root, "backup");
             Directory.CreateDirectory(databaseDirectory);
             Directory.CreateDirectory(backupDirectory);
-            var databasePath = Path.Combine(databaseDirectory, "test.db");
+            var databasePath = Path.Combine(databaseDirectory, "Testverein Daten.sqlite3");
             var options = new DbContextOptionsBuilder<WeVereinDbContext>()
                 .UseSqlite($"Data Source={databasePath};Foreign Keys=True").Options;
             var db = new WeVereinDbContext(options);

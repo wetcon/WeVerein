@@ -1,7 +1,7 @@
 # Betriebshandbuch
 
 ## Meta
-- **Stand:** 2026-12-27
+- **Stand:** 2027-01-01
 - **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Services/BackupService.cs`, `Services/DeploymentConfiguration.cs`, `Controllers/HealthController.cs`, `installer/Install-WeVerein.ps1`, `installer/Restore-WeVereinBackup.ps1`, `installer/docker-compose.deploy.yml`, `installer-windows-service/WeVereinSetup.iss`, `installer-windows-service/WeVerein.Service.ps1`, `installer-windows-service/WeVerein.Service.Helpers.ps1`, `docs/installationsanleitung.md`, `docs/installationsanleitung-docker.md`, `docs/installationsanleitung-windows-dienst.md`
 
 ## Zweck
@@ -43,7 +43,7 @@ In der Windows-Dienst-Variante ist `/api/health/ready` bei aktivem HTTPS unter `
 7. Bei einem fehlgeschlagenen Update den Dienst beziehungsweise die Container stoppen und die Datenbank gemäß Wiederherstellung zurückspielen. Die Anwendung führt keine automatische Rückwärtsmigration aus.
 
 ## Sicherung und Wiederherstellung
-Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Jede Sicherung ist ein ZIP-Archiv `weverein-*.zip` mit der Datenbank `datenbank.db` und dem Ordner `Dateiablage`. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
+Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Jede neue Sicherung ist ein ZIP-Archiv `weverein-*.zip` mit dem Snapshot unter dem Dateinamen der Quelldatenbank und den gesicherten Dateien unter `Dateiablage`. In älteren ZIP-Archiven heißt der Snapshot `datenbank.db`. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
 
 ### Wiederherstellung durch den Betreiber
 Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installer/Restore-WeVereinBackup.ps1` unterstützt den Betreiber außerhalb der Anwendung:

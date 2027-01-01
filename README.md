@@ -167,7 +167,9 @@ Das Windows-Dienst-Setup erkennt eine bereits installierte neuere WeVerein-Versi
 
 Die lokale Datensicherung ist eine interne Betriebsfunktion. Sie ist nicht Teil der Vereinsnavigation, hat **keine HTTP-Endpunkte und keine Bedienoberfläche** und wird nicht über Vereinsrollen gesteuert. Alle Einstellungen werden ausschließlich im Abschnitt `Backup` der `appsettings.json` beziehungsweise `appsettings.{Environment}.json` hinterlegt. Änderungen an den Einstellungen werden nach einem Neustart des Backends wirksam.
 
-Eine Wiederherstellung ist nicht Bestandteil der Anwendung. Der Administrator beziehungsweise Betreiber stellt die Datenbank außerhalb der Anwendung aus einer Sicherungsdatei wieder her. Das Sicherungsarchiv `weverein-*.zip` enthält die Datenbank als `datenbank.db` und den Ordner `Dateiablage`. Zur Wiederherstellung die Datenbank entnehmen und den Ordner `Dateiablage` in den Ordner der Dateiablage zurückkopieren (`FileStorage__Root`, Standard `Dateiablage` neben der Datenbank); Datenbank und Dateiablage gehören zusammen. Ältere Sicherungen ohne Dateiablage sind einfache SQLite-Dateien mit der Endung `.db`.
+Eine Wiederherstellung ist nicht Bestandteil der Anwendung. Der Administrator beziehungsweise Betreiber stellt die Datenbank außerhalb der Anwendung aus einer Sicherungsdatei wieder her. Das Sicherungsarchiv `weverein-*.zip` enthält den Datenbank-Snapshot unter dem Dateinamen der Quelldatenbank und die gesicherten Dateien unter `Dateiablage`. Zur Wiederherstellung die Datenbank entnehmen und die gesicherten Dateien in den Ordner der Dateiablage zurückkopieren (`FileStorage__Root`, Standard `Dateiablage` neben der Datenbank); Datenbank und Dateiablage gehören zusammen. Ältere ZIP-Archive enthalten den Snapshot unter `datenbank.db`. Ältere Sicherungen ohne ZIP-Archiv sind einfache SQLite-Dateien.
+
+Nach einem Sicherungslauf räumt WeVerein den temporären Snapshot und seine SQLite-Begleitdateien (`*.db.tmp-wal` und `*.db.tmp-shm`) auf. Die Begleitdateien der laufenden Datenbank werden dabei nicht gelöscht.
 
 #### Einstellungen im Abschnitt `Backup`
 

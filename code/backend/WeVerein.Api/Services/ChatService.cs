@@ -13,6 +13,8 @@ public interface IChatService
     Task<ChatRoomResponse> CreateGroupRoomAsync(Guid organizationId, Guid actorId, ChatRoomRequest request, CancellationToken cancellationToken);
     Task<ChatOptionsResponse> GetMemberOptionsAsync(Guid memberAccountId, CancellationToken cancellationToken);
     Task<ChatRoomResponse?> UpdateGroupRoomAsync(Guid organizationId, Guid actorId, Guid roomId, ChatRoomRequest request, CancellationToken cancellationToken);
+    /// <summary>Entfernt einen Raum der eigenen Organisation mit seinem Verlauf.</summary>
+    Task<bool> DeleteRoomAsync(Guid organizationId, Guid actorId, Guid roomId, CancellationToken cancellationToken);
     Task<ChatRoomResponse?> AddMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, ChatMembershipRequest request, CancellationToken cancellationToken);
     Task<bool> RemoveMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, Guid memberId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ChatMessageResponse>?> GetRoomMessagesAsync(Guid organizationId, Guid roomId, CancellationToken cancellationToken);
@@ -78,6 +80,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
     /// <summary>Ändert Name, Gruppenbindung, Sichtbarkeit und Schreibregel eines Gruppenchats.</summary>
     public async Task<ChatRoomResponse?> UpdateGroupRoomAsync(Guid organizationId, Guid actorId, Guid roomId, ChatRoomRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var room = await db.ChatRooms.SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId, cancellationToken);
         if (room is null) return null;
         if (room.RoomType != "Group") throw new ArgumentException("Direktchats können nicht über die Verwaltung geändert werden.");
@@ -90,12 +93,29 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         room.Name = name; room.GroupId = groupId; room.IsPublic = isPublic; room.PostingPolicy = postingPolicy;
         AddAudit(organizationId, actorId, room.ChatRoomId, "ChatRoomUpdated", "Gruppenchat geändert.");
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return (await BuildAdminRoomsAsync(organizationId, [room], cancellationToken))[0];
+    }
+
+    /// <summary>Löscht einen Chat mit Nachrichten und Mitgliedschaften und protokolliert den Vorgang.</summary>
+    public async Task<bool> DeleteRoomAsync(Guid organizationId, Guid actorId, Guid roomId, CancellationToken cancellationToken)
+    {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        var room = await db.ChatRooms.SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId, cancellationToken);
+        if (room is null) return false;
+
+        // Die Fremdschlüssel entfernen Nachrichten und Mitgliedschaften mit dem Raum.
+        db.ChatRooms.Remove(room);
+        AddAudit(organizationId, actorId, roomId, "ChatRoomDeleted", "Chat samt Verlauf gelöscht.");
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>Fügt ein Mitglied einem Gruppenchat hinzu oder ändert dessen Rolle.</summary>
     public async Task<ChatRoomResponse?> AddMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, ChatMembershipRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var room = await db.ChatRooms.SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId, cancellationToken);
         if (room is null) return null;
         if (room.RoomType != "Group") throw new ArgumentException("Direktchats werden automatisch verwaltet.");
@@ -121,12 +141,14 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         else existing.Role = role;
         AddAudit(organizationId, actorId, roomId, "ChatMembershipChanged", $"Mitgliedschaft für {MemberPortalAccess.DisplayName(member)} geändert.");
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return (await BuildAdminRoomsAsync(organizationId, [room], cancellationToken))[0];
     }
 
     /// <summary>Entfernt ein Mitglied aus einem Gruppenchat.</summary>
     public async Task<bool> RemoveMembershipAsync(Guid organizationId, Guid actorId, Guid roomId, Guid memberId, CancellationToken cancellationToken)
     {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var room = await db.ChatRooms.AsNoTracking().SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatRoomId == roomId, cancellationToken);
         if (room is null) return false;
         if (room.RoomType != "Group") throw new ArgumentException("Direktchats werden automatisch verwaltet.");
@@ -136,6 +158,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         db.ChatMemberships.Remove(membership);
         AddAudit(organizationId, actorId, roomId, "ChatMembershipChanged", "Mitglied aus dem Gruppenchat entfernt.");
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
@@ -152,6 +175,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
     /// <summary>Setzt Meldestatus oder Sichtbarkeit einer Chatnachricht und protokolliert die Moderation.</summary>
     public async Task<ChatMessageResponse?> ModerateMessageAsync(Guid organizationId, Guid actorId, Guid messageId, ChatModerationRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var message = await db.ChatMessages.SingleOrDefaultAsync(item => item.OrganizationId == organizationId && item.ChatMessageId == messageId, cancellationToken);
         if (message is null) return null;
         if (request.ReportStatus is not null)
@@ -168,6 +192,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         }
         AddAudit(organizationId, actorId, messageId, "ChatMessageModerated", "Chatnachricht moderiert.");
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return (await BuildMessagesAsync(organizationId, [message], includeModerationDetails: true, cancellationToken))[0];
     }
 
@@ -277,6 +302,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
     public async Task MarkReadAsync(Guid memberAccountId, Guid roomId, ChatReadRequest request, CancellationToken cancellationToken)
     {
         var (account, member, groupIds) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         await EnsureMemberRoomAccessAsync(account, member, roomId, groupIds, cancellationToken);
         var message = await db.ChatMessages.AsNoTracking().SingleOrDefaultAsync(item => item.OrganizationId == account.OrganizationId &&
             item.ChatRoomId == roomId && item.ChatMessageId == request.ChatMessageId && !item.IsHidden, cancellationToken)
@@ -286,12 +312,14 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         if (membership.LastReadAt >= message.SentAt) return;
         membership.LastReadAt = message.SentAt;
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Speichert eine Textnachricht eines Mitglieds im zugänglichen Raum.</summary>
     public async Task<ChatMessageResponse> SendMessageAsync(Guid memberAccountId, Guid roomId, ChatMessageRequest request, CancellationToken cancellationToken)
     {
         var (account, member, groupIds) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var (room, membership) = await EnsureMemberRoomAccessAsync(account, member, roomId, groupIds, cancellationToken);
         if (!CanPost(room, membership)) throw new UnauthorizedAccessException("In diesem Raum dürfen Sie nicht schreiben.");
         if (request.AttachmentIds is { Count: > 0 })
@@ -306,6 +334,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
         db.ChatMessages.Add(message);
         AddAudit(account.OrganizationId, null, message.ChatMessageId, "ChatMessageSent", "Chatnachricht gesendet.", actor: member.MemberId);
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return (await BuildMessagesAsync(account.OrganizationId, [message], includeModerationDetails: false, cancellationToken))[0];
     }
 
@@ -313,6 +342,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
     public async Task<ChatMessageResponse> ReportMessageAsync(Guid memberAccountId, Guid messageId, ChatReportRequest request, CancellationToken cancellationToken)
     {
         var (account, member, groupIds) = await LoadMemberContextAsync(memberAccountId, cancellationToken);
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var message = await db.ChatMessages.SingleOrDefaultAsync(item => item.OrganizationId == account.OrganizationId && item.ChatMessageId == messageId, cancellationToken)
             ?? throw new KeyNotFoundException("Die Nachricht wurde nicht gefunden.");
         await EnsureMemberRoomAccessAsync(account, member, message.ChatRoomId, groupIds, cancellationToken);
@@ -328,6 +358,7 @@ public sealed class ChatService(WeVereinDbContext db) : IChatService
             AddAudit(account.OrganizationId, null, messageId, "ChatMessageReported", "Chatnachricht gemeldet.", actor: member.MemberId);
             await db.SaveChangesAsync(cancellationToken);
         }
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return (await BuildMessagesAsync(account.OrganizationId, [message], includeModerationDetails: false, cancellationToken))[0];
     }
 

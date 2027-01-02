@@ -8,11 +8,11 @@ namespace WeVerein.Api.Controllers;
 
 /// <summary>Verwaltet und moderiert Chaträume in der Vereinsverwaltung.</summary>
 [ApiController]
-[Authorize(Policy = "TasksRead")]
 [Route("api/chat-rooms")]
 public sealed class ChatController(IChatService chats) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = "ChatRoomsRead")]
     public async Task<ActionResult<IReadOnlyList<ChatRoomResponse>>> List(CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
@@ -20,6 +20,7 @@ public sealed class ChatController(IChatService chats) : ControllerBase
     }
 
     [HttpGet("options")]
+    [Authorize(Policy = "TasksRead")]
     public async Task<ActionResult<ChatOptionsResponse>> Options(CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out _)) return Forbid();
@@ -27,6 +28,7 @@ public sealed class ChatController(IChatService chats) : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "TasksRead")]
     [Authorize(Policy = "TasksWrite")]
     public async Task<ActionResult<ChatRoomResponse>> Create(ChatRoomRequest request, CancellationToken cancellationToken)
     {
@@ -40,6 +42,7 @@ public sealed class ChatController(IChatService chats) : ControllerBase
     }
 
     [HttpPatch("{roomId:guid}")]
+    [Authorize(Policy = "TasksRead")]
     [Authorize(Policy = "TasksWrite")]
     public async Task<ActionResult<ChatRoomResponse>> Update(Guid roomId, ChatRoomRequest request, CancellationToken cancellationToken)
     {
@@ -52,7 +55,18 @@ public sealed class ChatController(IChatService chats) : ControllerBase
         catch (ArgumentException exception) { ModelState.AddModelError(nameof(request), exception.Message); return ValidationProblem(ModelState); }
     }
 
+    /// <summary>Löscht nach Bestätigung einen Chat der eigenen Organisation.</summary>
+    [HttpDelete("{roomId:guid}")]
+    [Authorize(Policy = "MembersWrite")]
+    public async Task<IActionResult> Delete(Guid roomId, [FromQuery] bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out var actorId)) return Forbid();
+        if (!confirmed) return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Das Löschen des Chats muss ausdrücklich bestätigt werden.");
+        return await chats.DeleteRoomAsync(organizationId, actorId, roomId, cancellationToken) ? NoContent() : NotFound();
+    }
+
     [HttpPost("{roomId:guid}/members")]
+    [Authorize(Policy = "TasksRead")]
     [Authorize(Policy = "TasksWrite")]
     public async Task<ActionResult<ChatRoomResponse>> AddMember(Guid roomId, ChatMembershipRequest request, CancellationToken cancellationToken)
     {
@@ -66,6 +80,7 @@ public sealed class ChatController(IChatService chats) : ControllerBase
     }
 
     [HttpDelete("{roomId:guid}/members/{memberId:guid}")]
+    [Authorize(Policy = "TasksRead")]
     [Authorize(Policy = "TasksWrite")]
     public async Task<IActionResult> RemoveMember(Guid roomId, Guid memberId, CancellationToken cancellationToken)
     {
@@ -75,6 +90,7 @@ public sealed class ChatController(IChatService chats) : ControllerBase
     }
 
     [HttpGet("{roomId:guid}/messages")]
+    [Authorize(Policy = "TasksRead")]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> Messages(Guid roomId, CancellationToken cancellationToken)
     {
         if (!AdministratorScope.TryGet(User, out var organizationId, out _)) return Forbid();

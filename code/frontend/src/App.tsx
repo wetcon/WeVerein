@@ -629,7 +629,7 @@ function AdministrationApp() {
       permissions={view.session.permissions} busy={busy} onLogout={() => void logout()} />
   }
 
-  if (activePage === 'chat' && canReadTasks) {
+  if (activePage === 'chat' && (canReadTasks || view.session.permissions.includes('members.write'))) {
     return <ChatAdminPage email={view.session.email} organizationName={view.session.organizationName}
       organizationLogoUrl={view.session.organizationLogoUrl} organizationLogoError={view.session.organizationLogoError}
       permissions={view.session.permissions} busy={busy} onLogout={() => void logout()} />

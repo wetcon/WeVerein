@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import AppSidebar from './AppSidebar'
+import { FileDialog } from './FileDialogs'
 
 type MemberOption = { memberId: string; name: string }
 type GroupOption = { groupId: string; name: string }
@@ -61,9 +62,11 @@ function formatDateTime(value: string) {
   return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
-/** Verwaltet Gruppenchats, Mitgliedschaften, Meldungen und Moderationsaktionen. */
+/** Verwaltet Chaträume, Mitgliedschaften, Meldungen und Moderationsaktionen. */
 export default function ChatAdminPage({ email, organizationName, organizationLogoUrl, organizationLogoError, permissions, busy, onLogout }: Props) {
-  const canWrite = permissions.includes('tasks.write')
+  const canReadMessages = permissions.includes('tasks.read')
+  const canWrite = canReadMessages && permissions.includes('tasks.write')
+  const canDelete = permissions.includes('members.write')
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [options, setOptions] = useState<ChatOptions>({ members: [], groups: [] })
   const [selected, setSelected] = useState<ChatRoom | null>(null)
@@ -73,29 +76,73 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<ChatRoom | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const roomListHeading = useRef<HTMLHeadingElement>(null)
+  const roomListRequest = useRef(0)
+  const selectedRoomId = useRef<string | null>(null)
 
-  async function loadRooms() {
+  /** Lädt die Raumliste und bei Verwaltungsrechten die Formularoptionen. */
+  const loadRooms = useCallback(async () => {
+    const request = ++roomListRequest.current
     try {
       const [roomList, optionList] = await Promise.all([
         api<ChatRoom[]>('/api/chat-rooms'),
-        api<ChatOptions>('/api/chat-rooms/options'),
+        canWrite ? api<ChatOptions>('/api/chat-rooms/options') : null,
       ])
-      setRooms(roomList); setOptions(optionList)
+      if (request !== roomListRequest.current) return
+      setRooms(roomList)
+      if (optionList) setOptions(optionList)
       setSelected(current => current ? roomList.find(room => room.chatRoomId === current.chatRoomId) ?? null : null)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Chaträume konnten nicht geladen werden.') }
+    } catch (cause) {
+      if (request === roomListRequest.current) setError(cause instanceof Error ? cause.message : 'Chaträume konnten nicht geladen werden.')
+    }
     finally { setLoading(false) }
-  }
+  }, [canWrite])
 
+  /** Zeigt den Verlauf nur, solange der angefragte Raum ausgewählt ist. */
   async function loadMessages(roomId: string) {
-    try { setMessages(await api<ChatMessage[]>(`/api/chat-rooms/${encodeURIComponent(roomId)}/messages`)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Nachrichten konnten nicht geladen werden.') }
+    try {
+      const list = await api<ChatMessage[]>(`/api/chat-rooms/${encodeURIComponent(roomId)}/messages`)
+      if (selectedRoomId.current === roomId) setMessages(list)
+    } catch (cause) {
+      if (selectedRoomId.current === roomId) setError(cause instanceof Error ? cause.message : 'Nachrichten konnten nicht geladen werden.')
+    }
   }
 
-  useEffect(() => { void loadRooms() }, [])
+  useEffect(() => { void loadRooms() }, [loadRooms])
 
+  /** Wählt einen Raum aus und lädt seinen Nachrichtenverlauf. */
   async function openRoom(room: ChatRoom) {
+    selectedRoomId.current = room.chatRoomId
+    setMessages([])
     setSelected(room); setError(''); setNotice('')
     await loadMessages(room.chatRoomId)
+  }
+
+  /** Löscht den bestätigten Raum und entfernt seinen Verlauf aus der Ansicht. */
+  async function deleteRoom() {
+    if (!deleteTarget || deleting) return
+    const id = deleteTarget.chatRoomId
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await api(`/api/chat-rooms/${encodeURIComponent(id)}?confirmed=true`, { method: 'DELETE' })
+      roomListRequest.current++
+      setRooms(current => current.filter(room => room.chatRoomId !== id))
+      if (selectedRoomId.current === id) {
+        selectedRoomId.current = null
+        setSelected(null)
+        setMessages([])
+      }
+      setDeleteTarget(null)
+      setError('')
+      setNotice('Der Chat wurde gelöscht.')
+      window.requestAnimationFrame(() => roomListHeading.current?.focus())
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : 'Der Chat konnte nicht gelöscht werden.')
+    } finally { setDeleting(false) }
   }
 
   function startEdit(room: ChatRoom) {
@@ -177,14 +224,16 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
       {loading && <p role="status">Chaträume werden geladen.</p>}
       <div className="chat-admin-layout">
         <section className="dt-card">
-          <h2>Chaträume</h2>
+          <h2 ref={roomListHeading} tabIndex={-1}>Chaträume</h2>
           {rooms.length === 0 ? <p className="dt-muted">Keine Chaträume vorhanden.</p> : <ul className="chat-admin-list">
             {rooms.map(room => <li key={room.chatRoomId} className={selected?.chatRoomId === room.chatRoomId ? 'is-selected' : ''}>
-              <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openRoom(room)}>
+              {canReadMessages ? <button className="dt-btn dt-btn--secondary" type="button" onClick={() => void openRoom(room)}>
                 {room.name} ({room.roomType === 'Direct' ? 'Direkt' : 'Gruppe'})
-              </button>
+              </button> : <strong>{room.name} ({room.roomType === 'Direct' ? 'Direkt' : 'Gruppe'})</strong>}
               <span className="dt-muted">{room.members.length} Mitglieder{room.groupName ? ` · ${room.groupName}` : ''}</span>
               {canWrite && room.roomType === 'Group' && <button className="dt-btn dt-btn--secondary" type="button" onClick={() => startEdit(room)}>Bearbeiten</button>}
+              {canDelete && <button className="dt-btn dt-btn--danger" type="button" aria-label={`Chat löschen: ${room.name}`}
+                onClick={() => { setDeleteError(''); setDeleteTarget(room) }}>Chat löschen</button>}
             </li>)}
           </ul>}
         </section>
@@ -217,6 +266,11 @@ export default function ChatAdminPage({ email, organizationName, organizationLog
           </ul>}
         </section>}
       </div>
+      {deleteTarget && canDelete && <FileDialog kicker="Chat" title="Chat löschen" small busy={deleting} error={deleteError}
+        onClose={() => setDeleteTarget(null)} onSubmit={() => void deleteRoom()}
+        actions={<button className="dt-btn dt-btn--danger" type="submit" disabled={deleting}>Endgültig löschen</button>}>
+        <p>„{deleteTarget.name}“ wird für alle Teilnehmenden samt Nachrichtenverlauf dauerhaft gelöscht.</p>
+      </FileDialog>}
       {draft && canWrite && <div className="dt-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setDraft(null) }}>
         <section className="dt-modal" role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title">
           <div className="dt-modal__head"><div><p className="dt-kicker">Chat</p><h2 id="chat-dialog-title">{draft.chatRoomId ? 'Gruppenchat bearbeiten' : 'Gruppenchat anlegen'}<span className="dt-dot">.</span></h2></div><button className="dt-modal__close" type="button" onClick={() => setDraft(null)}>Schließen</button></div>

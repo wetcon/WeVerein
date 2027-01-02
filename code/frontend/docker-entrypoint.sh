@@ -53,6 +53,18 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header X-Permitted-Cross-Domain-Policies "none" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    location = /index.html {
+        expires -1;
+        try_files \$uri =404;
+    }
+    location = /sw.js {
+        expires -1;
+        try_files \$uri =404;
+    }
+    location = /manifest.webmanifest {
+        expires -1;
+        try_files \$uri =404;
+    }
     location = /healthz {
         access_log off;
         add_header Content-Type text/plain;
@@ -106,6 +118,18 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header X-Permitted-Cross-Domain-Policies "none" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    location = /index.html {
+        expires -1;
+        try_files \$uri =404;
+    }
+    location = /sw.js {
+        expires -1;
+        try_files \$uri =404;
+    }
+    location = /manifest.webmanifest {
+        expires -1;
+        try_files \$uri =404;
+    }
     location = /healthz {
         access_log off;
         add_header Content-Type text/plain;

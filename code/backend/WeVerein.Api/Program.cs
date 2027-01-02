@@ -507,6 +507,7 @@ await using (var sqliteScope = app.Services.CreateAsyncScope())
 if (trustForwardedHeaders) app.UseForwardedHeaders();
 if (redirectHttpToHttps) app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<StaticFileCacheMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();

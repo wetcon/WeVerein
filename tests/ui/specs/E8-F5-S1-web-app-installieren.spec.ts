@@ -37,3 +37,17 @@ test('Installation öffnet ein verfügbares Browserangebot', async ({ page }) =>
   await expect(page.locator('body')).toHaveAttribute('data-install-prompt-opened', 'true')
   await expect(page.getByRole('dialog', { name: 'WeVerein als App installieren' })).toBeHidden()
 })
+
+test('Einstiegsdateien werden ohne Langzeit-Cache und gehashte Assets unveränderlich ausgeliefert', async ({ request }) => {
+  for (const path of ['/', '/index.html', '/sw.js', '/manifest.webmanifest']) {
+    const response = await request.get(path)
+    expect(response.ok()).toBe(true)
+    expect(response.headers()['cache-control']).toContain('no-cache')
+  }
+  const html = await (await request.get('/')).text()
+  const asset = html.match(/\/assets\/[^"']+\.js/)?.[0]
+  expect(asset).toBeTruthy()
+  const assetResponse = await request.get(asset!)
+  expect(assetResponse.ok()).toBe(true)
+  expect(assetResponse.headers()['cache-control']).toContain('immutable')
+})

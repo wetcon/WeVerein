@@ -1188,7 +1188,7 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
       <span>{portalDateTime(item.startsAt, overview?.timeZone)} bis {portalDateTime(item.endsAt, overview?.timeZone)}</span>
       {item.locationName && <span>Ort: {item.locationName}</span>}
       {detailed && item.locationAddress && <span>Adresse: {item.locationAddress}</span>}
-      {detailed && item.description && <p>{item.description}</p>}
+      {detailed && item.description && <p className="dt-pre-line">{item.description}</p>}
       {item.cancelledAt ? <strong>Abgesagt{item.cancellationReason && `: ${item.cancellationReason}`}</strong> : isCourseSession
         ? <span>Kursbuchung · Bestätigt</span>
         : <><span>Ihr Status: {portalParticipationLabel(item.myStatus)} · {item.confirmedCount} bestätigt</span>{renderParticipation(item)}</>}

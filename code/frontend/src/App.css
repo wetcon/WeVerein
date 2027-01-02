@@ -69,6 +69,7 @@ body.dt-sidebar-resizing { cursor: col-resize; user-select: none; }
 .dt-field { display: grid; gap: 8px; }
 .dt-field__label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dt-muted); }
 .dt-input, .dt-select { width: 100%; border: 1px solid var(--dt-control); border-radius: 6px; background: var(--dt-surface); color: var(--dt-ink); padding: 10px 12px; min-height: 44px; font-size: 15px; }
+.dt-pre-line { white-space: pre-line; overflow-wrap: anywhere; }
 .dt-input[type="date"] { display: block; width: 100%; min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; text-align: left; }
 .dt-input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .dt-input:focus, .dt-select:focus { border-color: var(--dt-orange-ink); outline: none; }

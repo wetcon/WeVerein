@@ -313,7 +313,7 @@ public sealed class MemberGroupsControllerTests
         Assert.IsType<OkObjectResult>(mainSelected.Result);
     }
 
-    /// <summary>Ermittelt beim ersten Profilzugriff einmalig die fehlende Beitragsgruppe für den Hauptverein aus importierten Daten.</summary>
+    /// <summary>Übernimmt den Importbeitrag einmalig und schützt eine spätere manuelle Beitragsänderung vor erneuter Übernahme.</summary>
     [Fact]
     public async Task FirstProfileAccessDerivesMissingMainContributionOnceFromImportedData()
     {
@@ -384,6 +384,34 @@ public sealed class MemberGroupsControllerTests
         Assert.Equal("Hauptbeitrag", second.MainMembership!.ContributionGroupName);
         Assert.Single(await db.ContributionGroupAssignments
             .Where(item => item.MemberId == member.MemberId && item.GroupId == mainGroup.GroupId).ToListAsync());
+
+        var freeFee = new ContributionGroup
+        {
+            ContributionGroupId = Guid.NewGuid(), OrganizationId = organizationId, Name = "Freies Familienmitglied",
+            AnnualAmount = 0m, Currency = "EUR", EntryRule = "FullYear", IsActive = true, Scope = "Main"
+        };
+        db.ContributionGroups.Add(freeFee);
+        await db.SaveChangesAsync();
+        var controller = CreateController(db, organizationId, actorId);
+        var updated = await controller.SetContribution(mainGroup.GroupId, member.MemberId,
+            new GroupContributionRequest(freeFee.ContributionGroupId), CancellationToken.None);
+        Assert.IsType<OkObjectResult>(updated.Result);
+
+        var afterChange = Assert.IsType<MemberProfileResponse>(
+            Assert.IsType<OkObjectResult>((await profiles.GetMember(member.MemberId, CancellationToken.None)).Result).Value);
+        Assert.Equal(freeFee.ContributionGroupId, afterChange.MainMembership!.ContributionGroupId);
+        var onlyAssignment = await db.ContributionGroupAssignments.SingleAsync(item => item.MemberId == member.MemberId);
+        Assert.Equal(freeFee.ContributionGroupId, onlyAssignment.ContributionGroupId);
+        Assert.Equal(0m, onlyAssignment.AnnualAmountAtAssignment);
+
+        // Der unbefristete Importbeitrag würde auch eine bereits vorgemerkte Zuordnung überlappen.
+        var nextYear = new DateOnly(DateTime.UtcNow.Year + 1, 1, 1);
+        onlyAssignment.ValidFrom = nextYear;
+        await db.SaveChangesAsync();
+        Assert.IsType<OkObjectResult>((await profiles.GetMember(member.MemberId, CancellationToken.None)).Result);
+        var scheduled = await db.ContributionGroupAssignments.SingleAsync(item => item.MemberId == member.MemberId);
+        Assert.Equal(freeFee.ContributionGroupId, scheduled.ContributionGroupId);
+        Assert.Equal(nextYear, scheduled.ValidFrom);
     }
 
     /// <summary>Ermittelt beim ersten Profilzugriff fehlende Beitragsgruppen für alle Abteilungen aus Importdaten.</summary>

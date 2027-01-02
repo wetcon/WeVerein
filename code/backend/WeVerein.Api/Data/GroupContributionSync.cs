@@ -108,6 +108,7 @@ public static class GroupContributionSync
         var contributionGroups = await db.ContributionGroups
             .Where(item => item.OrganizationId == organizationId)
             .ToListAsync(cancellationToken);
+        var contributionsById = contributionGroups.ToDictionary(item => item.ContributionGroupId);
         var memberAssignments = await db.ContributionGroupAssignments
             .Where(item => item.OrganizationId == organizationId && item.MemberId == memberId)
             .OrderByDescending(item => item.ValidFrom)
@@ -119,6 +120,18 @@ public static class GroupContributionSync
             .ToListAsync(cancellationToken);
         var today = await TodayAsync(db, organizationId, cancellationToken);
         var changed = false;
+
+        // Auch noch nicht mit einer Gruppe verknüpfte Altzuordnungen können bereits einen Tarif belegen.
+        bool HasOverlappingContribution(WeVerein.Api.Domain.Group group, DateOnly validFrom, DateOnly? validUntil,
+            ContributionGroupAssignment? assignmentToLink) => memberAssignments.Any(item =>
+        {
+            if (item == assignmentToLink || item.ValidFrom > validUntil || item.ValidUntil < validFrom)
+                return false;
+            if (item.GroupId is { } groupId) return groupId == group.GroupId;
+            if (item.ContributionGroupId == group.ContributionGroupId) return true;
+            return contributionsById.TryGetValue(item.ContributionGroupId, out var tariff) &&
+                   (tariff.GroupId == group.GroupId || (group.IsMainGroup && tariff.Scope == "Main"));
+        });
 
         foreach (var sourceData in importSources)
         {
@@ -167,9 +180,21 @@ public static class GroupContributionSync
                                     ParseImportDate(values, $"Abteilungseintritt_{index}") ??
                                     groupAssignment.ValidFrom ?? today;
                     var validUntil = ParseImportDate(values, $"Beitragsende_{index}_{subIndex}") ??
-                                     ParseImportDate(values, $"Abteilungsaustritt_{index}") ??
-                                     groupAssignment.ValidUntil;
+                                      ParseImportDate(values, $"Abteilungsaustritt_{index}") ??
+                                      groupAssignment.ValidUntil;
                     if (validUntil is not null && validUntil < today) continue;
+                    if (memberAssignments.Any(item =>
+                            item.GroupId == targetGroup.GroupId &&
+                            item.ContributionGroupId == contribution.ContributionGroupId))
+                        continue;
+                    var ungrouped = memberAssignments
+                        .Where(item => item.GroupId is null &&
+                                       item.ContributionGroupId == contribution.ContributionGroupId)
+                        .OrderByDescending(item => item.ValidFrom)
+                        .FirstOrDefault();
+                    if (HasOverlappingContribution(targetGroup, ungrouped?.ValidFrom ?? validFrom,
+                            ungrouped is null ? validUntil : ungrouped.ValidUntil, ungrouped))
+                        continue;
                     if (targetGroup.ContributionGroupId is null)
                     {
                         targetGroup.ContributionGroupId = contribution.ContributionGroupId;
@@ -180,15 +205,6 @@ public static class GroupContributionSync
                         contribution.GroupId = targetGroup.GroupId;
                         changed = true;
                     }
-                    if (memberAssignments.Any(item =>
-                            item.GroupId == targetGroup.GroupId &&
-                            item.ContributionGroupId == contribution.ContributionGroupId))
-                        continue;
-                    var ungrouped = memberAssignments
-                        .Where(item => item.GroupId is null &&
-                                       item.ContributionGroupId == contribution.ContributionGroupId)
-                        .OrderByDescending(item => item.ValidFrom)
-                        .FirstOrDefault();
                     if (ungrouped is not null)
                     {
                         ungrouped.GroupId = targetGroup.GroupId;
@@ -236,7 +252,8 @@ public static class GroupContributionSync
                                    item.ContributionGroupId == linkedContributionGroupId)
                     .OrderByDescending(item => item.ValidFrom)
                     .FirstOrDefault();
-                if (ungrouped is null) continue;
+                if (ungrouped is null || HasOverlappingContribution(group, ungrouped.ValidFrom, ungrouped.ValidUntil, ungrouped))
+                    continue;
                 ungrouped.GroupId = group.GroupId;
                 changed = true;
             }

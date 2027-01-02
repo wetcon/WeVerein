@@ -25,11 +25,17 @@ const refreshInterval = 4000
 /** Zeigt laufende Gespräche und getrennt davon beitretbare Gruppenräume. */
 export default function MemberChat({ memberId, timeZone, rooms, setRooms, selectedId, onSelect, onBack }: MemberChatProps) {
   const [contacts, setContacts] = useState<Contact[] | null>(null)
-  const [contactId, setContactId] = useState('')
+  const [contactSearch, setContactSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
+  const newChatButton = useRef<HTMLButtonElement>(null)
+  const contactSearchInput = useRef<HTMLInputElement>(null)
   const selected = rooms?.find((room) => room.chatRoomId === selectedId && room.joined)
+
+  useEffect(() => {
+    if (contacts) contactSearchInput.current?.focus()
+  }, [contacts])
 
   useEffect(() => {
     if (busy) return
@@ -59,6 +65,7 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
   async function chooseContact() {
     setBusy(true)
     setError('')
+    setContactSearch('')
     try {
       const options = await exchangeRequest<{ members: Contact[] }>('chat-options', 'Die Kontakte konnten nicht geladen werden.')
       setContacts(options.members)
@@ -66,19 +73,28 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
     finally { setBusy(false) }
   }
 
-  /** Öffnet einen vorhandenen oder soeben angelegten Direktchat beziehungsweise Gruppenchat. */
-  async function enterRoom(room?: Room) {
+  /** Schließt die Kontaktsuche und setzt den Fokus auf ihren Auslöser zurück. */
+  function closeContactSearch() {
+    setContacts(null)
+    setError('')
+    newChatButton.current?.focus()
+  }
+
+  /** Öffnet einen Direktchat mit dem gewählten Kontakt oder tritt dem Gruppenraum bei. */
+  async function enterRoom(target: Contact | Room) {
     setBusy(true)
     setError('')
     try {
-      const joined = room
-        ? await exchangeRequest<Room>(`chat-rooms/${room.chatRoomId}/join`, 'Der Beitritt ist nicht möglich.', { method: 'POST' })
-        : await exchangeRequest<Room>('chat-rooms/direct', 'Der Direktchat konnte nicht geöffnet werden.', exchangeChange({ memberId: contactId }))
+      const joined = 'chatRoomId' in target
+        ? await exchangeRequest<Room>(`chat-rooms/${target.chatRoomId}/join`, 'Der Beitritt ist nicht möglich.', { method: 'POST' })
+        : await exchangeRequest<Room>('chat-rooms/direct', 'Der Direktchat konnte nicht geöffnet werden.', exchangeChange({ memberId: target.memberId }))
       setRooms((current) => [...(current ?? []).filter((item) => item.chatRoomId !== joined.chatRoomId), joined])
       setContacts(null)
-      setContactId('')
       onSelect(joined.chatRoomId)
-    } catch (cause) { setError((cause as Error).message) }
+    } catch (cause) {
+      setError((cause as Error).message)
+      if ('memberId' in target) contactSearchInput.current?.focus()
+    }
     finally { setBusy(false) }
   }
 
@@ -91,27 +107,42 @@ export default function MemberChat({ memberId, timeZone, rooms, setRooms, select
     (right.latestMessage ? Date.parse(right.latestMessage.sentAt) : 0) - (left.latestMessage ? Date.parse(left.latestMessage.sentAt) : 0)
     || left.name.localeCompare(right.name, 'de'))
   const available = rooms?.filter((room) => !room.joined && room.canJoin) ?? []
+  const searchTerms = contactSearch.trim().toLocaleLowerCase('de').split(/\s+/).filter(Boolean)
+  const matchingContacts = contacts && searchTerms.length ? contacts.filter((contact) => {
+    const name = contact.name.toLocaleLowerCase('de')
+    return searchTerms.every((term) => name.includes(term))
+  }) : []
+
+  /** Öffnet bei Enter nur einen eindeutigen Treffer, damit kein falscher Chat entsteht. */
+  function submitContactSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!busy && matchingContacts.length === 1) void enterRoom(matchingContacts[0])
+  }
 
   return <section className={`member-chat${selected ? ' member-chat--open' : ''}`} aria-label="Chat">
     <div className="member-chat__list">
       <div className="member-exchange-heading">
         <h2>Chats</h2>
-        <button className="dt-btn dt-btn--primary" type="button" disabled={busy} onClick={() => void chooseContact()}><NavigationIcon name="add" />Neuer Chat</button>
+        <button ref={newChatButton} className="dt-btn dt-btn--primary" type="button" disabled={busy} aria-expanded={contacts !== null} onClick={() => contacts ? closeContactSearch() : void chooseContact()}><NavigationIcon name="add" />Neuer Chat</button>
       </div>
       {loadError && <p role="alert">{loadError}</p>}
       {!rooms && !loadError && <p role="status">Chats werden geladen.</p>}
-      {error && <p role="alert">{error}</p>}
-      {contacts && <form className="member-exchange-form" onSubmit={(event) => { event.preventDefault(); void enterRoom() }}>
-        <label className="dt-field"><span className="dt-field__label">Direktchat mit Mitglied</span>
-          <select className="dt-select" required value={contactId} onChange={(event) => setContactId(event.target.value)}>
-            <option value="">{contacts.length ? 'Bitte wählen' : 'Keine Kontakte verfügbar'}</option>
-            {contacts.map((contact) => <option key={contact.memberId} value={contact.memberId}>{contact.name}</option>)}
-          </select>
+      {error && !contacts && <p role="alert">{error}</p>}
+      {contacts && <form className="member-exchange-form" onSubmit={submitContactSearch}>
+        <label className="dt-field"><span className="dt-field__label">Mitglied für Direktchat suchen</span>
+          <input ref={contactSearchInput} className="dt-input" type="search" autoComplete="off" enterKeyHint="go" placeholder="Vor- oder Nachname" value={contactSearch} readOnly={busy} onChange={(event) => setContactSearch(event.target.value)} />
         </label>
-        <div className="profile-actions">
-          <button className="dt-btn dt-btn--primary" disabled={busy || !contactId} type="submit"><NavigationIcon name="chat" />Chat öffnen</button>
-          <button className="dt-btn dt-btn--secondary" disabled={busy} type="button" onClick={() => setContacts(null)}><NavigationIcon name="close" />Abbrechen</button>
-        </div>
+        {error && <p role="alert">{error}</p>}
+        <p role="status">{!contacts.length ? 'Keine Kontakte verfügbar.' : !searchTerms.length ? 'Geben Sie einen Namen ein.' : !matchingContacts.length ? 'Keine passenden Mitglieder gefunden.' : matchingContacts.length === 1 ? '1 Treffer. Enter öffnet den Chat.' : `${matchingContacts.length} Treffer.`}</p>
+        {matchingContacts.length > 0 && <ul className="member-exchange-list member-chat__contacts" aria-label="Passende Mitglieder">
+          {matchingContacts.map((contact) => <li key={contact.memberId}>
+            <button className="member-exchange-row" type="button" disabled={busy} onClick={() => void enterRoom(contact)}>
+              <MemberInitials name={contact.name} />
+              <strong>{contact.name}</strong>
+            </button>
+          </li>)}
+        </ul>}
+        <button className="dt-btn dt-btn--secondary" disabled={busy} type="button" onClick={closeContactSearch}><NavigationIcon name="close" />Abbrechen</button>
       </form>}
       {rooms && !conversations.length && <p>Sie haben noch keine Gespräche.</p>}
       <ul className="member-exchange-list" aria-label="Meine Gespräche">

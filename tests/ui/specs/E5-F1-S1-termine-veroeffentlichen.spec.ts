@@ -21,6 +21,7 @@ test.describe('S1 Termine veröffentlichen', () => {
     } })
     expect(created.ok()).toBeTruthy()
     const event = await created.json() as { eventId: string }
+    await page.clock.setFixedTime(new Date('2027-06-01T12:00:00Z'))
     await new MeetingsAdminPage(page).openEvents()
     await page.getByRole('button', { name: 'Liste', exact: true }).click()
     await page.getByRole('row', { name: /Zeilenumbruch-Termin/ }).getByRole('button', { name: 'Zeilenumbruch-Termin' }).click()

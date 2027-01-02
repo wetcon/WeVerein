@@ -4,6 +4,14 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.47 – 02.01.2027
+
+<!-- changelog-source: aae3116c214f5bd8def0533c2603724ec07f3863 -->
+
+### Fehlerbehebungen
+
+- Aktualisierung des Caching-Verhaltens für statische Dateien und Service Worker
+
 ## 1.3.46 – 02.01.2027
 
 <!-- changelog-source: c92e4c8e59ec4fb736a24b58a3c7ff88a4d5c563 -->

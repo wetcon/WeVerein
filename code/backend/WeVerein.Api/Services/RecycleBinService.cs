@@ -129,7 +129,7 @@ public sealed class RecycleBinService(WeVereinDbContext db)
         var member = await db.Members.Include(item => item.Memberships).SingleOrDefaultAsync(item =>
             item.OrganizationId == organizationId && item.MemberId == memberId && !item.IsDeleted, cancellationToken);
         if (member is null) return false;
-        await RemoveMemberAsync(organizationId, member, cancellationToken);
+        await RemoveMemberAsync(organizationId, actorId, member, cancellationToken);
         AddAudit(organizationId, actorId, "Member", memberId, "EntityPermanentlyDeleted");
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
@@ -137,7 +137,7 @@ public sealed class RecycleBinService(WeVereinDbContext db)
     }
 
     /// <summary>Entfernt Mitgliedsdaten und löst die Verknüpfungen anderer Datensätze innerhalb der Löschtransaktion.</summary>
-    private async Task RemoveMemberAsync(Guid organizationId, Member member, CancellationToken cancellationToken)
+    private async Task RemoveMemberAsync(Guid organizationId, Guid actorId, Member member, CancellationToken cancellationToken)
     {
         var memberId = member.MemberId;
         if (member.PaysForOthers || await db.ContributionPayerAssignments.AnyAsync(item =>
@@ -172,6 +172,29 @@ public sealed class RecycleBinService(WeVereinDbContext db)
             item.OrganizationId == organizationId && item.MemberId == memberId).ToListAsync(cancellationToken));
         db.DataQualityIssues.RemoveRange(await db.DataQualityIssues.Where(item =>
             item.OrganizationId == organizationId && item.EntityType == "Member" && item.EntityId == memberId).ToListAsync(cancellationToken));
+        var requests = await db.MemberRequests.Where(item =>
+            item.OrganizationId == organizationId && item.MemberId == memberId).ToListAsync(cancellationToken);
+        if (requests.Count > 0)
+        {
+            var requestIds = requests.Select(item => item.MemberRequestId).ToArray();
+            var attachments = await db.MemberRequestAttachments.Where(item =>
+                item.OrganizationId == organizationId && item.MemberRequestId != null &&
+                requestIds.Contains(item.MemberRequestId.Value)).ToListAsync(cancellationToken);
+            if (attachments.Count > 0)
+            {
+                var today = await OrganizationClock.GetLocalTodayAsync(db, organizationId, cancellationToken);
+                var fallbackRetainUntil = new DateOnly(today.Year + 10, 12, 31);
+                foreach (var attachment in attachments)
+                {
+                    attachment.RetainUntil ??= fallbackRetainUntil;
+                    attachment.MemberRequestId = null;
+                    AddAudit(organizationId, actorId, "MemberRequestAttachment",
+                        attachment.MemberRequestAttachmentId, "MemberRequestAttachmentRetained",
+                        "Beleg bei Mitgliedslöschung bis zum Fristende aufbewahrt.");
+                }
+            }
+            db.MemberRequests.RemoveRange(requests);
+        }
         db.Members.Remove(member);
     }
 
@@ -404,7 +427,7 @@ public sealed class RecycleBinService(WeVereinDbContext db)
             var member = await db.Members.Include(item => item.Memberships).SingleOrDefaultAsync(item =>
                 item.OrganizationId == organizationId && item.MemberId == entry.EntityId,
                 cancellationToken);
-            if (member is not null) await RemoveMemberAsync(organizationId, member, cancellationToken);
+            if (member is not null) await RemoveMemberAsync(organizationId, actorId, member, cancellationToken);
         }
 
         AddAudit(organizationId, actorId, entry.EntityType, entry.EntityId, "EntityPermanentlyDeleted");

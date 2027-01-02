@@ -46,14 +46,28 @@ export async function selectMemberCalendarDay(page: Page, instant: Date) {
   await page.getByRole('region', { name: 'Terminkalender' }).getByRole('button', { name: 'Heute', exact: true }).click()
 }
 
-/** Stellt über den zweistufigen Dialog einen Antrag aus der geöffneten Antragsliste. */
-export async function submitMemberRequest(page: Page, label: string, note: string, mobile?: string) {
+/** Stellt über den zweistufigen Dialog einen Antrag aus der geöffneten Antragsliste; Auslagenersatz erhält Betrag und PDF-Beleg. */
+export async function submitMemberRequest(
+  page: Page,
+  label: string,
+  note: string,
+  mobile?: string,
+  expense?: { amount: string; receiptName?: string },
+) {
   await page.getByRole('button', { name: 'Neuer Antrag' }).click()
   const sheet = page.getByRole('dialog', { name: 'Neuer Antrag' })
   await sheet.getByRole('radio', { name: label }).check()
   await sheet.getByRole('button', { name: 'Weiter' }).click()
   if (mobile) await sheet.getByLabel('Neue Mobilnummer').fill(mobile)
   await sheet.getByLabel('Anliegen').fill(note)
+  if (label === 'Auslagenersatz') {
+    await sheet.getByLabel('Betrag in Euro *').fill(expense?.amount ?? '45,50')
+    await sheet.getByLabel('Belege auswählen').setInputFiles({
+      name: expense?.receiptName ?? 'beleg.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7 Testbeleg'),
+    })
+  }
   await sheet.getByRole('button', { name: 'Antrag einreichen' }).click()
   await expect(sheet).toBeHidden()
 }

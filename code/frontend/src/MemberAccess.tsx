@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import { isValidIban, normalizeIban } from './iban'
 import AppHeader from './AppHeader'
 import BrandWordmark from './BrandWordmark'
@@ -84,6 +84,7 @@ type PortalProfileForm = {
   city: string
   postalCode: string
 }
+type PortalRequestAttachment = { memberRequestAttachmentId: string; fileName: string; mimeType: string; sizeBytes: number }
 type PortalRequest = {
   memberRequestId: string
   memberId: string
@@ -96,6 +97,8 @@ type PortalRequest = {
   reviewedByName: string | null
   reviewedAt: string | null
   decisionNote: string | null
+  amount?: number | null
+  attachments?: PortalRequestAttachment[]
 }
 type BankAccount = { memberBankAccountId: string; iban: string | null; accountHolder: string | null; bic: string | null; bankName: string | null }
 type Mandate = { directDebitMandateId: string; memberBankAccountId: string | null; mandateReference: string; grantedAt: string | null; validFrom: string | null; status: string; hasAuthorizationEvidence: boolean; requiresReview: boolean }
@@ -227,6 +230,22 @@ const requestStatusLabels: Record<string, string> = {
 function portalMoney(value: number, currency: string) {
   try { return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(value) }
   catch { return `${value.toLocaleString('de-DE')} ${currency}` }
+}
+
+/** Liest den Betrag eines Antrags aus der Antwort oder den gespeicherten Antragsdaten. */
+function requestAmount(request: PortalRequest) {
+  if (typeof request.amount === 'number') return request.amount
+  const raw = request.payload.amount
+  if (!raw) return null
+  const parsed = Number(raw.replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** Formatiert die Größe eines Belegs in KiB oder MiB. */
+function attachmentSize(sizeBytes: number) {
+  return sizeBytes >= 1024 * 1024
+    ? `${(sizeBytes / (1024 * 1024)).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MiB`
+    : `${Math.max(1, Math.ceil(sizeBytes / 1024))} KiB`
 }
 
 /** Liefert die deutsche Statusbezeichnung einer Beitragsforderung. */
@@ -443,6 +462,13 @@ function MemberPortalAdministration({ memberId, canWrite, requestId }: { memberI
         <strong>{requestTypeLabels[request.requestType] ?? request.requestType} · {requestStatusLabels[request.status] ?? request.status}</strong>
         <span>{portalDateTime(request.submittedAt)}</span>
         {request.payload.note && <span>{request.payload.note}</span>}
+        {requestAmount(request) !== null && <span>Betrag: {portalMoney(requestAmount(request)!, 'EUR')}</span>}
+        {(request.attachments?.length ?? 0) > 0 && <ul aria-label="Belege">
+          {request.attachments!.map((attachment) => <li key={attachment.memberRequestAttachmentId}>
+            <a href={`/api/member-requests/${encodeURIComponent(request.memberRequestId)}/attachments/${encodeURIComponent(attachment.memberRequestAttachmentId)}`}
+              download={attachment.fileName}>{attachment.fileName}</a> · {attachmentSize(attachment.sizeBytes)}
+          </li>)}
+        </ul>}
         {request.decisionNote && <span>Entscheidung: {request.decisionNote}</span>}
         {request.status === 'Open' && canWrite && <div className="profile-actions">
           <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void decide(request, 'Approved')}>Genehmigen</button>
@@ -521,6 +547,8 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
   const [emailNotifications, setEmailNotifications] = useState(true)
   const [requestType, setRequestType] = useState('DataChange')
   const [requestNote, setRequestNote] = useState('')
+  const [requestAmount, setRequestAmount] = useState('')
+  const [requestFiles, setRequestFiles] = useState<File[]>([])
   const [requestPhone, setRequestPhone] = useState('')
   const [requestMobile, setRequestMobile] = useState('')
   const [iban, setIban] = useState('')
@@ -941,26 +969,64 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
     finally { setBusy(false) }
   }
 
-  /** Reicht einen neuen Selbstbedienungsantrag ein. */
+  /** Übernimmt vor der Einreichung ausgewählte Belegdateien und prüft Anzahl, Typ und Größe. */
+  function selectRequestFiles(event: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (picked.length === 0) return
+    const maxSize = 10 * 1024 * 1024
+    for (const file of picked) {
+      if (!/\.(pdf|jpe?g)$/i.test(file.name) && file.type !== 'application/pdf' && file.type !== 'image/jpeg') {
+        setError('Es sind ausschließlich PDF- und JPG/JPEG-Dateien zulässig.')
+        return
+      }
+      if (file.size > maxSize) { setError(`${file.name} ist größer als 10 MiB.`); return }
+    }
+    if (requestFiles.length + picked.length > 5) {
+      setError('Sie können höchstens fünf Belege auswählen.')
+      return
+    }
+    setError('')
+    setRequestFiles((current) => [...current, ...picked])
+  }
+
+  /** Reicht einen neuen Selbstbedienungsantrag ein; Auslagenersatz wird als Mehrteil-Anfrage mit Belegen gesendet. */
   async function createRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const payload: Record<string, string> = {}
-    if (requestType === 'DataChange') {
-      if (requestPhone.trim()) payload.phone = requestPhone.trim()
-      if (requestMobile.trim()) payload.mobile = requestMobile.trim()
-      if (requestNote.trim()) payload.note = requestNote.trim()
-      if (Object.keys(payload).length === 0) { setError('Bitte geben Sie die gewünschte Änderung an.'); return }
-    } else if (requestNote.trim()) payload.note = requestNote.trim()
     setBusy(true); setError(''); setMessage('')
     try {
-      const response = await fetch('/api/member-access/requests', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestType, payload }),
-      })
+      let response: Response
+      if (requestType === 'ExpenseReimbursement') {
+        if (!requestNote.trim()) { setError('Bitte begründen Sie den Auslagenersatz.'); setBusy(false); return }
+        const amount = requestAmount.trim()
+        if (!/^\d{1,6}([.,]\d{1,2})?$/.test(amount) || Number(amount.replace(',', '.')) <= 0) {
+          setError('Bitte geben Sie einen Betrag größer als 0 und höchstens 999.999,99 Euro mit höchstens zwei Nachkommastellen an.')
+          setBusy(false); return
+        }
+        if (requestFiles.length === 0) { setError('Bitte fügen Sie mindestens einen Beleg hinzu.'); setBusy(false); return }
+        const form = new FormData()
+        form.append('requestType', requestType)
+        form.append('note', requestNote.trim())
+        form.append('amount', amount)
+        for (const file of requestFiles) form.append('attachments', file, file.name)
+        response = await fetch('/api/member-access/requests', { method: 'POST', body: form })
+      } else {
+        const payload: Record<string, string> = {}
+        if (requestType === 'DataChange') {
+          if (requestPhone.trim()) payload.phone = requestPhone.trim()
+          if (requestMobile.trim()) payload.mobile = requestMobile.trim()
+          if (requestNote.trim()) payload.note = requestNote.trim()
+          if (Object.keys(payload).length === 0) { setError('Bitte geben Sie die gewünschte Änderung an.'); setBusy(false); return }
+        } else if (requestNote.trim()) payload.note = requestNote.trim()
+        response = await fetch('/api/member-access/requests', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ requestType, payload }),
+        })
+      }
       if (!response.ok) throw new Error(await portalError(response, 'Der Antrag konnte nicht eingereicht werden.'))
       const created = await response.json() as PortalRequest
       setRequests((current) => [created, ...current])
-      setRequestNote(''); setRequestPhone(''); setRequestMobile('')
+      setRequestNote(''); setRequestAmount(''); setRequestFiles([]); setRequestPhone(''); setRequestMobile('')
       setMessage('Der Antrag wurde eingereicht.')
       closeView('request')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Der Antrag konnte nicht eingereicht werden.') }
@@ -1692,7 +1758,16 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
             <label className="dt-field"><span className="dt-field__label">Neues Telefon</span><input className="dt-input" type="tel" value={requestPhone} onChange={(event) => setRequestPhone(event.target.value)} /></label>
             <label className="dt-field"><span className="dt-field__label">Neue Mobilnummer</span><input className="dt-input" type="tel" value={requestMobile} onChange={(event) => setRequestMobile(event.target.value)} /></label>
           </>}
-          <label className="dt-field"><span className="dt-field__label">Anliegen</span><textarea className="dt-input" rows={3} value={requestNote} onChange={(event) => setRequestNote(event.target.value)} /></label>
+          <label className="dt-field"><span className="dt-field__label">Anliegen{requestType === 'ExpenseReimbursement' && ' *'}</span><textarea className="dt-input" rows={3} maxLength={requestType === 'ExpenseReimbursement' ? 1000 : undefined} value={requestNote} onChange={(event) => setRequestNote(event.target.value)} /></label>
+          {requestType === 'ExpenseReimbursement' && <>
+            <label className="dt-field"><span className="dt-field__label">Betrag in Euro *</span><input className="dt-input" type="text" inputMode="decimal" placeholder="z. B. 45,00" value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} /></label>
+            <div className="dt-field"><span className="dt-field__label">Belege (PDF oder JPG/JPEG, höchstens 5 Dateien mit je 10 MiB) *</span>
+              <input aria-label="Belege auswählen" type="file" accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg" multiple disabled={requestFiles.length >= 5} onChange={selectRequestFiles} />
+              {requestFiles.length > 0 && <ul aria-label="Ausgewählte Belege">{requestFiles.map((file, index) => <li key={`${file.name}-${index}`}>
+                {file.name} · {attachmentSize(file.size)} <button className="dt-btn dt-btn--secondary" type="button" onClick={() => setRequestFiles((current) => current.filter((_, position) => position !== index))}>Entfernen</button>
+              </li>)}</ul>}
+            </div>
+          </>}
           {error && <p role="alert" className="dt-error">{error}</p>}
           <button className="dt-btn dt-btn--primary" type="submit" disabled={busy}><NavigationIcon name="send" />Antrag einreichen</button>
           <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => { setError(''); setRequestStep('type') }}><NavigationIcon name="back" />Antragstyp ändern</button>

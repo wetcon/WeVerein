@@ -68,7 +68,7 @@ server {
         proxy_set_header X-Forwarded-Host \$host;
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
-        client_max_body_size 35m;
+        client_max_body_size 55m;
     }
     location /api {
         proxy_pass ${api_upstream};
@@ -79,7 +79,7 @@ server {
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_set_header X-Forwarded-Host \$host;
         proxy_read_timeout 120s;
-        client_max_body_size 35m;
+        client_max_body_size 55m;
     }
     location /assets/ {
         try_files \$uri =404;
@@ -121,7 +121,7 @@ server {
         proxy_set_header X-Forwarded-Host \$host;
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
-        client_max_body_size 35m;
+        client_max_body_size 55m;
     }
     location /api {
         proxy_pass ${api_upstream};
@@ -132,7 +132,7 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Host \$host;
         proxy_read_timeout 120s;
-        client_max_body_size 35m;
+        client_max_body_size 55m;
     }
     location /assets/ {
         try_files \$uri =404;

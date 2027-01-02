@@ -151,6 +151,8 @@ builder.Services.AddHostedService<PasswordResetMailWorker>();
 builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddScoped<AdministrationInvitationMailer>();
 builder.Services.AddScoped<IMemberPortalService, MemberPortalService>();
+builder.Services.AddScoped<MemberRequestRetentionService>();
+builder.Services.AddHostedService<MemberRequestRetentionBackgroundService>();
 builder.Services.AddScoped<MembershipCardService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PushTransport>();

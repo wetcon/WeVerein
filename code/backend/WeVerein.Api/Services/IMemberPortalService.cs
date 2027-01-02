@@ -35,6 +35,18 @@ public interface IMemberPortalService
     Task<MemberRequestResponse> CreateRequestAsync(
         Guid memberAccountId, CreateMemberRequestRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Legt einen Auslagenersatz-Antrag samt Pflichtbeschreibung, Betrag und Belegen atomar an.</summary>
+    Task<MemberRequestResponse> CreateExpenseRequestAsync(
+        Guid memberAccountId, CreateExpenseReimbursementRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Liefert einen Beleg eines eigenen Antrags für das angemeldete Mitglied.</summary>
+    Task<MemberRequestAttachmentContent?> GetOwnRequestAttachmentAsync(
+        Guid memberAccountId, Guid requestId, Guid attachmentId, CancellationToken cancellationToken);
+
+    /// <summary>Liefert einen Beleg eines Antrags der eigenen Organisation für die Administration.</summary>
+    Task<MemberRequestAttachmentContent?> GetRequestAttachmentAsync(
+        Guid organizationId, Guid requestId, Guid attachmentId, CancellationToken cancellationToken);
+
     /// <summary>Listet Anträge der Organisation optional nach Status und Mitglied gefiltert.</summary>
     Task<IReadOnlyList<MemberRequestResponse>> ListRequestsAsync(
         Guid organizationId, string? status, Guid? memberId, CancellationToken cancellationToken);

@@ -61,7 +61,32 @@ public sealed class MemberRequestDecisionRequest
     public string? Note { get; init; }
 }
 
-/// <summary>Beschreibt einen Mitgliedsantrag samt Antragsdaten und Entscheidung.</summary>
+/// <summary>Beschreibt die Metadaten eines Belegs an einem Mitgliedsantrag.</summary>
+public sealed record MemberRequestAttachmentResponse(
+    Guid MemberRequestAttachmentId,
+    string FileName,
+    string MimeType,
+    long SizeBytes);
+
+/// <summary>Enthält einen geprüften Beleginhalt zur geschützten Auslieferung.</summary>
+public sealed record MemberRequestAttachmentContent(
+    string FileName,
+    string MimeType,
+    byte[] Data);
+
+/// <summary>Enthält eine hochgeladene Belegdatei vor der Prüfung durch den Antragsservice.</summary>
+public sealed record MemberRequestAttachmentUpload(string FileName, byte[] Content);
+
+/// <summary>Erfasst einen Auslagenersatz-Antrag mit Pflichtbeschreibung, Pflichtbetrag und Belegen.</summary>
+public sealed class CreateExpenseReimbursementRequest
+{
+    public string? RequestType { get; init; }
+    public string? Note { get; init; }
+    public string? Amount { get; init; }
+    public IReadOnlyList<MemberRequestAttachmentUpload>? Attachments { get; init; }
+}
+
+/// <summary>Beschreibt einen Mitgliedsantrag samt Antragsdaten, Entscheidung und Belegen.</summary>
 public sealed record MemberRequestResponse(
     Guid MemberRequestId,
     Guid MemberId,
@@ -73,7 +98,9 @@ public sealed record MemberRequestResponse(
     Guid? ReviewedBy,
     string? ReviewedByName,
     DateTimeOffset? ReviewedAt,
-    string? DecisionNote);
+    string? DecisionNote,
+    decimal? Amount = null,
+    IReadOnlyList<MemberRequestAttachmentResponse>? Attachments = null);
 
 /// <summary>Erfasst oder ändert die eigene Bankverbindung eines zahlenden Mitglieds.</summary>
 public sealed class MemberBankAccountRequest

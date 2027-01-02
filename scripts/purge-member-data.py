@@ -89,6 +89,7 @@ PURGE_STEPS = [
     ("MemberImportIdentities", None),
     ("MemberInvitationBatchItems", None),
     ("MemberInvitationBatches", None),
+    ("MemberRequestAttachments", None),
     ("MemberRequests", None),
     # Mitglieder selbst; Gruppen-Zuordnungen von Administratoren bleiben erhalten
     ("MemberAccounts", None),

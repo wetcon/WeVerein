@@ -1,7 +1,7 @@
 # Betriebshandbuch
 
 ## Meta
-- **Stand:** 2026-12-27
+- **Stand:** 2027-01-02
 - **Bezug:** `code/backend/WeVerein.Api/Program.cs`, `Services/BackupService.cs`, `Services/DeploymentConfiguration.cs`, `Controllers/HealthController.cs`, `installer/Install-WeVerein.ps1`, `installer/Restore-WeVereinBackup.ps1`, `installer/docker-compose.deploy.yml`, `installer-windows-service/WeVereinSetup.iss`, `installer-windows-service/WeVerein.Service.ps1`, `installer-windows-service/WeVerein.Service.Helpers.ps1`, `docs/installationsanleitung.md`, `docs/installationsanleitung-docker.md`, `docs/installationsanleitung-windows-dienst.md`
 
 ## Zweck
@@ -43,7 +43,7 @@ In der Windows-Dienst-Variante ist `/api/health/ready` bei aktivem HTTPS unter `
 7. Bei einem fehlgeschlagenen Update den Dienst beziehungsweise die Container stoppen und die Datenbank gemäß Wiederherstellung zurückspielen. Die Anwendung führt keine automatische Rückwärtsmigration aus.
 
 ## Sicherung und Wiederherstellung
-Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Jede Sicherung ist ein ZIP-Archiv `weverein-*.zip` mit der Datenbank `datenbank.db` und dem Ordner `Dateiablage`. Eine automatische Löschung erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
+Die lokale Datensicherung nutzt die SQLite-Online-Backup-Schnittstelle und legt unverschlüsselte Dateien mit SHA-256-Prüfsumme im konfigurierten Ordner ab. Jede Sicherung ist ein ZIP-Archiv `weverein-*.zip` mit der Datenbank unter ihrem ursprünglichen Dateinamen und den gesicherten Dateien unter `Dateiablage`. Ältere ZIP-Sicherungen enthalten die Datenbank als `datenbank.db`. Der temporäre Datenbank-Snapshot und seine Begleitdateien `-wal` und `-shm` werden nach dem Lauf nach Möglichkeit entfernt. Eine automatische Löschung von Sicherungen erfolgt nicht. Ein Zielordner auf demselben Datenträger wie die Datenbank ist zulässig, wird aber als Ausfallrisiko gemeldet.
 
 ### Wiederherstellung durch den Betreiber
 Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installer/Restore-WeVereinBackup.ps1` unterstützt den Betreiber außerhalb der Anwendung:
@@ -52,15 +52,18 @@ Die Wiederherstellung ist bewusst nicht Teil der Anwendung. Das Skript `installe
    ```powershell
    docker compose -p weverein --env-file C:\WeVerein\.env -f C:\WeVerein\docker-compose.deploy.yml stop
    ```
-2. Sicherungsdatei mit Prüfsumme prüfen und wiederherstellen:
+2. Die SHA-256-Prüfsumme des ZIP-Archivs mit der Sicherungsmeldung vergleichen und das Archiv in einen geschützten temporären Ordner entpacken. Danach die entpackte Datenbank wiederherstellen; das Skript akzeptiert eine SQLite-Datei, kein ZIP-Archiv:
    ```powershell
+   Get-FileHash C:\WeVerein\backups\weverein-weverein-20261223-120000-....zip -Algorithm SHA256
+   # Nur bei übereinstimmender Prüfsumme fortfahren:
+   Expand-Archive C:\WeVerein\backups\weverein-weverein-20261223-120000-....zip C:\WeVerein\restore
    .\Restore-WeVereinBackup.ps1 `
-     -BackupFile C:\WeVerein\backups\weverein-weverein-20261223-120000-....zip `
+     -BackupFile C:\WeVerein\restore\weverein.db `
      -DatabasePath C:\WeVerein\data\weverein.db `
-     -ExpectedChecksum <SHA-256-aus-der-Sicherungsmeldung>
+     -Force
    ```
-   Ohne `-ExpectedChecksum` zeigt das Skript die berechnete Prüfsumme an und fragt vor dem Fortfahren nach. Die bisherige Datenbank wird mit Zeitstempel als `*.vor-wiederherstellung-<zeitpunkt>.db` gesichert. `-wal`- und `-shm`-Dateien werden ebenfalls mit Zeitstempel beiseitegelegt. In der Windows-Dienst-Variante zeigt `-DatabasePath` auf `{Datenordner}\data\weverein.db`; die Sicherungen liegen im konfigurierten Sicherungsordner.
-3. Container beziehungsweise Dienst wieder starten (`Start-Service -Name WeVerein`) und `/api/health/ready` sowie Anmeldung und Datenbestand prüfen.
+   Den tatsächlichen Namen der entpackten Datenbank verwenden; bei älteren ZIP-Sicherungen ist dies `datenbank.db`. `-Force` überspringt die Rückfrage zur Prüfsumme der entpackten Datenbank, nachdem die Prüfsumme des Archivs geprüft wurde. Die bisherige Datenbank wird mit Zeitstempel als `*.vor-wiederherstellung-<zeitpunkt>.db` gesichert. `-wal`- und `-shm`-Dateien werden ebenfalls mit Zeitstempel beiseitegelegt. In der Windows-Dienst-Variante zeigt `-DatabasePath` auf die konfigurierte Datei im Datenordner; die Sicherungen liegen im konfigurierten Sicherungsordner.
+3. Die gesicherte Dateiablage aus demselben Archiv in den konfigurierten Dateiablageordner zurückkopieren. Container beziehungsweise Dienst wieder starten (`Start-Service -Name WeVerein`) und `/api/health/ready` sowie Anmeldung und Datenbestand prüfen.
 4. Die Sicherungskopie nach erfolgreicher Prüfung gemäß den betrieblichen Vorgaben aufbewahren oder löschen. Es gibt keine automatische Bereinigung. Wird eine Datenbank aus einer anderen Installation übernommen, muss das SMTP-Passwort in der Administration neu hinterlegt werden, weil die Data-Protection-Schlüssel nicht Teil der Datenbanksicherung sind.
 
 ## Ausfall externer Dienste

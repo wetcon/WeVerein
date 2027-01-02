@@ -116,7 +116,10 @@ test.describe('E8 Mitgliederbereich', () => {
       await contactRow.click()
       await expect(profileRegion.getByLabel('Mobil', { exact: true })).toHaveValue('0170 555')
       await back.click()
-      await portal.getByRole('button', { name: 'Anträge', exact: true }).click()
+      const requestRow = portal.getByRole('button', { name: /^Anträge/ })
+      await requestRow.scrollIntoViewIfNeeded()
+      await expect(requestRow).toBeVisible()
+      await requestRow.click()
       await expect(request).toContainText('Genehmigt')
     } finally {
       await ada.context.close()

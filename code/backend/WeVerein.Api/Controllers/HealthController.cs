@@ -10,14 +10,14 @@ namespace WeVerein.Api.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("api/health")]
-public sealed class HealthController(WeVereinDbContext db, IWebHostEnvironment environment) : ControllerBase
+public sealed class HealthController(WeVereinDbContext db) : ControllerBase
 {
     /// <summary>Meldet die Erreichbarkeit des Prozesses ohne Datenbankzugriff.</summary>
     [HttpGet]
     public ActionResult<HealthResponse> Liveness()
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(new HealthResponse("ok", ApplicationVersion(), DateTimeOffset.UtcNow, environment.EnvironmentName));
+        return Ok(new HealthResponse("ok", ApplicationVersion(), DateTimeOffset.UtcNow));
     }
 
     /// <summary>Prüft die Datenbankverbindung und meldet bei einem Fehler den Status 503.</summary>
@@ -37,7 +37,7 @@ public sealed class HealthController(WeVereinDbContext db, IWebHostEnvironment e
             databaseOk = false;
         }
         var response = new HealthResponse(databaseOk ? "ready" : "unavailable", ApplicationVersion(),
-            DateTimeOffset.UtcNow, environment.EnvironmentName, databaseOk);
+            DateTimeOffset.UtcNow, databaseOk);
         return databaseOk ? Ok(response) : StatusCode(StatusCodes.Status503ServiceUnavailable, response);
     }
 
@@ -52,10 +52,9 @@ public sealed class HealthController(WeVereinDbContext db, IWebHostEnvironment e
     }
 }
 
-/// <summary>Beschreibt den Betriebszustand der Anwendung ohne interne Details preiszugeben.</summary>
+/// <summary>Beschreibt den Betriebszustand der Anwendung; Umgebungsbezeichnung und interne Details werden bewusst nicht ausgegeben.</summary>
 public sealed record HealthResponse(
     string Status,
     string Version,
     DateTimeOffset CheckedAt,
-    string Environment,
     bool? Database = null);

@@ -5,6 +5,7 @@ using WeVerein.Api.Security;
 using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace WeVerein.Api.Controllers;
 
@@ -214,6 +215,7 @@ public sealed class AdministratorsController(AdministrationService administratio
 
     /// <summary>Nimmt eine gültige Einladung atomar an und erstellt das Administrationskonto.</summary>
     [AllowAnonymous]
+    [EnableRateLimiting("AdminLogin")]
     [HttpPost("invitations/accept")]
     public async Task<IActionResult> AcceptInvitation(
         AdministratorInvitationAcceptanceRequest request, CancellationToken cancellationToken)

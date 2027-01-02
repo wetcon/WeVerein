@@ -11,6 +11,38 @@ import { openMemberPortal, selectMemberCalendarDay } from '../pages/MemberPortal
 test.describe('S1 Termine veröffentlichen', () => {
   /**
    * Deckt ab:
+   * - AK 14: Zeilenumbrüche in der Terminbeschreibung bleiben in Verwaltung und Mitgliederbereich erhalten.
+   */
+  test('Terminbeschreibung erhält Zeilenumbrüche', async ({ page, browser }) => {
+    await new MembersListPage(page).signIn()
+    const created = await page.request.post('/api/events', { data: {
+      title: 'Zeilenumbruch-Termin', description: 'Erste Zeile\nZweite Zeile',
+      startsAt: '2027-06-01T18:00:00Z', endsAt: '2027-06-01T20:00:00Z', visibility: 'Internal',
+    } })
+    expect(created.ok()).toBeTruthy()
+    const event = await created.json() as { eventId: string }
+    await page.clock.setFixedTime(new Date('2027-06-01T12:00:00Z'))
+    await new MeetingsAdminPage(page).openEvents()
+    await page.getByRole('button', { name: 'Liste', exact: true }).click()
+    await page.getByRole('row', { name: /Zeilenumbruch-Termin/ }).getByRole('button', { name: 'Zeilenumbruch-Termin' }).click()
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Zeilenumbruch-Termin' })
+    const adminDescription = dialog.locator('.dt-pre-line')
+    await expect(adminDescription).toHaveCSS('white-space', 'pre-line')
+    expect(await adminDescription.innerText()).toBe('Erste Zeile\nZweite Zeile')
+    await dialog.getByRole('button', { name: 'Details schließen' }).click()
+
+    const member = await openMemberPortal(browser, page, 'ada@example.invalid', 'Termine')
+    try {
+      await member.page.goto(`/?mitgliederbereich=1#termin=${event.eventId}`)
+      const details = member.page.getByRole('region', { name: 'Ausgewählter Termin' })
+      const memberDescription = details.locator('.dt-pre-line')
+      await expect(memberDescription).toHaveCSS('white-space', 'pre-line')
+      expect(await memberDescription.innerText()).toBe('Erste Zeile\nZweite Zeile')
+    } finally { await member.context.close() }
+  })
+
+  /**
+   * Deckt ab:
    * - AK 4: Ein Termin kann mit einem Ort und einer Kapazität verknüpft werden.
    * - AK 5: Eine Änderung veröffentlichter Termindaten ist im Änderungsprotokoll nachvollziehbar.
    */

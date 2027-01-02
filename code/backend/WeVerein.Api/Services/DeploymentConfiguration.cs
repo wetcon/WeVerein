@@ -41,8 +41,8 @@ public static class DeploymentServices
 /// <summary>Prüft die Bereitstellungskonfiguration für Netzwerk-Endpunkte, TLS-Zertifikate, Schlüsselpfade und Datensicherung beim Start.</summary>
 public static class DeploymentConfigurationValidator
 {
-    /// <summary>Mindestgröße des Kestrel-Request-Limits, damit Mehrteil-Uploads bis zur Standarddateigröße möglich bleiben.</summary>
-    public const long MinimumRequestBodySizeBytes = 35L * 1024 * 1024;
+    /// <summary>Mindestgröße des Kestrel-Request-Limits, damit Mehrteil-Uploads einschließlich Auslagenersatz-Belegen möglich bleiben.</summary>
+    public const long MinimumRequestBodySizeBytes = 55L * 1024 * 1024;
 
     /// <summary>Zusätzlicher Puffer über der konfigurierten Dateigröße für Mehrteil- und Formularaufschlag in Bytes.</summary>
     public const long UploadOverheadBytes = 5L * 1024 * 1024;

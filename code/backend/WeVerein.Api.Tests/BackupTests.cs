@@ -84,7 +84,7 @@ public sealed class BackupTests
         using (var stream = File.OpenRead(run.StorageReference!))
             Assert.Equal(run.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
         var restorePath = Path.Combine(environment.BackupDirectory, "wiederhergestellt.db");
-        ExtractDatabase(run.StorageReference!, restorePath);
+        ExtractDatabase(run.StorageReference!, Path.GetFileName(environment.DatabasePath), restorePath);
         await using var connection = new SqliteConnection($"Data Source={restorePath};Mode=ReadWriteCreate");
         await connection.OpenAsync();
         await using var integrity = connection.CreateCommand();
@@ -111,12 +111,29 @@ public sealed class BackupTests
             CreatedAt = DateTimeOffset.UtcNow, ModifiedAt = DateTimeOffset.UtcNow
         });
         await environment.Db.SaveChangesAsync();
+        environment.Settings.DatabaseReference = "andere-referenz";
 
-        var run = await environment.Service.RunBackupAsync(CancellationToken.None);
+        var unrelatedSnapshot = Path.Combine(environment.BackupDirectory, "anderer-lauf.db.tmp");
+        File.WriteAllText(unrelatedSnapshot + "-wal", "fremd");
+        File.WriteAllText(unrelatedSnapshot + "-shm", "fremd");
+        var snapshots = new List<string>();
+        var contents = new InterceptingContentStore(environment.Contents, () =>
+        {
+            var snapshot = Assert.Single(Directory.GetFiles(environment.BackupDirectory, "weverein-*.db.tmp"));
+            snapshots.Add(snapshot);
+            File.WriteAllText(snapshot + "-wal", "temporär");
+            File.WriteAllText(snapshot + "-shm", "temporär");
+        });
+        var service = new BackupService(environment.Db, Options.Create(environment.Settings), environment.FileSystem,
+            contents, environment.EmailSender, NullLogger<BackupService>.Instance);
+
+        var run = await service.RunBackupAsync(CancellationToken.None);
         Assert.Equal("Succeeded", run!.Status);
         using (var archive = ZipFile.OpenRead(run.StorageReference!))
         {
-            Assert.NotNull(archive.GetEntry("datenbank.db"));
+            Assert.NotNull(archive.GetEntry(Path.GetFileName(environment.DatabasePath)));
+            Assert.NotNull(archive.GetEntry("test.db"));
+            Assert.Null(archive.GetEntry("datenbank.db"));
             var entry = archive.GetEntry($"Dateiablage/{key[..2]}/{key}");
             Assert.NotNull(entry);
             using var reader = new StreamReader(entry!.Open());
@@ -124,10 +141,21 @@ public sealed class BackupTests
         }
 
         File.Delete(environment.Contents.PathFor(key));
-        var failed = await environment.Service.RunBackupAsync(CancellationToken.None);
+        var failed = await service.RunBackupAsync(CancellationToken.None);
         Assert.Equal("Failed", failed!.Status);
         Assert.Contains("fehlt in der Dateiablage", failed.FailureReason);
         Assert.Null(failed.StorageReference);
+        contents.Cancel = true;
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.RunBackupAsync(CancellationToken.None));
+        Assert.Equal(3, snapshots.Count);
+        foreach (var snapshot in snapshots)
+        {
+            Assert.False(File.Exists(snapshot));
+            Assert.False(File.Exists(snapshot + "-wal"));
+            Assert.False(File.Exists(snapshot + "-shm"));
+        }
+        Assert.True(File.Exists(unrelatedSnapshot + "-wal"));
+        Assert.True(File.Exists(unrelatedSnapshot + "-shm"));
     }
 
     /// <summary>Prüft deaktivierte Einstellungen und planmäßige Sicherung aus appsettings.</summary>
@@ -163,7 +191,7 @@ public sealed class BackupTests
         using (var stream = File.OpenRead(first.StorageReference!))
             Assert.Equal(first.Checksum, Convert.ToHexString(SHA256.HashData(stream)));
         var extracted = Path.Combine(environment.BackupDirectory, "pruefung.db");
-        ExtractDatabase(first.StorageReference!, extracted);
+        ExtractDatabase(first.StorageReference!, Path.GetFileName(environment.DatabasePath), extracted);
         await using (var connection = new SqliteConnection($"Data Source={extracted};Mode=ReadOnly"))
         {
             await connection.OpenAsync();
@@ -194,10 +222,35 @@ public sealed class BackupTests
     }
 
     /// <summary>Entpackt den Datenbankeintrag eines Sicherungsarchivs in eine eigene Datei.</summary>
-    private static void ExtractDatabase(string archivePath, string destinationPath)
+    private static void ExtractDatabase(string archivePath, string databaseFileName, string destinationPath)
     {
         using var archive = ZipFile.OpenRead(archivePath);
-        archive.GetEntry("datenbank.db")!.ExtractToFile(destinationPath, overwrite: true);
+        archive.GetEntry(databaseFileName)!.ExtractToFile(destinationPath, overwrite: true);
+    }
+
+    /// <summary>Erzeugt während des Archivschreibens kontrolliert temporäre Begleitdateien für den Bereinigungstest.</summary>
+    private sealed class InterceptingContentStore(IFileContentStore inner, Action onPathFor) : IFileContentStore
+    {
+        public bool Cancel { get; set; }
+
+        /// <summary>Leitet das Speichern an die eigentliche Dateiablage weiter.</summary>
+        public Task<StoredFileContent> WriteAsync(string storageKey, Stream content, long maxBytes, CancellationToken cancellationToken) =>
+            inner.WriteAsync(storageKey, content, maxBytes, cancellationToken);
+
+        /// <summary>Öffnet Inhalte über die eigentliche Dateiablage.</summary>
+        public Stream OpenContent(string storageKey, string? contentSha256, byte[]? legacyContent) =>
+            inner.OpenContent(storageKey, contentSha256, legacyContent);
+
+        /// <summary>Entfernt Inhalte über die eigentliche Dateiablage.</summary>
+        public void Delete(string storageKey) => inner.Delete(storageKey);
+
+        /// <summary>Erzeugt Begleitdateien und simuliert optional einen Abbruch während des Laufs.</summary>
+        public string PathFor(string storageKey)
+        {
+            onPathFor();
+            if (Cancel) throw new OperationCanceledException();
+            return inner.PathFor(storageKey);
+        }
     }
 
     /// <summary>Stellt eine isolierte Datei-Datenbank mit Testdateisystem und E-Mail-Aufzeichnung bereit.</summary>

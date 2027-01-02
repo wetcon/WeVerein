@@ -83,6 +83,7 @@ public sealed class WeVereinDbContext(
     public DbSet<FileShare> FileShares => Set<FileShare>();
     public DbSet<PortalPreference> PortalPreferences => Set<PortalPreference>();
     public DbSet<MemberRequest> MemberRequests => Set<MemberRequest>();
+    public DbSet<MemberRequestAttachment> MemberRequestAttachments => Set<MemberRequestAttachment>();
     public DbSet<EventInvitation> EventInvitations => Set<EventInvitation>();
     public DbSet<AdmissionForm> AdmissionForms => Set<AdmissionForm>();
     public DbSet<AdmissionRequest> AdmissionRequests => Set<AdmissionRequest>();
@@ -1248,6 +1249,22 @@ public sealed class WeVereinDbContext(
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(item => new { item.OrganizationId, item.MemberId, item.SubmittedAt });
             entity.HasIndex(item => new { item.OrganizationId, item.Status });
+        });
+
+        builder.Entity<MemberRequestAttachment>(entity =>
+        {
+            entity.HasKey(item => item.MemberRequestAttachmentId);
+            entity.Property(item => item.FileName).HasMaxLength(255).IsRequired();
+            entity.Property(item => item.MimeType).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Content).HasColumnType("BLOB").IsRequired();
+            entity.HasOne<Organization>().WithMany()
+                .HasForeignKey(item => item.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<MemberRequest>().WithMany()
+                .HasForeignKey(item => item.MemberRequestId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(item => new { item.OrganizationId, item.MemberRequestId });
+            entity.HasIndex(item => new { item.OrganizationId, item.RetainUntil });
         });
 
         builder.Entity<EventInvitation>(entity =>

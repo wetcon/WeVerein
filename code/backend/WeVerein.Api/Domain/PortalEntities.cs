@@ -25,3 +25,17 @@ public sealed class MemberRequest
     public DateTimeOffset? ReviewedAt { get; set; }
     public string? DecisionNote { get; set; }
 }
+
+/// <summary>Speichert einen unveränderlichen Beleg eines Auslagenersatz-Antrags mit Aufbewahrungsfrist.</summary>
+public sealed class MemberRequestAttachment
+{
+    public Guid MemberRequestAttachmentId { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid? MemberRequestId { get; set; }
+    public required string FileName { get; set; }
+    public required string MimeType { get; set; }
+    public long SizeBytes { get; set; }
+    public required byte[] Content { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateOnly? RetainUntil { get; set; }
+}

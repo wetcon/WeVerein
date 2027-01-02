@@ -41,7 +41,6 @@ public sealed class BackupService(
     private const int MaximumScheduleMinutes = 525600;
     private const int MaximumRetentionDays = 36500;
     private const int BufferSize = 81920;
-    private const string DatabaseEntryName = "datenbank.db";
     private const string FileEntryFolder = "Dateiablage";
 
     /// <summary>Listet Sicherungsläufe absteigend nach Startzeit.</summary>
@@ -93,7 +92,7 @@ public sealed class BackupService(
                 snapshotPath = Path.Combine(targetPath, baseName + ".db.tmp");
                 await CopyDatabaseAsync(databasePath, snapshotPath, cancellationToken);
                 var storageKeys = await ReadStoredFileKeysAsync(snapshotPath, cancellationToken);
-                await WriteArchiveAsync(tempPath, snapshotPath, storageKeys, cancellationToken);
+                await WriteArchiveAsync(tempPath, snapshotPath, Path.GetFileName(databasePath), storageKeys, cancellationToken);
                 var checksum = await ComputeChecksumAsync(tempPath, cancellationToken);
                 var sizeBytes = new FileInfo(tempPath).Length;
                 File.Move(tempPath, finalPath, overwrite: false);
@@ -149,6 +148,11 @@ public sealed class BackupService(
             finally
             {
                 TryDelete(tempPath);
+                if (snapshotPath is not null)
+                {
+                    TryDelete(snapshotPath + "-wal");
+                    TryDelete(snapshotPath + "-shm");
+                }
                 TryDelete(snapshotPath);
             }
         }
@@ -257,14 +261,14 @@ public sealed class BackupService(
         return keys;
     }
 
-    /// <summary>Schreibt das ZIP-Archiv mit der Datenbank unter „datenbank.db“ und allen Dateien unter „Dateiablage“ in derselben Ordnerstruktur wie die Ablage.</summary>
+    /// <summary>Schreibt das ZIP-Archiv mit dem ursprünglichen Datenbankdateinamen und den Dateien in der Struktur der Dateiablage.</summary>
     private async Task WriteArchiveAsync(
-        string archivePath, string snapshotPath, IReadOnlyList<string> storageKeys, CancellationToken cancellationToken)
+        string archivePath, string snapshotPath, string databaseFileName, IReadOnlyList<string> storageKeys, CancellationToken cancellationToken)
     {
         await using var output = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
             BufferSize, FileOptions.Asynchronous);
         using var archive = new ZipArchive(output, ZipArchiveMode.Create);
-        await AddArchiveEntryAsync(archive, snapshotPath, DatabaseEntryName, cancellationToken);
+        await AddArchiveEntryAsync(archive, snapshotPath, databaseFileName, cancellationToken);
         foreach (var storageKey in storageKeys)
         {
             var path = contents.PathFor(storageKey);

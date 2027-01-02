@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -121,7 +123,9 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             .OrderByDescending(item => item.SubmittedAt).ThenBy(item => item.MemberRequestId)
             .ToListAsync(cancellationToken);
         var reviewers = await ReviewerNamesAsync(account.OrganizationId, rows, cancellationToken);
-        return rows.Select(item => ToRequestResponse(item, DisplayName(member), reviewers)).ToArray();
+        var attachments = await AttachmentMapAsync(account.OrganizationId, rows.Select(item => item.MemberRequestId), cancellationToken);
+        return rows.Select(item => ToRequestResponse(item, DisplayName(member), reviewers,
+            attachments.GetValueOrDefault(item.MemberRequestId))).ToArray();
     }
 
     /// <summary>Legt einen neuen offenen Selbstbedienungsantrag des Mitglieds an.</summary>
@@ -133,6 +137,8 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         var requestType = request.RequestType?.Trim() ?? "";
         if (!RequestTypes.Contains(requestType, StringComparer.Ordinal))
             throw new ArgumentException("RequestType must be DataChange, Cancellation, or ExpenseReimbursement.");
+        if (requestType == "ExpenseReimbursement")
+            throw new ArgumentException("Ein Antrag auf Auslagenersatz muss mit Beschreibung, Betrag und Belegen eingereicht werden.");
         var payload = NormalizePayload(request.Payload);
         if (requestType == "DataChange" && payload.Count == 0)
             throw new ArgumentException("Für eine Datenänderung sind Antragsdaten erforderlich.");
@@ -150,8 +156,113 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             Status = "Open"
         };
         db.MemberRequests.Add(item);
+        await AddSubmissionAuditAsync(account.OrganizationId, item, null, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return ToRequestResponse(item, DisplayName(member), []);
+    }
+
+    /// <summary>Legt einen Auslagenersatz-Antrag mit Pflichtbeschreibung, Pflichtbetrag und Belegen atomar an.</summary>
+    public async Task<MemberRequestResponse> CreateExpenseRequestAsync(
+        Guid memberAccountId, CreateExpenseReimbursementRequest request, CancellationToken cancellationToken)
+    {
+        var account = await LoadAccountAsync(memberAccountId, cancellationToken);
+        var member = await LoadMemberAsync(account, cancellationToken);
+        var requestType = request.RequestType?.Trim() ?? "";
+        if (requestType != "ExpenseReimbursement")
+            throw new ArgumentException("Dieser Endpunkt akzeptiert ausschließlich Auslagenersatz-Anträge.");
+        var note = Normalize(request.Note);
+        if (note is null)
+            throw new ArgumentException("Die Beschreibung ist erforderlich.");
+        if (note.Length > MemberRequestAttachmentValidator.MaximumNoteLength)
+            throw new ArgumentException("Die Beschreibung darf höchstens 1000 Zeichen lang sein.");
+        var amount = ParseAmount(request.Amount);
+        var uploads = request.Attachments ?? [];
+        if (uploads.Count == 0)
+            throw new ArgumentException("Für einen Auslagenersatz-Antrag ist mindestens ein Beleg erforderlich.");
+        if (uploads.Count > MemberRequestAttachmentValidator.MaximumAttachmentCount)
+            throw new ArgumentException("Für einen Antrag sind höchstens fünf Belege zulässig.");
+        var prepared = new List<(string FileName, string MimeType, byte[] Content)>();
+        foreach (var upload in uploads)
+        {
+            var content = upload.Content ?? [];
+            if (content.Length == 0)
+                throw new ArgumentException("Die Belegdatei ist leer.");
+            if (!MemberRequestAttachmentValidator.TryValidate(content, out var contentType, out var error, out _))
+                throw new ArgumentException(error ?? "Die Belegdatei ist ungültig.");
+            var fileName = MemberRequestAttachmentValidator.SanitizeFileName(upload.FileName, contentType!);
+            prepared.Add((fileName, contentType!, content));
+        }
+        var payload = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["note"] = note,
+            ["amount"] = amount.ToString("0.00", CultureInfo.InvariantCulture)
+        };
+        var now = DateTimeOffset.UtcNow;
+        var item = new MemberRequest
+        {
+            MemberRequestId = Guid.NewGuid(),
+            OrganizationId = account.OrganizationId,
+            MemberId = account.MemberId,
+            RequestType = requestType,
+            Payload = JsonSerializer.Serialize(payload),
+            SubmittedAt = now,
+            Status = "Open"
+        };
+        var attachments = prepared.Select(file => new MemberRequestAttachment
+        {
+            MemberRequestAttachmentId = Guid.NewGuid(),
+            OrganizationId = account.OrganizationId,
+            MemberRequestId = item.MemberRequestId,
+            FileName = file.FileName,
+            MimeType = file.MimeType,
+            SizeBytes = file.Content.LongLength,
+            Content = file.Content,
+            CreatedAt = now
+        }).ToList();
+        db.MemberRequests.Add(item);
+        db.MemberRequestAttachments.AddRange(attachments);
+        await AddSubmissionAuditAsync(account.OrganizationId, item, attachments, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        var metadata = attachments.OrderBy(item => item.CreatedAt).ThenBy(item => item.MemberRequestAttachmentId)
+            .Select(item => new MemberRequestAttachmentResponse(item.MemberRequestAttachmentId, item.FileName,
+                item.MimeType, item.SizeBytes)).ToArray();
+        return ToRequestResponse(item, DisplayName(member), [], metadata);
+    }
+
+    /// <summary>Liefert einen Beleg eines eigenen Antrags nur für das angemeldete Mitglied derselben Organisation.</summary>
+    public async Task<MemberRequestAttachmentContent?> GetOwnRequestAttachmentAsync(
+        Guid memberAccountId, Guid requestId, Guid attachmentId, CancellationToken cancellationToken)
+    {
+        var account = await db.MemberAccounts.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.MemberAccountId == memberAccountId, cancellationToken);
+        if (account is null) return null;
+        var memberActive = await db.Members.AsNoTracking().AnyAsync(item =>
+            item.OrganizationId == account.OrganizationId && item.MemberId == account.MemberId && !item.IsDeleted,
+            cancellationToken);
+        if (!memberActive) return null;
+        var owned = await db.MemberRequests.AsNoTracking().AnyAsync(item =>
+            item.OrganizationId == account.OrganizationId && item.MemberRequestId == requestId &&
+            item.MemberId == account.MemberId, cancellationToken);
+        if (!owned) return null;
+        return await db.MemberRequestAttachments.AsNoTracking()
+            .Where(item => item.OrganizationId == account.OrganizationId &&
+                item.MemberRequestAttachmentId == attachmentId && item.MemberRequestId == requestId)
+            .Select(item => new MemberRequestAttachmentContent(item.FileName, item.MimeType, item.Content))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Liefert einen Beleg eines Antrags der eigenen Organisation für die Administration.</summary>
+    public async Task<MemberRequestAttachmentContent?> GetRequestAttachmentAsync(
+        Guid organizationId, Guid requestId, Guid attachmentId, CancellationToken cancellationToken)
+    {
+        var exists = await db.MemberRequests.AsNoTracking().AnyAsync(item =>
+            item.OrganizationId == organizationId && item.MemberRequestId == requestId, cancellationToken);
+        if (!exists) return null;
+        return await db.MemberRequestAttachments.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId &&
+                item.MemberRequestAttachmentId == attachmentId && item.MemberRequestId == requestId)
+            .Select(item => new MemberRequestAttachmentContent(item.FileName, item.MimeType, item.Content))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>Listet Anträge der Organisation optional nach Status und Mitglied gefiltert.</summary>
@@ -172,8 +283,10 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             .ToListAsync(cancellationToken);
         var memberMap = members.ToDictionary(member => member.MemberId, DisplayName);
         var reviewers = await ReviewerNamesAsync(organizationId, rows, cancellationToken);
+        var attachments = await AttachmentMapAsync(organizationId, rows.Select(item => item.MemberRequestId), cancellationToken);
         return rows.Select(item => ToRequestResponse(item,
-            memberMap.GetValueOrDefault(item.MemberId, "Mitglied"), reviewers)).ToArray();
+            memberMap.GetValueOrDefault(item.MemberId, "Mitglied"), reviewers,
+            attachments.GetValueOrDefault(item.MemberRequestId))).ToArray();
     }
 
     /// <summary>Entscheidet über einen offenen Antrag und wendet genehmigte Datenänderungen an.</summary>
@@ -204,6 +317,13 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         item.ReviewedBy = actorId;
         item.ReviewedAt = DateTimeOffset.UtcNow;
         item.DecisionNote = note;
+        var decidedAt = DateTimeOffset.UtcNow;
+        var localToday = await OrganizationClock.GetLocalTodayAsync(db, organizationId, cancellationToken);
+        var retainUntil = new DateOnly(localToday.Year + 10, 12, 31);
+        var pendingAttachments = await db.MemberRequestAttachments.Where(attachment =>
+            attachment.OrganizationId == organizationId && attachment.MemberRequestId == item.MemberRequestId &&
+            attachment.RetainUntil == null).ToListAsync(cancellationToken);
+        foreach (var attachment in pendingAttachments) attachment.RetainUntil = retainUntil;
         db.AuditEntries.Add(new AuditEntry
         {
             AuditEntryId = Guid.NewGuid(),
@@ -212,7 +332,7 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
             EntityType = "MemberRequest",
             EntityId = item.MemberRequestId,
             Action = "MemberRequestReviewed",
-            OccurredAt = DateTimeOffset.UtcNow,
+            OccurredAt = decidedAt,
             ChangeSummary = decision == "Approved" ? "Mitgliedsantrag genehmigt." : "Mitgliedsantrag abgelehnt."
         });
         await db.SaveChangesAsync(cancellationToken);
@@ -227,9 +347,10 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
         var reviewers = new Dictionary<Guid, string>();
         if (reviewer is not null)
             reviewers[actorId] = DisplayNameParts(reviewer.FirstName, reviewer.LastName, reviewer.Email);
+        var attachments = await AttachmentMapAsync(organizationId, [item.MemberRequestId], cancellationToken);
         return ToRequestResponse(item,
             memberName is null ? "Mitglied" : DisplayNameParts(memberName.FirstName, memberName.LastName, memberName.CompanyName),
-            reviewers);
+            reviewers, attachments.GetValueOrDefault(item.MemberRequestId));
     }
 
     /// <summary>Liefert ausschließlich eigene Bankverbindungen und Mandate des angemeldeten Mitglieds.</summary>
@@ -676,13 +797,97 @@ public sealed class MemberPortalService(WeVereinDbContext db) : IMemberPortalSer
 
     /// <summary>Wandelt einen Antrag in die API-Antwort um.</summary>
     private static MemberRequestResponse ToRequestResponse(
-        MemberRequest item, string memberName, Dictionary<Guid, string> reviewers)
+        MemberRequest item, string memberName, Dictionary<Guid, string> reviewers,
+        IReadOnlyList<MemberRequestAttachmentResponse>? attachments = null)
     {
         var reviewedByName = item.ReviewedBy is { } reviewerId ? reviewers.GetValueOrDefault(reviewerId) : null;
+        var payload = ReadPayload(item.Payload);
+        var amount = payload.TryGetValue("amount", out var amountText) &&
+            decimal.TryParse(amountText, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedAmount)
+            ? parsedAmount : (decimal?)null;
         return new MemberRequestResponse(item.MemberRequestId, item.MemberId, memberName, item.RequestType,
-            ReadPayload(item.Payload), item.SubmittedAt, item.Status, item.ReviewedBy, reviewedByName,
-            item.ReviewedAt, item.DecisionNote);
+            payload, item.SubmittedAt, item.Status, item.ReviewedBy, reviewedByName,
+            item.ReviewedAt, item.DecisionNote, amount, attachments ?? []);
     }
+
+    /// <summary>Lädt die Belegmetadaten mehrerer Anträge gruppiert nach Antragskennung.</summary>
+    private async Task<Dictionary<Guid, IReadOnlyList<MemberRequestAttachmentResponse>>> AttachmentMapAsync(
+        Guid organizationId, IEnumerable<Guid> requestIds, CancellationToken cancellationToken)
+    {
+        var ids = requestIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        var rows = await db.MemberRequestAttachments.AsNoTracking()
+            .Where(item => item.OrganizationId == organizationId &&
+                item.MemberRequestId != null && ids.Contains(item.MemberRequestId.Value))
+            .OrderBy(item => item.CreatedAt).ThenBy(item => item.MemberRequestAttachmentId)
+            .Select(item => new
+            {
+                RequestId = item.MemberRequestId!.Value,
+                Attachment = new MemberRequestAttachmentResponse(item.MemberRequestAttachmentId,
+                    item.FileName, item.MimeType, item.SizeBytes)
+            })
+            .ToListAsync(cancellationToken);
+        return rows.GroupBy(row => row.RequestId).ToDictionary(group => group.Key,
+            group => (IReadOnlyList<MemberRequestAttachmentResponse>)group.Select(row => row.Attachment).ToArray());
+    }
+
+    /// <summary>Prüft und normalisiert einen Eurobetrag mit höchstens zwei Nachkommastellen.</summary>
+    private static decimal ParseAmount(string? raw)
+    {
+        var text = raw?.Trim() ?? "";
+        if (text.Length == 0)
+            throw new ArgumentException("Der Betrag ist erforderlich.");
+        if (!Regex.IsMatch(text, @"^\d{1,6}([.,]\d{1,2})?$"))
+            throw new ArgumentException("Der Betrag muss größer als 0 und höchstens 999.999,99 Euro betragen und darf höchstens zwei Nachkommastellen haben.");
+        var normalized = text.Replace(',', '.');
+        if (!decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
+            amount <= 0)
+            throw new ArgumentException("Der Betrag muss größer als 0 sein.");
+        if (amount > MemberRequestAttachmentValidator.MaximumAmount)
+            throw new ArgumentException("Der Betrag darf höchstens 999.999,99 Euro betragen.");
+        return amount;
+    }
+
+    /// <summary>Protokolliert die Einreichung eines Antrags samt Belegen ohne personenbezogene Dateiinhalte.</summary>
+    private async Task AddSubmissionAuditAsync(
+        Guid organizationId, MemberRequest item, IReadOnlyList<MemberRequestAttachment>? attachments,
+        CancellationToken cancellationToken)
+    {
+        var administratorId = await FirstAdministratorIdAsync(organizationId, cancellationToken);
+        if (administratorId == Guid.Empty) return;
+        var count = attachments?.Count ?? 0;
+        db.AuditEntries.Add(new AuditEntry
+        {
+            AuditEntryId = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            AdministratorId = administratorId,
+            EntityType = "MemberRequest",
+            EntityId = item.MemberRequestId,
+            Action = "MemberRequestSubmitted",
+            OccurredAt = DateTimeOffset.UtcNow,
+            ChangeSummary = count > 0
+                ? $"Auslagenersatz-Antrag mit {count} Beleg(en) eingereicht."
+                : "Mitgliedsantrag eingereicht."
+        });
+        if (attachments is null) return;
+        foreach (var attachment in attachments)
+            db.AuditEntries.Add(new AuditEntry
+            {
+                AuditEntryId = Guid.NewGuid(),
+                OrganizationId = organizationId,
+                AdministratorId = administratorId,
+                EntityType = "MemberRequestAttachment",
+                EntityId = attachment.MemberRequestAttachmentId,
+                Action = "MemberRequestAttachmentAdded",
+                OccurredAt = attachment.CreatedAt,
+                ChangeSummary = $"Beleg {attachment.FileName} zum Antrag hinzugefügt."
+            });
+    }
+
+    /// <summary>Ermittelt das erste Administrationskonto der Organisation für die Protokollierung.</summary>
+    private async Task<Guid> FirstAdministratorIdAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        await db.Users.AsNoTracking().Where(item => item.OrganizationId == organizationId)
+            .OrderBy(item => item.Id).Select(item => item.Id).FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>Erzeugt den Anzeigenamen eines Mitglieds aus Firma oder Personendaten.</summary>
     private static string DisplayName(Member member) =>

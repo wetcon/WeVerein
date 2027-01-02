@@ -15,7 +15,7 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230172239_StoreAnniversaryStageLists";
+    public override string LastMigrationId => "20270102151428_AddMemberRequestAttachments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3635,6 +3635,52 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MemberRequests");
             });
 
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberRequestAttachment", b =>
+            {
+                b.Property<Guid>("MemberRequestAttachmentId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("MemberRequestId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MimeType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateOnly?>("RetainUntil")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("MemberRequestAttachmentId");
+
+                b.HasIndex("MemberRequestId");
+
+                b.HasIndex("OrganizationId", "MemberRequestId");
+
+                b.HasIndex("OrganizationId", "RetainUntil");
+
+                b.ToTable("MemberRequestAttachments");
+            });
+
         modelBuilder.Entity("WeVerein.Api.Domain.MemberStatisticAgeTier", b =>
             {
                 b.Property<Guid>("MemberStatisticAgeTierId")
@@ -5878,6 +5924,20 @@ partial class WeVereinDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("OrganizationId", "MemberId")
                     .HasPrincipalKey("OrganizationId", "MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("WeVerein.Api.Domain.MemberRequestAttachment", b =>
+            {
+                b.HasOne("WeVerein.Api.Domain.MemberRequest", null)
+                    .WithMany()
+                    .HasForeignKey("MemberRequestId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("WeVerein.Api.Domain.Organization", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

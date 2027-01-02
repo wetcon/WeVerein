@@ -344,7 +344,7 @@ public sealed class DeploymentConfigurationTests
             ["FileStorage:MaxFileSizeBytes"] = (25L * 1024 * 1024).ToString()
         });
         DeploymentConfigurationValidator.ValidateDeploymentSettings(valid);
-        Assert.Equal(35L * 1024 * 1024, DeploymentConfigurationValidator.ComputeMaxRequestBodySize(25L * 1024 * 1024));
+        Assert.Equal(55L * 1024 * 1024, DeploymentConfigurationValidator.ComputeMaxRequestBodySize(25L * 1024 * 1024));
         Assert.Equal(105L * 1024 * 1024, DeploymentConfigurationValidator.ComputeMaxRequestBodySize(100L * 1024 * 1024));
 
         var relativeKeys = Configuration(new Dictionary<string, string?> { ["Deployment:DataProtectionKeysPath"] = "keys" });

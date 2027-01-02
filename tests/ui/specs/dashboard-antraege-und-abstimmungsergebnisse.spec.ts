@@ -9,14 +9,12 @@ test('Dashboard führt zum offenen Mitgliedsantrag', async ({ page, browser }) =
   try {
     await member.page.getByRole('button', { name: 'Anträge', exact: true }).click()
     const list = member.page.getByRole('region', { name: 'Eigene Anträge' })
-    for (const [label, note] of [
-      ['Datenänderung', 'Bitte meine Daten aktualisieren.'],
-      ['Kündigung', 'Bitte meine Mitgliedschaft beenden.'],
-      ['Auslagenersatz', 'Fahrtkosten zum Turnier'],
-    ]) {
-      await submitMemberRequest(member.page, label, note)
-      await expect(list.getByRole('listitem').filter({ hasText: label })).toContainText('Offen')
-    }
+    await submitMemberRequest(member.page, 'Datenänderung', 'Bitte meine Daten aktualisieren.')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Datenänderung' })).toContainText('Offen')
+    await submitMemberRequest(member.page, 'Kündigung', 'Bitte meine Mitgliedschaft beenden.')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Kündigung' })).toContainText('Offen')
+    await submitMemberRequest(member.page, 'Auslagenersatz', 'Fahrtkosten zum Turnier', undefined, { amount: '25,00' })
+    await expect(list.getByRole('listitem').filter({ hasText: 'Auslagenersatz' })).toContainText('Offen')
     await member.page.getByRole('button', { name: 'Zurück', exact: true }).click()
     await expect(member.page.getByRole('button', { name: /^Anträge/ })).toContainText('3 offen')
     await page.goto('/')

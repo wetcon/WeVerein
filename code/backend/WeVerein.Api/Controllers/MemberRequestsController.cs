@@ -29,6 +29,21 @@ public sealed class MemberRequestsController(IMemberPortalService portal) : Cont
         }
     }
 
+    /// <summary>Liefert einen Beleg eines Antrags der eigenen Organisation für berechtigte Administrierende.</summary>
+    [HttpGet("{requestId:guid}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> Attachment(
+        Guid requestId, Guid attachmentId, CancellationToken cancellationToken)
+    {
+        if (!AdministratorScope.TryGet(User, out var organizationId, out _)) return Forbid();
+        var content = await portal.GetRequestAttachmentAsync(organizationId, requestId, attachmentId, cancellationToken);
+        if (content is null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Disposition"] =
+            $"inline; filename*=UTF-8''{Uri.EscapeDataString(content.FileName)}";
+        return File(content.Data, content.MimeType);
+    }
+
     /// <summary>Entscheidet über einen offenen Antrag und wendet genehmigte Datenänderungen an.</summary>
     [HttpPost("{requestId:guid}/decision")]
     [Authorize(Policy = "MembersWrite")]

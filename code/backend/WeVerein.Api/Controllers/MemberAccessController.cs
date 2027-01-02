@@ -24,6 +24,9 @@ public sealed class MemberAccessController(
     IPasswordResetService passwordReset,
     ILogger<MemberAccessController> logger) : ControllerBase
 {
+    /// <summary>Maximale Anfragegröße für einen Auslagenersatz-Antrag mit bis zu fünf Belegen und Reserve.</summary>
+    private const long MaximumExpenseRequestBytes = 55L * 1024 * 1024;
+
     /// <summary>Fordert neutral einen Passwort-Reset-Link für einen Mitgliederzugang an.</summary>
     [AllowAnonymous]
     [EnableRateLimiting("PasswordReset")]
@@ -286,6 +289,7 @@ public sealed class MemberAccessController(
     /// <summary>Legt einen neuen Selbstbedienungsantrag des angemeldeten Mitglieds an.</summary>
     [Authorize(Policy = "MemberPortal")]
     [HttpPost("requests")]
+    [Consumes("application/json")]
     public async Task<ActionResult<MemberRequestResponse>> CreateRequest(
         CreateMemberRequestRequest request, CancellationToken cancellationToken)
     {
@@ -301,6 +305,66 @@ public sealed class MemberAccessController(
             ModelState.AddModelError(nameof(request), exception.Message);
             return ValidationProblem(ModelState);
         }
+    }
+
+    /// <summary>Legt einen Auslagenersatz-Antrag mit Beschreibung, Betrag und Belegen atomar an.</summary>
+    [Authorize(Policy = "MemberPortal")]
+    [HttpPost("requests")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaximumExpenseRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaximumExpenseRequestBytes)]
+    public async Task<ActionResult<MemberRequestResponse>> CreateExpenseRequest(
+        [FromForm(Name = "requestType")] string? requestType, [FromForm(Name = "note")] string? note,
+        [FromForm(Name = "amount")] string? amount,
+        [FromForm(Name = "attachments")] List<IFormFile>? attachments, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var uploads = new List<MemberRequestAttachmentUpload>();
+            if (attachments is not null)
+            {
+                foreach (var file in attachments)
+                {
+                    if (file.Length > MemberRequestAttachmentValidator.MaximumSizeBytes)
+                        return Problem(statusCode: StatusCodes.Status413PayloadTooLarge,
+                            title: "Ein Beleg darf höchstens 10 MiB groß sein.");
+                    await using var stream = new MemoryStream((int)file.Length);
+                    await file.CopyToAsync(stream, cancellationToken);
+                    uploads.Add(new MemberRequestAttachmentUpload(file.FileName, stream.ToArray()));
+                }
+            }
+            var created = await portal.CreateExpenseRequestAsync(accountId, new CreateExpenseReimbursementRequest
+            {
+                RequestType = requestType,
+                Note = note,
+                Amount = amount,
+                Attachments = uploads
+            }, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, created);
+        }
+        catch (ArgumentException exception)
+        {
+            ModelState.AddModelError(nameof(requestType), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    /// <summary>Liefert einen Beleg eines eigenen Antrags ausschließlich für das angemeldete Mitglied.</summary>
+    [Authorize(Policy = "MemberPortal")]
+    [HttpGet("requests/{requestId:guid}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> RequestAttachment(
+        Guid requestId, Guid attachmentId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId)) return Forbid();
+        var content = await portal.GetOwnRequestAttachmentAsync(accountId, requestId, attachmentId, cancellationToken);
+        if (content is null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Disposition"] =
+            $"inline; filename*=UTF-8''{Uri.EscapeDataString(content.FileName)}";
+        return File(content.Data, content.MimeType);
     }
 
     /// <summary>Liefert ausschließlich eigene Bankverbindungen und Mandate des Mitglieds.</summary>

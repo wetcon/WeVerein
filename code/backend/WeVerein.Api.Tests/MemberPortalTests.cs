@@ -1,4 +1,6 @@
+using System.Text;
 using System.Threading.Tasks;
+using SkiaSharp;
 using WeVerein.Api.Contracts;
 using WeVerein.Api.Data;
 using WeVerein.Api.Domain;
@@ -270,6 +272,255 @@ public sealed class MemberPortalTests
             foreach (var suffix in new[] { "", "-wal", "-shm" })
                 if (File.Exists(path + suffix)) File.Delete(path + suffix);
         }
+    }
+
+    /// <summary>Prüft Pflichtangaben, Belegtypen und Atomarität neuer Auslagenersatz-Anträge.</summary>
+    [Fact]
+    public async Task ExpenseRequestRequiresNoteAmountAndValidReceiptsAtomically()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "ada@example.invalid", NormalizedEmail = "ADA@EXAMPLE.INVALID"
+        });
+        db.Users.Add(new Administrator
+        {
+            Id = Guid.NewGuid(), OrganizationId = organizationId, UserName = "admin@example.invalid",
+            Email = "admin@example.invalid", FirstName = "Admin", LastName = "Konto", Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var service = new MemberPortalService(db);
+        var pdf = Encoding.ASCII.GetBytes("%PDF-1.7 Testbeleg");
+        var jpeg = CreateImageBytes(SKEncodedImageFormat.Jpeg);
+        var png = CreateImageBytes(SKEncodedImageFormat.Png);
+
+        var invalidRequests = new[]
+        {
+            ExpenseRequest("", "45,50", pdf),
+            ExpenseRequest(new string('a', 1001), "45,50", pdf),
+            ExpenseRequest("Fahrt", "0", pdf),
+            ExpenseRequest("Fahrt", "-5", pdf),
+            ExpenseRequest("Fahrt", "1000000,00", pdf),
+            ExpenseRequest("Fahrt", "12,345", pdf),
+            ExpenseRequest("Fahrt", "45,50"),
+            ExpenseRequest("Fahrt", "45,50", Enumerable.Repeat(pdf, 6).ToArray()),
+            ExpenseRequest("Fahrt", "45,50", png),
+            ExpenseRequest("Fahrt", "45,50", Encoding.UTF8.GetBytes("keine PDF")),
+        };
+        foreach (var invalid in invalidRequests)
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                service.CreateExpenseRequestAsync(accountId, invalid, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateRequestAsync(accountId,
+            new CreateMemberRequestRequest { RequestType = "ExpenseReimbursement" }, CancellationToken.None));
+        Assert.Equal(0, await db.MemberRequests.CountAsync());
+        Assert.Equal(0, await db.MemberRequestAttachments.CountAsync());
+        Assert.True(MemberRequestAttachmentValidator.TryValidate(pdf, out var pdfType, out _, out _));
+        Assert.Equal("application/pdf", pdfType);
+        var fakePdf = Encoding.ASCII.GetBytes("nur Text");
+        Assert.False(MemberRequestAttachmentValidator.TryValidate(fakePdf, out _, out var error, out _));
+        Assert.Contains("PDF", error);
+        Assert.False(MemberRequestAttachmentValidator.TryValidate(png, out _, out _, out _));
+        var oversized = new byte[MemberRequestAttachmentValidator.MaximumSizeBytes + 1];
+        "%PDF-"u8.CopyTo(oversized);
+        Assert.False(MemberRequestAttachmentValidator.TryValidate(oversized, out _, out _, out var tooLarge));
+        Assert.True(tooLarge);
+
+        var created = await service.CreateExpenseRequestAsync(accountId, ExpenseRequest(
+            "Fahrt zum Turnier", "45,50", pdf, jpeg), CancellationToken.None);
+        Assert.Equal("Open", created.Status);
+        Assert.Equal(45.50m, created.Amount);
+        Assert.Equal("Fahrt zum Turnier", created.Payload["note"]);
+        Assert.Equal(2, created.Attachments!.Count);
+        Assert.Contains(created.Attachments, item => item.MimeType == "application/pdf" && item.SizeBytes == pdf.Length);
+        Assert.Contains(created.Attachments, item => item.MimeType == "image/jpeg" && item.FileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+        var stored = await db.MemberRequestAttachments.AsNoTracking().ToListAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.All(stored, item => Assert.Null(item.RetainUntil));
+        Assert.Equal(created.MemberRequestId, Assert.Single(await db.MemberRequests.AsNoTracking().ToListAsync()).MemberRequestId);
+        Assert.Contains(await db.AuditEntries.AsNoTracking().ToListAsync(),
+            item => item.Action == "MemberRequestSubmitted" && item.EntityId == created.MemberRequestId);
+        Assert.Equal(2, (await db.AuditEntries.AsNoTracking().ToListAsync())
+            .Count(item => item.Action == "MemberRequestAttachmentAdded"));
+    }
+
+    /// <summary>Prüft Sichtbarkeit, Organisationstrennung, Aufbewahrungsfrist und Hintergrundlöschung von Belegen.</summary>
+    [Fact]
+    public async Task ExpenseAttachmentsStayScopedAndAreDeletedAfterRetention()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var otherMemberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var otherAccountId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedOrganization(db, otherOrganizationId, "Anderer Verein");
+        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
+        SeedMember(db, organizationId, otherMemberId, "Grace", "Hopper", "grace@example.invalid");
+        db.MemberAccounts.AddRange(
+            new MemberAccount
+            {
+                MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+                Email = "ada@example.invalid", NormalizedEmail = "ADA@EXAMPLE.INVALID"
+            },
+            new MemberAccount
+            {
+                MemberAccountId = otherAccountId, OrganizationId = organizationId, MemberId = otherMemberId,
+                Email = "grace@example.invalid", NormalizedEmail = "GRACE@EXAMPLE.INVALID"
+            });
+        db.Users.Add(new Administrator
+        {
+            Id = actorId, OrganizationId = organizationId, UserName = "admin@example.invalid",
+            Email = "admin@example.invalid", FirstName = "Admin", LastName = "Konto", Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var service = new MemberPortalService(db);
+        var pdf = Encoding.ASCII.GetBytes("%PDF-1.7 Beleg");
+        var created = await service.CreateExpenseRequestAsync(accountId,
+            ExpenseRequest("Fahrt", "10,00", pdf), CancellationToken.None);
+        var attachment = Assert.Single(created.Attachments!);
+
+        var own = await service.GetOwnRequestAttachmentAsync(accountId, created.MemberRequestId,
+            attachment.MemberRequestAttachmentId, CancellationToken.None);
+        Assert.NotNull(own);
+        Assert.Equal(pdf, own!.Data);
+        Assert.Null(await service.GetOwnRequestAttachmentAsync(otherAccountId, created.MemberRequestId,
+            attachment.MemberRequestAttachmentId, CancellationToken.None));
+        Assert.Null(await service.GetOwnRequestAttachmentAsync(accountId, created.MemberRequestId,
+            Guid.NewGuid(), CancellationToken.None));
+        Assert.Null(await service.GetRequestAttachmentAsync(otherOrganizationId, created.MemberRequestId,
+            attachment.MemberRequestAttachmentId, CancellationToken.None));
+        Assert.NotNull(await service.GetRequestAttachmentAsync(organizationId, created.MemberRequestId,
+            attachment.MemberRequestAttachmentId, CancellationToken.None));
+
+        var localToday = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")).Date;
+        var decided = await service.DecideRequestAsync(organizationId, actorId, created.MemberRequestId,
+            new MemberRequestDecisionRequest { Decision = "Rejected" }, CancellationToken.None);
+        Assert.NotNull(decided);
+        var stored = await db.MemberRequestAttachments.AsNoTracking().SingleAsync();
+        Assert.Equal(new DateOnly(localToday.Year + 10, 12, 31), stored.RetainUntil);
+        var second = await service.CreateExpenseRequestAsync(accountId,
+            ExpenseRequest("Parken", "5,00", pdf), CancellationToken.None);
+        var storedAttachments = await db.MemberRequestAttachments.ToListAsync();
+        Assert.Equal(2, storedAttachments.Count);
+        var expired = storedAttachments.Single(item => item.MemberRequestId == created.MemberRequestId);
+        var kept = storedAttachments.Single(item => item.MemberRequestId == second.MemberRequestId);
+        expired.RetainUntil = DateOnly.FromDateTime(localToday.AddDays(-1));
+        kept.RetainUntil = DateOnly.FromDateTime(localToday.AddDays(1));
+        await db.SaveChangesAsync();
+
+        var deleted = await new MemberRequestRetentionService(db).DeleteExpiredAsync(CancellationToken.None);
+        Assert.Equal(1, deleted);
+        var remaining = await db.MemberRequestAttachments.AsNoTracking().SingleAsync();
+        Assert.Equal(second.MemberRequestId, remaining.MemberRequestId);
+        Assert.Equal(2, await db.MemberRequests.CountAsync());
+        Assert.Contains(await db.AuditEntries.AsNoTracking().ToListAsync(),
+            item => item.Action == "MemberRequestAttachmentDeleted" &&
+                item.EntityId == expired.MemberRequestAttachmentId);
+    }
+
+    /// <summary>Entkoppelt Belege bei Mitgliedslöschung, bewahrt sie bis zur Frist und schützt sie vor Zugriff.</summary>
+    [Fact]
+    public async Task MemberDeletionRetainsRequestAttachmentsUntilRetentionEnds()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
+        db.MemberAccounts.Add(new MemberAccount
+        {
+            MemberAccountId = accountId, OrganizationId = organizationId, MemberId = memberId,
+            Email = "ada@example.invalid", NormalizedEmail = "ADA@EXAMPLE.INVALID"
+        });
+        db.Users.Add(new Administrator
+        {
+            Id = actorId, OrganizationId = organizationId, UserName = "admin@example.invalid",
+            Email = "admin@example.invalid", FirstName = "Admin", LastName = "Konto", Status = "Active"
+        });
+        await db.SaveChangesAsync();
+        var service = new MemberPortalService(db);
+        var created = await service.CreateExpenseRequestAsync(accountId,
+            ExpenseRequest("Fahrt", "12,00", Encoding.ASCII.GetBytes("%PDF-1.7 Beleg")), CancellationToken.None);
+        var localToday = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")).Date;
+
+        var deleted = await new RecycleBinService(db).DeleteMemberAsync(organizationId, actorId, memberId, true,
+            CancellationToken.None);
+        Assert.True(deleted);
+        var retained = await db.MemberRequestAttachments.AsNoTracking().SingleAsync();
+        Assert.Null(retained.MemberRequestId);
+        Assert.Equal(new DateOnly(localToday.Year + 10, 12, 31), retained.RetainUntil);
+        Assert.Equal(0, await db.MemberRequests.CountAsync());
+        Assert.Null(await service.GetRequestAttachmentAsync(organizationId, created.MemberRequestId,
+            created.Attachments![0].MemberRequestAttachmentId, CancellationToken.None));
+        Assert.Contains(await db.AuditEntries.AsNoTracking().ToListAsync(),
+            item => item.Action == "MemberRequestAttachmentRetained");
+    }
+
+    /// <summary>Erlaubt weiterhin Anzeige und Entscheidung bestehender Auslagenersatz-Anträge ohne neue Pflichtangaben.</summary>
+    [Fact]
+    public async Task LegacyExpenseRequestWithoutReceiptsRemainsDecidable()
+    {
+        await using var db = CreateDatabase();
+        var organizationId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        SeedOrganization(db, organizationId, "Testverein");
+        SeedMember(db, organizationId, memberId, "Ada", "Lovelace", "ada@example.invalid");
+        db.Users.Add(new Administrator
+        {
+            Id = actorId, OrganizationId = organizationId, UserName = "admin@example.invalid",
+            Email = "admin@example.invalid", FirstName = "Admin", LastName = "Konto", Status = "Active"
+        });
+        var legacy = new MemberRequest
+        {
+            MemberRequestId = Guid.NewGuid(), OrganizationId = organizationId, MemberId = memberId,
+            RequestType = "ExpenseReimbursement", Payload = "{\"note\":\"Alte Fahrt\"}",
+            SubmittedAt = DateTimeOffset.UtcNow.AddYears(-1), Status = "Open"
+        };
+        db.MemberRequests.Add(legacy);
+        await db.SaveChangesAsync();
+        var service = new MemberPortalService(db);
+
+        var listed = Assert.Single(await service.ListRequestsAsync(organizationId, "Open", memberId,
+            CancellationToken.None));
+        Assert.Null(listed.Amount);
+        Assert.Empty(listed.Attachments!);
+        var decided = await service.DecideRequestAsync(organizationId, actorId, legacy.MemberRequestId,
+            new MemberRequestDecisionRequest { Decision = "Approved" }, CancellationToken.None);
+        Assert.Equal("Approved", decided!.Status);
+    }
+
+    /// <summary>Baut eine gültige oder gezielt ungültige Auslagenersatz-Anfrage für Prüfungen.</summary>
+    private static CreateExpenseReimbursementRequest ExpenseRequest(
+        string note, string amount, params byte[][] files) => new()
+    {
+        RequestType = "ExpenseReimbursement",
+        Note = note,
+        Amount = amount,
+        Attachments = files.Select((content, index) => new MemberRequestAttachmentUpload(
+            index == 0 ? "beleg.pdf" : $"beleg{index}.jpg", content)).ToArray()
+    };
+
+    /// <summary>Erzeugt ein kleines Testbild im angegebenen Format für Belegprüfungen.</summary>
+    private static byte[] CreateImageBytes(SKEncodedImageFormat format)
+    {
+        using var bitmap = new SKBitmap(2, 2);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(format, 80);
+        return encoded.ToArray();
     }
 
     /// <summary>Erstellt eine isolierte In-Memory-Datenbank für einen Testfall.</summary>

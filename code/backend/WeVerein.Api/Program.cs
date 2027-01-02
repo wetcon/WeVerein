@@ -52,6 +52,7 @@ if (redirectHttpToHttps)
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = maxRequestBodySize;
+    options.AddServerHeader = false;
     if (tlsStoreCertificate is not null)
         options.ConfigureHttpsDefaults(https => https.ServerCertificate = tlsStoreCertificate);
 });

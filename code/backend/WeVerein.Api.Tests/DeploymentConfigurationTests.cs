@@ -108,7 +108,7 @@ public sealed class DeploymentConfigurationTests
     {
         var options = new DbContextOptionsBuilder<WeVereinDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         await using var db = new WeVereinDbContext(options);
-        var controller = new HealthController(db, new TestEnvironment())
+        var controller = new HealthController(db)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -182,6 +182,64 @@ public sealed class DeploymentConfigurationTests
             var httpsCookie = Assert.Single(httpsResponse.Headers.GetValues("Set-Cookie"),
                 value => value.StartsWith("DeinVerein.Auth=", StringComparison.Ordinal));
             Assert.Contains("; secure", httpsCookie, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var file = databasePath + suffix;
+                if (File.Exists(file)) File.Delete(file);
+            }
+        }
+    }
+
+    /// <summary>Prüft, dass die öffentlichen Health-Antworten im Produktionsmodus kein Umgebungsfeld ausgeben.</summary>
+    [Fact]
+    public async Task HealthResponsesOmitEnvironment()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"weverein-health-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new ProductionCookieApplication(databasePath);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
+            foreach (var path in new[] { "/api/health", "/api/health/ready" })
+            {
+                using var response = await client.GetAsync(path);
+                Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+                using var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.False(document.RootElement.TryGetProperty("environment", out _), path);
+                Assert.True(document.RootElement.TryGetProperty("version", out _), path);
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var file = databasePath + suffix;
+                if (File.Exists(file)) File.Delete(file);
+            }
+        }
+    }
+
+    /// <summary>Prüft, dass die Einladungsannahme nach Ausschöpfung der Ratenbegrenzung `AdminLogin` je IP mit 429 antwortet.</summary>
+    [Fact]
+    public async Task InvitationAcceptanceIsRateLimited()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"weverein-invitation-rate-{Guid.NewGuid():N}.db");
+        try
+        {
+            await using var factory = new ProductionCookieApplication(databasePath);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
+            var request = new AdministratorInvitationAcceptanceRequest { Token = "ungueltig", Password = "ExamplePassword123!" };
+            for (var attempt = 1; attempt <= 20; attempt++)
+            {
+                using var response = await client.PostAsJsonAsync("/api/administrators/invitations/accept", request);
+                Assert.NotEqual(StatusCodes.Status429TooManyRequests, (int)response.StatusCode);
+            }
+            using var limited = await client.PostAsJsonAsync("/api/administrators/invitations/accept", request);
+            Assert.Equal(StatusCodes.Status429TooManyRequests, (int)limited.StatusCode);
         }
         finally
         {

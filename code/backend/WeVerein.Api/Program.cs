@@ -224,6 +224,8 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("tasks.read")));
     options.AddPolicy("TasksWrite", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("tasks.write")));
+    options.AddPolicy("ChatRoomsRead", policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new AnyPermissionRequirement("tasks.read", "members.write")));
     options.AddPolicy("FilesRead", policy =>
         policy.RequireAuthenticatedUser().AddRequirements(new PermissionRequirement("files.read")));
     options.AddPolicy("FilesWrite", policy =>

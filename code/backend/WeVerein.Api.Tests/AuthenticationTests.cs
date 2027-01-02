@@ -12,6 +12,7 @@ using WeVerein.Api.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -645,6 +646,75 @@ public sealed class AuthenticationTests
         Assert.Equal(1, member.MemberNumber);
     }
 
+    /// <summary>Prüft Rechte, Bestätigung, Organisationsgrenze und die Löschfolgen für Direkt- und Gruppenchats über HTTP und SQLite.</summary>
+    [Fact]
+    public async Task ChatRoomsCanBeDeletedAfterConfirmationWithMembershipsAndMessages()
+    {
+        var connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Foreign Keys=True;Pooling=False";
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        await using var factory = new TestApplication(connectionString);
+        using var client = CreateClient(factory);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<WeVereinDbContext>().Database.EnsureCreatedAsync();
+
+        var administratorId = await SeedAdministratorAsync(factory);
+        var directId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var foreignId = Guid.NewGuid();
+        var foreignOrganizationId = Guid.NewGuid();
+        Guid organizationId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
+            organizationId = (await db.Users.SingleAsync(user => user.Id == administratorId)).OrganizationId;
+            db.Organizations.Add(new Organization { OrganizationId = foreignOrganizationId, Name = "Anderer Verein" });
+            foreach (var (roomId, ownerId, type) in new[] { (directId, organizationId, "Direct"), (groupId, organizationId, "Group"), (foreignId, foreignOrganizationId, "Group") })
+            {
+                db.ChatRooms.Add(new ChatRoom { ChatRoomId = roomId, OrganizationId = ownerId, Name = type == "Direct" ? "" : "Gruppe", RoomType = type, PostingPolicy = "AllMembers" });
+                for (var number = 1; number <= (type == "Direct" ? 2 : 1); number++)
+                {
+                    var memberId = Guid.NewGuid();
+                    db.Members.Add(new Member
+                    {
+                        MemberId = memberId, OrganizationId = ownerId, MemberType = "Person",
+                        FirstName = "Test", LastName = $"{type}-{number}", MemberNumber = type == "Direct" ? number : 3,
+                        EntryDate = new DateOnly(2020, 1, 1), Status = "Active"
+                    });
+                    db.ChatMemberships.Add(new ChatMembership { OrganizationId = ownerId, ChatRoomId = roomId, MemberId = memberId, Role = "Member", JoinedAt = DateTimeOffset.UtcNow });
+                    db.ChatMessages.Add(new ChatMessage { ChatMessageId = Guid.NewGuid(), OrganizationId = ownerId, ChatRoomId = roomId, SenderId = memberId, Body = "Testnachricht", SentAt = DateTimeOffset.UtcNow });
+                }
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await AddPermissionAsync(factory, administratorId, "members.read");
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(client, Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/chat-rooms")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync($"/api/chat-rooms/{directId}?confirmed=true")).StatusCode);
+
+        await AddPermissionAsync(factory, administratorId, "members.write");
+        var rooms = await client.GetFromJsonAsync<List<ChatRoomResponse>>("/api/chat-rooms");
+        Assert.Equal(new[] { directId, groupId }.Order(), rooms!.Select(room => room.ChatRoomId).Order());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/chat-rooms/{directId}/messages")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"/api/chat-rooms/{directId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"/api/chat-rooms/{groupId}?confirmed=false")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/chat-rooms/{foreignId}?confirmed=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/chat-rooms/{directId}?confirmed=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/chat-rooms/{groupId}?confirmed=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/chat-rooms/{directId}?confirmed=true")).StatusCode);
+        Assert.Empty((await client.GetFromJsonAsync<List<ChatRoomResponse>>("/api/chat-rooms"))!);
+
+        await using var verificationScope = factory.Services.CreateAsyncScope();
+        var verificationDb = verificationScope.ServiceProvider.GetRequiredService<WeVereinDbContext>();
+        Assert.Equal(foreignId, (await verificationDb.ChatRooms.SingleAsync()).ChatRoomId);
+        Assert.Equal(foreignId, (await verificationDb.ChatMemberships.SingleAsync()).ChatRoomId);
+        Assert.Equal(foreignId, (await verificationDb.ChatMessages.SingleAsync()).ChatRoomId);
+        var audits = await verificationDb.AuditEntries.Where(entry => entry.Action == "ChatRoomDeleted").ToListAsync();
+        Assert.Equal(new[] { directId, groupId }.Order(), audits.Select(entry => entry.EntityId).Order());
+        Assert.All(audits, entry => Assert.Equal((organizationId, (Guid?)administratorId), (entry.OrganizationId, entry.AdministratorId)));
+    }
+
     /// <summary>Verlangt für die Familiengruppen-Auswertung beide Leserechte und weist Nicht-Familienbeiträge ab.</summary>
     [Fact]
     public async Task FamilyGroupEvaluationRequiresBothReadPermissionsAndRejectsNonFamilyContributions()
@@ -1198,8 +1268,8 @@ public sealed class AuthenticationTests
     private static HttpClient CreateClient(TestApplication factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
-    /// <summary>Startet die echte HTTP-Pipeline mit einer isolierten In-Memory-Datenbank.</summary>
-    private sealed class TestApplication : WebApplicationFactory<Program>
+    /// <summary>Startet die echte HTTP-Pipeline mit einer isolierten Testdatenbank.</summary>
+    private sealed class TestApplication(string? sqliteConnectionString = null) : WebApplicationFactory<Program>
     {
         private readonly string databaseName = Guid.NewGuid().ToString();
 
@@ -1220,7 +1290,11 @@ public sealed class AuthenticationTests
             {
                 services.RemoveAll<DbContextOptions<WeVereinDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<WeVereinDbContext>>();
-                services.AddDbContext<WeVereinDbContext>(options => options.UseInMemoryDatabase(databaseName));
+                services.AddDbContext<WeVereinDbContext>(options =>
+                {
+                    if (sqliteConnectionString is null) options.UseInMemoryDatabase(databaseName);
+                    else options.UseSqlite(sqliteConnectionString);
+                });
                 services.RemoveAll<IMemberInvitationSender>();
                 services.AddSingleton<TestInvitationSender>();
                 services.AddSingleton<IMemberInvitationSender>(provider => provider.GetRequiredService<TestInvitationSender>());

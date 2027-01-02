@@ -4,6 +4,23 @@ Alle wesentlichen Änderungen an WeVerein, neueste Einträge zuerst.
 Diese Datei wird aus den PR-Zusammenfassungen auf `main` erzeugt und darf
 nicht von Hand bearbeitet werden.
 
+## 1.3.46 – 02.01.2027
+
+<!-- changelog-source: c92e4c8e59ec4fb736a24b58a3c7ff88a4d5c563 -->
+
+### Neue Funktionen
+
+- Enhance contribution group synchronization logic
+- Update README and enhance contribution group synchronization logic
+
+### Fehlerbehebungen
+
+- Resolve forum issues on iOS
+- Correct member selection for chat
+- Forum auf iOS
+- wahl des Mitglieds für chat
+- Securitycheck
+
 ## 1.3.45 – 01.01.2027
 
 <!-- changelog-source: 31d73ee5a777242824df425df85ea28e1cdc7c1d -->

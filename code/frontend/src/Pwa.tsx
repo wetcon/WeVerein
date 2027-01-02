@@ -39,6 +39,24 @@ export function OfflineNotice() {
   return <p className="dt-offline-notice" role="status">Keine Netzwerkverbindung. Geschützte Daten werden nicht offline angezeigt.</p>
 }
 
+/** Meldet eine im Hintergrund aktivierte neue App-Version und bietet das Neuladen an. */
+export function UpdateNotice() {
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+    const hadController = Boolean(navigator.serviceWorker.controller)
+    /** Zeigt den Neuladehinweis, sobald ein neuer Service Worker die Seite übernommen hat. */
+    const update = () => { if (hadController) setAvailable(true) }
+    navigator.serviceWorker.addEventListener('controllerchange', update)
+    return () => navigator.serviceWorker.removeEventListener('controllerchange', update)
+  }, [])
+  if (!available) return null
+  return <div className="dt-update-notice" role="status">
+    <span>Neue Version verfügbar.</span>
+    <button type="button" className="dt-btn dt-btn--secondary" onClick={() => window.location.reload()}>Jetzt neu laden</button>
+  </div>
+}
+
 /** Prüft, ob die aktuelle Ansicht als installierte App geöffnet ist. */
 function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches ||

@@ -233,7 +233,7 @@ function portalMoney(value: number, currency: string) {
 }
 
 /** Liest den Betrag eines Antrags aus der Antwort oder den gespeicherten Antragsdaten. */
-function requestAmount(request: PortalRequest) {
+function readRequestAmount(request: PortalRequest) {
   if (typeof request.amount === 'number') return request.amount
   const raw = request.payload.amount
   if (!raw) return null
@@ -456,25 +456,28 @@ function MemberPortalAdministration({ memberId, canWrite, requestId }: { memberI
     {canWrite && <div className="profile-actions"><button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void saveVisibleFields()}>Portal-Freigaben speichern</button></div>}
     <h3>Anträge</h3>
     {requests.length === 0 ? <p className="profile-section__text">Keine Anträge vorhanden.</p> : <ul className="member-portal-list">
-      {requests.map((request) => <li key={request.memberRequestId} className="member-portal-item"
-        ref={request.memberRequestId === requestId ? requestTarget : undefined}
-        tabIndex={request.memberRequestId === requestId ? -1 : undefined}>
-        <strong>{requestTypeLabels[request.requestType] ?? request.requestType} · {requestStatusLabels[request.status] ?? request.status}</strong>
-        <span>{portalDateTime(request.submittedAt)}</span>
-        {request.payload.note && <span>{request.payload.note}</span>}
-        {requestAmount(request) !== null && <span>Betrag: {portalMoney(requestAmount(request)!, 'EUR')}</span>}
-        {(request.attachments?.length ?? 0) > 0 && <ul aria-label="Belege">
-          {request.attachments!.map((attachment) => <li key={attachment.memberRequestAttachmentId}>
-            <a href={`/api/member-requests/${encodeURIComponent(request.memberRequestId)}/attachments/${encodeURIComponent(attachment.memberRequestAttachmentId)}`}
-              download={attachment.fileName}>{attachment.fileName}</a> · {attachmentSize(attachment.sizeBytes)}
-          </li>)}
-        </ul>}
-        {request.decisionNote && <span>Entscheidung: {request.decisionNote}</span>}
-        {request.status === 'Open' && canWrite && <div className="profile-actions">
-          <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void decide(request, 'Approved')}>Genehmigen</button>
-          <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void decide(request, 'Rejected')}>Ablehnen</button>
-        </div>}
-      </li>)}
+      {requests.map((request) => {
+        const requestValue = readRequestAmount(request)
+        return <li key={request.memberRequestId} className="member-portal-item"
+          ref={request.memberRequestId === requestId ? requestTarget : undefined}
+          tabIndex={request.memberRequestId === requestId ? -1 : undefined}>
+          <strong>{requestTypeLabels[request.requestType] ?? request.requestType} · {requestStatusLabels[request.status] ?? request.status}</strong>
+          <span>{portalDateTime(request.submittedAt)}</span>
+          {request.payload.note && <span>{request.payload.note}</span>}
+          {requestValue !== null && <span>Betrag: {portalMoney(requestValue, 'EUR')}</span>}
+          {(request.attachments?.length ?? 0) > 0 && <ul aria-label="Belege">
+            {request.attachments!.map((attachment) => <li key={attachment.memberRequestAttachmentId}>
+              <a href={`/api/member-requests/${encodeURIComponent(request.memberRequestId)}/attachments/${encodeURIComponent(attachment.memberRequestAttachmentId)}`}
+                download={attachment.fileName}>{attachment.fileName}</a> · {attachmentSize(attachment.sizeBytes)}
+            </li>)}
+          </ul>}
+          {request.decisionNote && <span>Entscheidung: {request.decisionNote}</span>}
+          {request.status === 'Open' && canWrite && <div className="profile-actions">
+            <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void decide(request, 'Approved')}>Genehmigen</button>
+            <button className="dt-btn dt-btn--secondary" type="button" disabled={busy} onClick={() => void decide(request, 'Rejected')}>Ablehnen</button>
+          </div>}
+        </li>
+      })}
     </ul>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert" className="dt-error">{error}</p>}
@@ -1530,9 +1533,20 @@ export function MemberPortal({ token, resetToken = null, resetRequested = false 
 
       {(view === 'requests' || view === 'request') && detailsStatus === 'ready' && <section className="member-group" aria-label="Eigene Anträge">
         {requests.length === 0 ? <p className="member-group__card member-app__card">Es sind keine Anträge vorhanden. Über das Pluszeichen oben stellen Sie einen neuen Antrag.</p> : <ul className="member-group__card">
-          {requests.map((request) => <MemberRow key={request.memberRequestId} icon="audit" title={requestTypeLabels[request.requestType] ?? request.requestType}
-            detail={<>{portalDateTime(request.submittedAt, timeZone)}{request.decisionNote && <><br />Entscheidung: {request.decisionNote}</>}</>}
-            extra={<span className={`dt-badge ${request.status === 'Approved' ? 'dt-badge--green' : request.status === 'Open' ? 'dt-badge--orange' : 'dt-badge--neutral'}`}>{requestStatusLabels[request.status] ?? request.status}</span>} />)}
+          {requests.map((request) => {
+            const requestValue = readRequestAmount(request)
+            return <MemberRow key={request.memberRequestId} icon="audit" title={requestTypeLabels[request.requestType] ?? request.requestType}
+              detail={<>
+                {portalDateTime(request.submittedAt, timeZone)}
+                {request.payload.note && <><br />{request.payload.note}</>}
+                {requestValue !== null && <><br />Betrag: {portalMoney(requestValue, 'EUR')}</>}
+                {(request.attachments?.length ?? 0) > 0 && <><br />Belege: {request.attachments!.map((attachment, index) => <span key={attachment.memberRequestAttachmentId}>
+                  {index > 0 && ', '}<a href={`/api/member-access/requests/${encodeURIComponent(request.memberRequestId)}/attachments/${encodeURIComponent(attachment.memberRequestAttachmentId)}`}
+                    download={attachment.fileName}>{attachment.fileName}</a></span>)}</>}
+                {request.decisionNote && <><br />Entscheidung: {request.decisionNote}</>}
+              </>}
+              extra={<span className={`dt-badge ${request.status === 'Approved' ? 'dt-badge--green' : request.status === 'Open' ? 'dt-badge--orange' : 'dt-badge--neutral'}`}>{requestStatusLabels[request.status] ?? request.status}</span>} />
+          })}
         </ul>}
       </section>}
 
